@@ -56,10 +56,13 @@ impl Route {
 }
 
 /// Whether an upload-pack request may read a pull request's head. Protocol
-/// v2 names refs: `ref-prefix` (ls-refs) and `want-ref` (fetch) under
-/// `refs/pull/`. A v0 request wants bare object IDs the broker cannot
-/// place, so it counts as possibly reading one (fail closed). Unreadable
-/// bodies count too.
+/// v2 names refs: `want-ref refs/pull/…` (fetch), and a `ref-prefix`
+/// (ls-refs) aimed at them, which git matches as text (`refs/pull`, `refs/p`).
+/// A general listing (`refs/`, or none, as `git ls-remote` sends) returns
+/// names and object IDs, no pull request's text, and is not counted; a later
+/// fetch by object ID is the residual ADR-040 records. A v0 request wants
+/// bare object IDs the broker cannot place, so it counts as possibly reading
+/// one (fail closed). Unreadable bodies count too.
 pub fn upload_pack_reads_pull_refs(body: &[u8]) -> bool {
     let mut rest = body;
     let mut first = true;
@@ -71,7 +74,14 @@ pub fn upload_pack_reads_pull_refs(body: &[u8]) -> bool {
                     return true;
                 }
                 first = false;
-                if line.starts_with(b"ref-prefix refs/pull/") || line.starts_with(b"want-ref refs/pull/") {
+                if let Some(p) = line.strip_prefix(b"ref-prefix ") {
+                    // git matches the prefix as text: `refs/pull`, `refs/p`
+                    // aim at pull requests' refs as `refs/pull/` does.
+                    if (p.len() > b"refs/".len() && b"refs/pull/".starts_with(p)) || p.starts_with(b"refs/pull/") {
+                        return true;
+                    }
+                }
+                if line.starts_with(b"want-ref refs/pull/") {
                     return true;
                 }
                 rest = &rest[n..];
@@ -80,6 +90,7 @@ pub fn upload_pack_reads_pull_refs(body: &[u8]) -> bool {
                 first = false;
                 rest = &rest[n..];
             }
+            // The end of the body, or an unreadable rest (which counts).
             _ => return first || !rest.is_empty(),
         }
     }
@@ -111,6 +122,14 @@ pub fn actions(route: &Route, body: Option<&[u8]>) -> Result<(Vec<Action>, Optio
         Route::Rpc { repo, service: Service::ReceivePack } => {
             let body = body.ok_or(Reason::GitParseError)?;
             let rp = receive_pack::parse(body).map_err(|_| Reason::GitParseError)?;
+            // Push options (`git push -o`) ask the server for more than the
+            // ref updates (GitLab: open and merge a merge request); nothing
+            // in the policy judges them, so a push carrying them is refused,
+            // like a signed push. git sends the capability, bare or as
+            // `push-options=<value>`, only with options.
+            if rp.capabilities.iter().any(|c| c == "push-options" || c.starts_with("push-options=")) {
+                return Err(Reason::GitParseError);
+            }
             let needs_graph = rp.commands.iter().any(|c| !c.is_create() && !c.is_delete());
             let (graph, pack_note) = if !needs_graph {
                 (None, None)
@@ -267,15 +286,26 @@ mod tests {
     /// `untrusted_input` label.
     #[test]
     fn review_ls_refs_listing_pull_requests_is_pull_refs() {
-        let cases: [&[&str]; 4] = [
+        // Decided 2026-12-14 (ADR-040 build log): a prefix aimed at pull
+        // requests' refs counts; a general listing (`refs/`, or none, as
+        // `git ls-remote` sends) returns names and object IDs only and does
+        // not, or every ls-remote would raise `untrusted_input`.
+        let cases: [&[&str]; 3] = [
             &["command=ls-refs", "0001", "ref-prefix refs/pull", "0000"],
             &["command=ls-refs", "0001", "ref-prefix refs/p", "0000"],
-            &["command=ls-refs", "0001", "peel", "ref-prefix refs/", "0000"],
-            &["command=ls-refs", "0001", "peel", "symrefs", "0000"],
+            &["command=ls-refs", "0001", "ref-prefix refs/heads/", "ref-prefix refs/pull/7/head", "0000"],
         ];
         let missed: Vec<String> =
             cases.iter().filter(|c| !upload_pack_reads_pull_refs(&pkts(c))).map(|c| c.join(" | ")).collect();
-        assert!(missed.is_empty(), "ls-refs requests that list refs/pull/* but are not marked pull_refs: {missed:#?}");
+        assert!(missed.is_empty(), "ls-refs requests aimed at refs/pull/* but not marked pull_refs: {missed:#?}");
+        for general in [
+            &["command=ls-refs", "0001", "peel", "ref-prefix refs/", "0000"][..],
+            &["command=ls-refs", "0001", "peel", "symrefs", "0000"][..],
+            &["command=ls-refs", "0001", "ref-prefix HEAD", "ref-prefix refs/heads/", "ref-prefix refs/tags/", "0000"]
+                [..],
+        ] {
+            assert!(!upload_pack_reads_pull_refs(&pkts(general)), "{general:?}");
+        }
     }
 
     /// Push options must be refused or carried into the decision and audit

@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/policy, boundary/tb3, milestone/m3]
 status: built
 confidence: medium
 created: 2026-09-26
-updated: 2026-09-26
+updated: 2026-12-14
 summary: "Closes seven label gaps a security review proved: maintainer-only GitHub routes are private even on public repositories; commit comments, events, files at pull-request refs, gists, notifications and repositories-by-ID are attacker-writable text; a brokered credential on a host without an adapter reads sensitive data; intranet addresses (private, link-local) and grants marked `sensitive = true` raise `sensitive_read` at admission; push advertisements are git reads; the git visibility probe asks about the exact path fetched; fetching `refs/pull/*` (and any v0 fetch) of a non-private repository is untrusted input."
 related: ["[[Trifecta Session Labels]]", "[[ADR-029 GitHub API Adapter and Session Labels as Built]]", "[[ADR-036 Git Fetch Visibility by Anonymous Probe]]", "[[ADR-039 Model API Is Not a Rule-of-Two Sink]]", "[[GitHub API Adapter]]", "[[Git Smart-HTTP Adapter]]", "[[MOC Decisions]]"]
 sources: ["https://docs.github.com/en/rest", "https://git-scm.com/docs/protocol-v2"]
@@ -46,7 +46,7 @@ The Rule of Two holds only if `sensitive_read` and `untrusted_input` are raised 
 ## Consequences
 
 - More sessions reach both labels; writes then need an approval ([[ADR-037 Step-Up Approvals as Built]]), while the model API keeps working (ADR-039).
-- **Residual:** a protocol v2 fetch of a pull request's head *by object ID* after an unrestricted ref listing is not recognised; attacker text reached through routes this ADR does not list is not labelled untrusted.
+- **Residual:** a protocol v2 fetch of a pull request's head *by object ID* is not recognised by itself. Since 2026-12-14 a listing aimed at pull requests' refs (a `ref-prefix` that git's text matching points at `refs/pull/`, such as `refs/pull` or `refs/p`) is labelled, which covers the fetch that follows it. A general listing (`refs/`, or no prefix, as `git ls-remote` sends) is not: it returns ref names and object IDs, no text a pull request's author wrote, and labelling it would make every `ls-remote` raise `untrusted_input`. A fetch by object ID after a general listing, or of an ID learnt elsewhere, is still not recognised. Attacker text reached through routes this ADR does not list is not labelled untrusted.
 - **Residual:** anonymously readable repositories on an intranet git host count as public (the probe runs from the broker's network).
 
 ## Invariants affected
@@ -62,3 +62,10 @@ Strengthens the trifecta labels; upholds I1 (the git probe carries no credential
 - decided-by:: M3 build (security review)
 - amends:: [[ADR-029 GitHub API Adapter and Session Labels as Built]]
 - amends:: [[ADR-036 Git Fetch Visibility by Anonymous Probe]]
+
+## Build log
+- 2026-10-13: an L7 adapter review found that git `ls-refs` prefixes and GitHub revisions were judged only in their literal spellings. Fixed:
+  - **git:** prefixes aimed at `refs/pull/` are matched as git matches them (text prefix). Decided 2026-12-14: general listings (`refs/`, or no prefix) do not count, since they carry no pull-request text, and counting them labelled every `git ls-remote` (`m3_git_labels::fetching_a_public_repository_is_not_a_sensitive_read`);
+  - **GitHub REST:** revisions are judged after decoding; `pull/…`, commit hashes in paths, `compare`, and commit comments now count.
+
+  See the [[Git Smart-HTTP Adapter]] and [[GitHub API Adapter]] build logs.

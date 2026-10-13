@@ -469,3 +469,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 
 - **E1 evidence:** summed from the job logs over every scheduled nightly run from 2026-09-26 to 10-12, with 0 crashes. 24 of 27 targets have 24 to 34 h each; `kernel_report`, `sentinel` and `shim_spec` have 22 h and reach 24 h with the 2026-10-13 run ([[M4 Harden and Ship]] build log).
 - **Fixed** (`.github/workflows/fuzz-nightly.yml`): the cache action failed on large corpus directories ("Maximum call stack size exceeded"; `canon` had 122,730 files), so some targets lost those nights' corpus growth and running total. Each target's corpus and total are now one tar file in the cache; the old per-file caches are read once as a fallback; the total is also printed in the job log.
+
+### 2026-12-14: L7 adapter review fixes
+
+- **Reviewed** (agent; failing tests on branch `review-l7`): git Smart-HTTP, GitHub REST and S3 adapters. **Fixed**, each with the reviewer's test:
+  - **F1 (High):** a history-rewriting push was classified as a fast-forward. A commit whose final `parent` line had no newline after it is a root commit to git; commit parents are now read exactly as git's `parse_commit_buffer` reads them.
+  - **F2:** `ls-refs` prefixes aimed at pull requests' refs (`refs/pull`, `refs/p`) now mark the fetch `pull_refs`. General listings do not; decision and residual are in [[ADR-040 Label Sources Beyond the Adapters]].
+  - **F3:** pushes carrying push options are refused, like signed pushes.
+  - **F4:** GitHub reads of pull-request-authored content carry bodies in every spelling: encoded `ref`/`sha`, `pull/…`, commit hashes in paths, `compare`, comments.
+  - **F5:** method override in the query string (`?_method=DELETE`) is refused.
+- **Found sound:** pkt-line and pack parsing, mixed ref updates, git routing, REST writes, and S3 extraction, confinement and signing ([[Git Smart-HTTP Adapter]], [[GitHub API Adapter]] build logs).

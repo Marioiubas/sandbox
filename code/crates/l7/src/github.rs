@@ -89,15 +89,37 @@ pub struct Route {
     pub restricted: bool,
 }
 
-/// A `ref` query naming a pull request's ref or a commit by hash reads
-/// files a pull request's author wrote, not the maintainers' branches.
+/// A revision a pull request's author may have written: a pull request's
+/// ref (`refs/pull/…`, or `pull/…`, which git expands to it) or a commit by
+/// hash, not a maintainers' branch or tag. Judged after decoding, as the
+/// server decodes it.
+fn untrusted_revision(raw: &str) -> bool {
+    let v = crate::head::percent_decode(raw).to_ascii_lowercase();
+    v.starts_with("refs/pull/")
+        || v.starts_with("pull/")
+        || ((7..=64).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// A `ref` (contents, readme) or `sha` (commit lists) query naming such a
+/// revision; parameter names are decoded too.
 fn ref_is_untrusted(query: Option<&str>) -> bool {
-    query.into_iter().flat_map(|q| q.split('&')).filter_map(|kv| kv.strip_prefix("ref=")).any(|v| {
-        let v = v.to_ascii_lowercase();
-        v.starts_with("refs/pull/")
-            || v.starts_with("refs%2fpull%2f")
-            || (v.len() >= 7 && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+    query.into_iter().flat_map(|q| q.split(['&', ';'])).any(|kv| {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        matches!(crate::head::percent_decode(k).to_ascii_lowercase().as_str(), "ref" | "sha") && untrusted_revision(v)
     })
+}
+
+/// A repository read whose path names such a revision (`commits/{sha}`,
+/// `tarball/{ref}`, `zipball/{ref}`, `git/blobs/{sha}` and the like), or
+/// any comparison (its head may be a fork's `owner:branch`).
+fn path_revision_untrusted(rest: &[&str]) -> bool {
+    match rest {
+        ["compare", _, ..] => true,
+        ["commits" | "tarball" | "zipball" | "git", tail @ ..] => {
+            tail.iter().any(|s| untrusted_revision(s)) || untrusted_revision(&tail.join("/"))
+        }
+        _ => false,
+    }
 }
 
 /// The repository host for a GitHub API host, and the API path segments
@@ -177,7 +199,10 @@ pub fn route(host: &CanonicalHost, method: &str, path: &str, query: Option<&str>
                         ["actions", sub, ..] => PUBLIC_ACTIONS.contains(sub),
                         _ => PUBLIC_ON_PUBLIC.contains(&first),
                     };
-                    let bodies = BODY_ROUTES.contains(&first) || ref_is_untrusted(query);
+                    let bodies = BODY_ROUTES.contains(&first)
+                        || rest.contains(&"comments")
+                        || ref_is_untrusted(query)
+                        || path_revision_untrusted(rest);
                     Ok(Route { verb: "repo.read", repo, bodies, public: false, restricted: !public })
                 }
                 ("POST", ["pulls"]) => r("pr.create", repo, false),
@@ -240,6 +265,33 @@ mod tests {
             .map(|(p, q)| format!("GET {p}{}", q.map(|q| format!("?{q}")).unwrap_or_default()))
             .collect();
         assert!(missed.is_empty(), "reads of pull-request-authored content without bodies: {missed:#?}");
+    }
+
+    /// The same rule, every spelling: revisions a pull request's author may
+    /// have written carry bodies; reads at a maintainers' branch do not.
+    #[test]
+    fn untrusted_revisions_by_any_spelling() {
+        let sha = "4f2c1a9e4f2c1a9e4f2c1a9e4f2c1a9e4f2c1a9e";
+        let bodies = |p: &str, q: Option<&str>| route(&h("api.github.com"), "GET", p, q).unwrap().bodies;
+        for (p, q) in [
+            ("/repos/acme/web/contents/a", Some("ref=pull/1/head")),
+            ("/repos/acme/web/contents/a", Some("%72ef=refs/pull/1/head")),
+            ("/repos/acme/web/commits", Some("sha=refs/pull/1/head")),
+            (&format!("/repos/acme/web/git/blobs/{sha}") as &str, None),
+            ("/repos/acme/web/compare/main...fork:x", None),
+            ("/repos/acme/web/tarball/refs/pull/1/head", None),
+        ] {
+            assert!(bodies(p, q), "{p} {q:?}");
+        }
+        for (p, q) in [
+            ("/repos/acme/web/contents/a", Some("ref=main")),
+            ("/repos/acme/web/contents/a", None),
+            ("/repos/acme/web/tarball/main", None),
+            ("/repos/acme/web/commits", Some("sha=main&per_page=100")),
+            ("/repos/acme/web/branches/main", None),
+        ] {
+            assert!(!bodies(p, q), "{p} {q:?}");
+        }
     }
 
     fn ok(method: &str, path: &str) -> (String, Option<String>, bool) {

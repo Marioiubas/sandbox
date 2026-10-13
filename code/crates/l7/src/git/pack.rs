@@ -101,20 +101,26 @@ fn hex_oid(s: &[u8]) -> Option<Oid> {
     Some(o)
 }
 
-/// `tree <oid>\n(parent <oid>\n)*...`
+/// `tree <oid>\n(parent <oid>\n)*...`, read exactly as git's
+/// `parse_commit_buffer` reads it, since git's view decides what an update
+/// does: a `parent` line counts only when a newline and more bytes follow
+/// it. A final `parent <oid>` without them is no parent (git sees a root
+/// commit, so the update rewrites history).
 pub fn commit_parents(data: &[u8]) -> Result<Vec<Oid>, PackError> {
-    let mut lines = data.split(|&b| b == b'\n');
-    let tree = lines.next().ok_or(PackError::BadObject("empty commit"))?;
-    if !(tree.len() == 45 && tree.starts_with(b"tree ") && hex_oid(&tree[5..]).is_some()) {
+    const TREE: usize = 45; // "tree " + 40 hex digits
+    const PARENT: usize = 47; // "parent " + 40 hex digits
+    if data.len() <= TREE + 1 || !data.starts_with(b"tree ") || data[TREE] != b'\n' || hex_oid(&data[5..TREE]).is_none()
+    {
         return Err(PackError::BadObject("commit without tree"));
     }
+    let mut rest = &data[TREE + 1..];
     let mut parents = Vec::new();
-    for l in lines {
-        match l.strip_prefix(b"parent ") {
-            Some(h) if h.len() == 40 => parents.push(hex_oid(h).ok_or(PackError::BadObject("bad parent"))?),
-            Some(_) => return Err(PackError::BadObject("bad parent")),
-            None => break,
+    while rest.len() > PARENT && rest.starts_with(b"parent ") {
+        if rest.len() <= PARENT + 1 || rest[PARENT] != b'\n' {
+            return Err(PackError::BadObject("bad parent"));
         }
+        parents.push(hex_oid(&rest[7..PARENT]).ok_or(PackError::BadObject("bad parent"))?);
+        rest = &rest[PARENT + 1..];
     }
     Ok(parents)
 }
