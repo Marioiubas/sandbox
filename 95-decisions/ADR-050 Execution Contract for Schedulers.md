@@ -69,10 +69,10 @@ Parsing is strict. Unknown or duplicate fields, duplicate env keys, floats for i
 |---|---|---|
 | Process, filesystem and network containment; tool authorisation; per-task credential injection | Sandbox | `broker.exec/v1`, `broker capabilities` |
 | Placement, leases, attempt fencing, artifacts, workspaces | ComputeMesh | `JobSpec.isolation`/`broker`; `lease-L` is the contract's `attempt_id` |
-| Data classification, cryptographic policy, provider privacy | AegisQ (review-gated) | Not built. AegisQ should restrict the user policy (fewer egress entries, a narrower policy digest), never override a broker denial. No second credential store. |
-| Intervention semantics for agent research | NeuralSurgeon | Not built. A research agent runs under `broker exec` with read-only diagnostics mounts. Each intervention goes through NeuralSurgeon's own controller, which checks numerical and step limits; broker grants alone are insufficient. |
+| Data classification, cryptographic policy, provider privacy | AegisQ (review-gated) | Interface built: the restriction overlay ([[ADR-052 External Restriction Overlay]]), forbids only. AegisQ producing it waits on its review gates. It never overrides a broker denial; there is no second credential store. |
+| Intervention semantics for agent research | NeuralSurgeon | Broker side built: `tools.allow` (read-only diagnostics) and `tools.approve` (per-call human approval) ([[ADR-051 MCP Tool Allowlists and Per-Call Approvals]]). NeuralSurgeon's controller still checks numerical and step limits; broker grants alone are insufficient. |
 | Test and evaluation execution | CodeProof | Not built. `broker exec` as an optional backend for generated tests and mutation jobs. Evaluation datasets and thresholds stay outside every writable mount. |
-| Sessions, approvals, denials, evidence views | IntelligenceOS Studio | Not built. Reads `ExecutionResult`, audit rows by `exec:` task and `broker capabilities`. Never credentials or request content. |
+| Sessions, approvals, denials, evidence views | IntelligenceOS Studio | Broker side built: `broker evidence` ([[ADR-053 Evidence Export for Product Consoles]]), plus `broker capabilities`. Never credentials or request content. |
 
 Audit sources stay separate, correlated by the workload and attempt ids; IntelligenceOS ingests and verifies them. `rustls` with `ring` here does not provide AegisQ's proposed post-quantum hybrid TLS.
 

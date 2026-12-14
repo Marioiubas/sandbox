@@ -36,7 +36,11 @@ struct Fx {
 }
 
 fn fx() -> Fx {
-    let p = policy::config::parse_policy_str(POLICY).unwrap();
+    fx_from(POLICY)
+}
+
+fn fx_from(policy_toml: &str) -> Fx {
+    let p = policy::config::parse_policy_str(policy_toml).unwrap();
     let policy = EgressPolicy::compile([("user", p.egress.as_slice())]).unwrap().with_mcp(&p.mcp).unwrap();
     let rec = Arc::new(Mem::default());
     let session = SessionId::new();
@@ -424,3 +428,51 @@ fn review_an_unapproved_server_sends_the_agent_nothing() {
 
 #[path = "from_server_tests.rs"]
 mod from_server;
+
+/// ADR-051: a server with `tools.allow` exposes only those tools, and a
+/// `tools.approve` tool is held for a human whatever the session's labels:
+/// once that exact call is approved it runs, once; a call with other
+/// arguments is held again.
+#[test]
+fn allow_lists_and_per_call_approvals() {
+    let f = fx_from(
+        r#"
+version = 1
+[mcp.gh]
+command = ["/usr/bin/true"]
+tools.allow = ["read", "post"]
+tools.approve = ["post"]
+"#,
+    );
+    let mut r = relay(&f, Pin::Pinned(manifest()));
+    let (a, s) = r.on_agent(&call(1, "read"));
+    assert!(a.is_none() && s.is_some(), "an allowed tool runs");
+    let (a, s) = r.on_agent(&call(2, "merge"));
+    assert!(s.is_none());
+    assert_eq!(reason(&a).as_deref(), Some("mcp_tool_not_allowed"), "pinned but not allowed");
+    let (held, s) = r.on_agent(&call(3, "post"));
+    assert!(s.is_none(), "an approval tool never runs unapproved");
+    assert_eq!(reason(&held).as_deref(), Some("needs_approval"));
+    let id = held.unwrap()["error"]["data"]["approval"].as_str().expect("a pending approval").to_string();
+    f.ctx.approvals.register(f.ctx.session.as_str(), f.ctx.policy.clone(), AuditEvent::new(EventKind::SessionStart));
+    f.ctx.approvals.grant(&id, policy::approvals::Scope::Once).unwrap();
+    let (a, s) = r.on_agent(&call(4, "post"));
+    assert!(a.is_none() && s.is_some(), "the approved call runs");
+    let (a, s) = r.on_agent(&call(5, "post"));
+    assert!(s.is_none(), "once: {a:?}");
+    let other = frame(json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
+        "params": {"name": "post", "arguments": {"lr": 10}}}));
+    let (a, s) = r.on_agent(&other);
+    assert!(s.is_none() && reason(&a).as_deref() == Some("needs_approval"), "other arguments, another approval");
+}
+
+/// ADR-051: contradictory tool lists are refused when the policy loads.
+#[test]
+fn contradictory_tool_lists_are_refused() {
+    for bad in
+        ["tools.deny = [\"post\"]\ntools.approve = [\"post\"]", "tools.allow = [\"read\"]\ntools.approve = [\"post\"]"]
+    {
+        let p = format!("version = 1\n[mcp.gh]\ncommand = [\"/usr/bin/true\"]\n{bad}\n");
+        assert!(policy::config::parse_policy_str(&p).is_err(), "{bad}");
+    }
+}

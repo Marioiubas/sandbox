@@ -4847,5 +4847,64 @@
       "broker exec"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-051 MCP Tool Allowlists and Per-Call Approvals.md",
+    "title": "ADR-051 MCP Tool Allowlists and Per-Call Approvals",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "An MCP server can expose only `tools.allow`, and every call to a `tools.approve` tool waits for a human's approval of that exact call: read-only research agents with approved interventions.",
+    "links_to": [
+      "MCP Guard",
+      "ADR-037 Step-Up Approvals as Built",
+      "ADR-047 MCP Pin Covers What Reaches the Agent",
+      "ADR-050 Execution Contract for Schedulers",
+      "I3 Probabilistic Components Only Narrow",
+      "MOC Decisions"
+    ],
+    "source_hints": "Written during the IntelligenceOS integration, phases C to E (2026-12-14), from the owner's brief, context.md, AegisQ's data-policy design (read only) and the tests built with it.",
+    "aliases": [
+      "ADR-051"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-052 External Restriction Overlay.md",
+    "title": "ADR-052 External Restriction Overlay",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "`restrictions.json` (`broker.restrictions/v1`), for AegisQ to issue, compiles to Cedar forbids on resolve and connect: it only narrows, never grants, refuses every session when broken, and is on every session's record.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "I4 Repo Policy Only Narrows",
+      "I5 Config Outside Writable Mounts",
+      "I6 Single Canonicaliser",
+      "Broker CLI and Daemon",
+      "MOC Decisions"
+    ],
+    "source_hints": "Written during the IntelligenceOS integration, phases C to E (2026-12-14), from the owner's brief, context.md, AegisQ's data-policy design (read only) and the tests built with it.",
+    "aliases": [
+      "ADR-052"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-053 Evidence Export for Product Consoles.md",
+    "title": "ADR-053 Evidence Export for Product Consoles",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "`broker evidence` (`broker.evidence/v1`) lists per-session ids, digests, states, decision counts, hosts, MCP tools, approvals and credential ids for IntelligenceOS Studio, copied field by field: no credential value, body or argument passes through.",
+    "links_to": [
+      "Audit Recorder and Event Schema",
+      "I1 No Secrets in the Sandbox",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "ADR-050 Execution Contract for Schedulers",
+      "MOC Decisions"
+    ],
+    "source_hints": "Written during the IntelligenceOS integration, phases C to E (2026-12-14), from the owner's brief, context.md, AegisQ's data-policy design (read only) and the tests built with it.",
+    "aliases": [
+      "ADR-053"
+    ],
+    "sources": []
   }
 ]

@@ -139,6 +139,11 @@ impl Daemon {
             &compile_env,
         )?
         .with_mcp(&user_policy.mcp)?;
+        // An external restriction overlay (AegisQ, ADR-052): forbids only.
+        let overlay = crate::restrictions::load(&self.dirs).map_err(|e| format!("restriction overlay: {e}"))?;
+        if let Some(o) = &overlay {
+            egress = egress.with_restrictions(o).map_err(|e| format!("restriction overlay: {e}"))?;
+        }
         // Repository policy: read here on the host, used only if its exact
         // content was approved, and conjoined so it can only narrow (I4, I5).
         let repo_status =
@@ -171,12 +176,27 @@ impl Daemon {
                 }
                 _ => Ok(p),
             })
+            .and_then(|p| match &overlay {
+                Some(o) => p.with_restrictions(o).map_err(|e| e.to_string()),
+                None => Ok(p),
+            })
             // One session, one set of labels: the candidate sees what the policy sees.
             .map(|p| p.with_labels(egress.labels().clone()));
             (sha, compiled)
         });
         let mut grants: Vec<String> =
             egress.grants().iter().map(|g| format!("{} {}:{:?}", g.id, g.pattern, g.ports)).collect();
+        if let Some(o) = &overlay {
+            let r = &o.restrictions;
+            grants.push(format!(
+                "restrictions: {}/{} ({} destinations, {}, source {})",
+                r.issuer,
+                r.id,
+                r.allow.len(),
+                o.digest,
+                r.source_digest
+            ));
+        }
         if repo_status != crate::repo_policy::Status::Absent {
             grants.push(format!("repo policy: {}", repo_status.describe()));
         }

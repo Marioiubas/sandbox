@@ -504,3 +504,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - `chrono` (via cedar-policy) is ignored in `deny.toml` with its reason.
   - `cargo deny check` passes locally.
 - **Open:** the TLS crypto provider (`ring` is deprecated upstream for lacking post-quantum key exchange), recorded in [[Open Questions and Unverified Claims]].
+
+### 2026-12-14: IntelligenceOS integration, phases C to E (Sandbox side)
+
+- **Built:**
+  - [[ADR-051 MCP Tool Allowlists and Per-Call Approvals]]: `tools.allow` and `tools.approve`.
+  - [[ADR-052 External Restriction Overlay]]: `restrictions.json`, Cedar forbids, reason `external_restriction`, and `restrictions_digest` in `broker capabilities`.
+  - [[ADR-053 Evidence Export for Product Consoles]]: `broker evidence`.
+  - The policy reference documents all three.
+- **Tests:** MCP relay 2; overlay unit 5 and end to end 1 (`m5_restrictions`); evidence unit 2 plus an end-to-end check in `m5_exec`.
+- **Partner repositories:** CodeProof (broker backend), IntelligenceOS Studio (evidence view) and NeuralSurgeon (research-session recipe) follow on their own branches. AegisQ is untouched: its owner session decides the TLS provider and the overlay export.

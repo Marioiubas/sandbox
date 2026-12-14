@@ -154,6 +154,10 @@ pub enum Reason {
     PolicyDenied,
     /// The base policy allowed it, but the approved repo layer did not (I4).
     RepoPolicyDenied,
+    /// An external restriction overlay (`broker.restrictions/v1`, for
+    /// example issued from AegisQ data policy) does not permit the
+    /// destination; it only narrows (ADR-052).
+    ExternalRestriction,
     /// The request could not be evaluated (schema-invalid or an error): deny.
     PolicyError,
     /// The task's grants have expired.
@@ -264,6 +268,7 @@ impl Reason {
         Reason::SecretReflected,
         Reason::PolicyDenied,
         Reason::RepoPolicyDenied,
+        Reason::ExternalRestriction,
         Reason::PolicyError,
         Reason::TaskExpired,
         Reason::CredentialHostCeiling,
@@ -351,6 +356,7 @@ impl Reason {
             Reason::SecretReflected => "secret_reflected",
             Reason::PolicyDenied => "policy_denied",
             Reason::RepoPolicyDenied => "repo_policy_denied",
+            Reason::ExternalRestriction => "external_restriction",
             Reason::PolicyError => "policy_error",
             Reason::TaskExpired => "task_expired",
             Reason::CredentialHostCeiling => "credential_host_ceiling",
@@ -418,6 +424,7 @@ impl Reason {
             | McpCommandWritable => "mcp",
             PolicyDenied
             | RepoPolicyDenied
+            | ExternalRestriction
             | PolicyError
             | TaskExpired
             | CredentialHostCeiling

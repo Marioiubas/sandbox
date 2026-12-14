@@ -48,6 +48,15 @@ pub enum Command {
         #[arg(long)]
         result: Option<std::path::PathBuf>,
     },
+    /// The broker's evidence for a product console (`broker.evidence/v1`):
+    /// per session, ids, policy and overlay digests, decision counts by
+    /// reason, hosts, MCP tools, approvals and credential ids; never a
+    /// credential value, a body or arguments (JSON).
+    Evidence {
+        /// Most recent sessions to include.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
     /// What this host can run for `broker exec`: contract versions,
     /// isolation tiers, enforced limits and the policy digest.
     Capabilities {
@@ -279,6 +288,7 @@ fn main() {
         Command::Learn { profile, command } => cmd::run::learn(profile, command),
         Command::Exec { request, result } => cmd::exec::exec(request, result),
         Command::Capabilities { json } => cmd::exec::capabilities(json),
+        Command::Evidence { limit } => cmd::evidence::evidence(limit),
         Command::Suggest { min_runs, out } => cmd::suggest::suggest(min_runs, out),
         Command::Doctor => cmd::doctor::doctor(),
         Command::Why { request_id } => cmd::why::why(&request_id),

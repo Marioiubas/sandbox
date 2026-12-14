@@ -91,6 +91,9 @@ impl Reason {
             SecretReflected => "the response contained an injected secret and was cut",
             PolicyDenied => "no Cedar permit allows this request (default deny)",
             RepoPolicyDenied => "user and org policy allow this, but the approved repository policy narrows it away",
+            ExternalRestriction => {
+                "policy allows this, but the external restriction overlay (restrictions.json) does not permit the destination"
+            }
             PolicyError => "the request could not be evaluated against the policy, so it was denied",
             TaskExpired => "the task's grants have expired",
             CredentialHostCeiling => "the credential may not be attached to this host (org ceiling)",

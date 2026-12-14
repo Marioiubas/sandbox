@@ -175,6 +175,15 @@ fn credentials_reach_only_named_entries_and_only_as_sentinels() {
     req["credentials"] = json!([]);
     let (r, _) = exec(&h, "unnamed", &req);
     assert_eq!(r.failure.map(|f| f.reason), Some(FailureReason::CredentialNotReferenced));
+    // The evidence export (ADR-053) names the credential, never its value.
+    let ev = h.broker(&["evidence"]);
+    assert_eq!(ev.code, 0, "{ev:?}");
+    assert!(!ev.stdout.contains(SECRET), "the evidence export leaked the secret");
+    let v: Value = serde_json::from_str(&ev.stdout).unwrap();
+    assert_eq!(v["audit"]["verified"], true);
+    let with = v["sessions"].as_array().unwrap().iter().find(|s| s["execution"]["network"] == json!(["api"])).unwrap();
+    assert_eq!((with["kind"].as_str(), with["execution"]["state"].as_str()), (Some("exec"), Some("succeeded")));
+    assert!(with["credentials"].to_string().contains("api-key"), "{with}");
 }
 
 /// Writes land only in the workspace: not beside it, not in a root the

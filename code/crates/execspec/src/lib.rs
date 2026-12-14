@@ -387,6 +387,10 @@ pub struct Capabilities {
     pub limits: LimitSupport,
     /// The digest a request must name to run against this host's policy.
     pub policy_digest: String,
+    /// The external restriction overlay in force (`sha256:` of its bytes),
+    /// which narrows every request further (ADR-052).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restrictions_digest: Option<String>,
 }
 
 #[cfg(test)]

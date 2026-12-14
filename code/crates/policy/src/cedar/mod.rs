@@ -105,6 +105,23 @@ impl Engine {
         Ok(Engine { base, repo: None, grant_of, reasons })
     }
 
+    /// Add forbid policies to the base set (restriction overlays, ADR-052).
+    /// Anything that is not a forbid is refused: these can only narrow.
+    pub fn with_forbids(mut self, compiled: &[Compiled]) -> Result<Engine, String> {
+        for c in compiled {
+            let p = cedar_policy::Policy::parse(Some(PolicyId::new(&c.id)), &c.src).map_err(|e| e.to_string())?;
+            if p.effect() != cedar_policy::Effect::Forbid {
+                return Err(format!("{}: only forbid policies may be added", c.id));
+            }
+            add_compiled(&mut self.base, c)?;
+            if let Some(r) = p.annotation("reason") {
+                self.reasons.insert(c.id.clone(), r.to_string());
+            }
+        }
+        validate(&self.base)?;
+        Ok(self)
+    }
+
     /// Conjoin a repo layer (compiled from approved `.broker/` policy, plus
     /// raw `.broker/policy.cedar` text). Everything in it can only narrow:
     /// a request must be allowed by the base set **and** by this set.

@@ -329,6 +329,37 @@ project, its temp area, any writable state directory) is never started
 cannot see what an interpreter imports or what lies under a directory
 argument, so keep those outside the agent's reach too.
 
+A server can be narrowed further. `tools.allow` lists the only tools
+the agent may call; every other pinned tool is refused. `tools.approve`
+lists tools whose every call waits for your approval of that exact call
+(server, tool and arguments; `broker approvals`, then `broker approve <id>`).
+For example, a research agent can read training diagnostics but intervene
+only with your approval:
+
+```toml
+[mcp.neuralsurgeon]
+command = ["/opt/neuralsurgeon/bin/ns-mcp", "--run", "/srv/runs/current"]
+tools.allow = ["get_metrics", "get_gradients", "compare_checkpoints", "set_learning_rate"]
+tools.approve = ["set_learning_rate"]
+```
+
+## Restriction overlay
+
+Another authority (your data-policy tooling, such as AegisQ) can restrict
+the destinations every session may reach. Put
+`restrictions.json` beside `broker.toml`:
+
+```json
+{"version": "broker.restrictions/v1", "issuer": "aegisq", "id": "corp-prod-2026-12",
+ "source_digest": "sha256:<the issuer's policy digest>",
+ "allow": [{"host": "api.anthropic.com"}, {"host": "*.github.com", "ports": [443]}]}
+```
+
+A destination is reachable only when `broker.toml` allows it **and** an
+entry here matches it (`external_restriction` otherwise). The overlay never
+grants a host, port or credential. An empty `allow` reaches nothing. A file
+that does not parse refuses every session.
+
 The server runs in its own sandbox, and its token reaches it only as a
 sentinel. Every tool call is authorized and logged. Resources, prompts,
 the server's own requests (such as sampling) and its notifications (such

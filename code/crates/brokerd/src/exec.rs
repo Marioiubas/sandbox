@@ -74,6 +74,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         layers,
         limits: LimitSupport::this_host(),
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
+        restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
     }
 }
 

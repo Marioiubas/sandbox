@@ -33,6 +33,16 @@ pub struct McpTools {
     /// Tools that are never allowed.
     #[serde(default)]
     pub deny: Vec<String>,
+    /// When set, the only tools that may be called (an absent list allows
+    /// every pinned tool): for example a research agent's read-only
+    /// diagnostics (ADR-051).
+    #[serde(default)]
+    pub allow: Option<Vec<String>>,
+    /// Tools each of whose calls needs a human approval of that exact call
+    /// (server, tool, arguments), whatever the session's labels (ADR-037,
+    /// ADR-051): for example an intervention on a training run.
+    #[serde(default)]
+    pub approve: Vec<String>,
 }
 
 /// A server name: 1-32 of `a-z`, `0-9`, `-`, starting with a letter or digit.
@@ -56,36 +66,67 @@ pub fn validate(servers: &BTreeMap<String, McpServerConfig>) -> Result<(), Strin
         if s.command.iter().any(|a| a.contains('\0')) {
             return Err(format!("mcp.{name}: command contains a NUL byte"));
         }
-        for t in s.tools.write.iter().chain(&s.tools.untrusted).chain(&s.tools.deny) {
+        let allow = s.tools.allow.iter().flatten();
+        for t in
+            s.tools.write.iter().chain(&s.tools.untrusted).chain(&s.tools.deny).chain(&s.tools.approve).chain(allow)
+        {
             if t.is_empty() || t.len() > 128 {
                 return Err(format!("mcp.{name}: tool name {t:?} must be 1-128 bytes"));
+            }
+        }
+        for t in &s.tools.approve {
+            if s.tools.deny.contains(t) {
+                return Err(format!("mcp.{name}: tool {t:?} is both denied and approvable"));
+            }
+            if s.tools.allow.as_ref().is_some_and(|a| !a.contains(t)) {
+                return Err(format!("mcp.{name}: tool {t:?} needs approval but is not in tools.allow"));
             }
         }
     }
     Ok(())
 }
 
-/// One permit per server for calls to it, minus its denied tools.
+fn set(tools: &[String]) -> String {
+    format!("[{}]", tools.iter().map(|t| lit(t)).collect::<Vec<_>>().join(", "))
+}
+
+/// One permit per server for calls to it: only its allowed tools (when it
+/// has an allow list), minus its denied tools; and for tools that need an
+/// approval, a forbid that only a human approval of the exact call lifts.
 pub(crate) fn policies(servers: &BTreeMap<String, McpServerConfig>) -> Vec<Compiled> {
-    servers
-        .iter()
-        .map(|(name, s)| {
-            let id = format!("mcp:{name}#call");
-            let unless = if s.tools.deny.is_empty() {
-                String::new()
-            } else {
-                let d: Vec<String> = s.tools.deny.iter().map(|t| lit(t)).collect();
-                format!("\nunless {{ [{}].contains(context.tool) }}", d.join(", "))
-            };
-            Compiled {
+    let mut out = Vec::new();
+    for (name, s) in servers {
+        let id = format!("mcp:{name}#call");
+        let when = match &s.tools.allow {
+            None => String::new(),
+            Some(a) => format!("\nwhen {{ {}.contains(context.tool) }}", set(a)),
+        };
+        let unless = if s.tools.deny.is_empty() {
+            String::new()
+        } else {
+            format!("\nunless {{ {}.contains(context.tool) }}", set(&s.tools.deny))
+        };
+        let head = format!(
+            "(principal, action == Broker::Action::\"mcp.call_tool\", resource == Broker::McpServer::{})",
+            lit(name)
+        );
+        out.push(Compiled {
+            id: id.clone(),
+            grant: None,
+            src: format!("@id({})\npermit {head}{when}{unless};", lit(&id)),
+        });
+        if !s.tools.approve.is_empty() {
+            let id = format!("mcp:{name}#approve");
+            out.push(Compiled {
                 id: id.clone(),
                 grant: None,
                 src: format!(
-                    "@id({})\npermit (principal, action == Broker::Action::\"mcp.call_tool\", resource == Broker::McpServer::{}){unless};",
+                    "@id({})\n@reason(\"needs_approval\")\nforbid {head}\nwhen {{ {}.contains(context.tool) }}\nunless {{ context.session.approved }};",
                     lit(&id),
-                    lit(name)
+                    set(&s.tools.approve)
                 ),
-            }
-        })
-        .collect()
+            });
+        }
+    }
+    out
 }

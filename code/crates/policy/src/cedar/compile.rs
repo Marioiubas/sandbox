@@ -60,6 +60,11 @@ fn action(a: &str) -> String {
     format!("Broker::Action::{}", lit(a))
 }
 
+/// `host_cond` for other modules of this crate (restriction overlays).
+pub(crate) fn host_cond_pub(p: &HostPattern) -> String {
+    host_cond(p)
+}
+
 fn host_cond(p: &HostPattern) -> String {
     match p {
         HostPattern::Exact(h) => format!("resource in Broker::Host::{}", lit(h.as_str())),
