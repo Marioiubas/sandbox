@@ -514,3 +514,11 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - The policy reference documents all three.
 - **Tests:** MCP relay 2; overlay unit 5 and end to end 1 (`m5_restrictions`); evidence unit 2 plus an end-to-end check in `m5_exec`.
 - **Partner repositories:** CodeProof (broker backend), IntelligenceOS Studio (evidence view) and NeuralSurgeon (research-session recipe) follow on their own branches. AegisQ is untouched: its owner session decides the TLS provider and the overlay export.
+
+### 2026-12-14: TLS provider aws-lc-rs
+
+- [[ADR-054 TLS Provider aws-lc-rs]]: ring → aws-lc-rs for every broker TLS configuration, with rustls's default groups and no FIPS feature or claims.
+- Per-leg record on L7 outcome rows: the upstream leg negotiates X25519MLKEM768 against an aws-lc-rs peer; a classical peer is recorded as classical.
+- CI: an explicit C toolchain step, and a `musl-cross` job (static x86_64 and aarch64).
+- Docs: build requirements.
+- Open question resolved.

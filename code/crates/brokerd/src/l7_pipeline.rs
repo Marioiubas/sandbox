@@ -24,8 +24,7 @@ use audit::{Dest, EventKind, Reason, RequestId};
 use bytes::Bytes;
 use creds::SessionCreds;
 use http::{HeaderValue, Request, Response};
-use http_body_util::combinators::UnsyncBoxBody;
-use http_body_util::{BodyExt, Full};
+use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use hyper::body::Incoming;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -33,12 +32,10 @@ use l7::filter::{BoxError, FilteredBody};
 use netguard::CanonicalHost;
 use policy::Admission;
 use policy::l7::Protocol;
-use std::collections::BTreeSet;
-use std::convert::Infallible;
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
+use std::{collections::BTreeSet, convert::Infallible, net::IpAddr};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsAcceptor;
@@ -76,6 +73,8 @@ pub struct L7Ctx {
 struct Upstream {
     first: Option<TcpStream>,
     sender: Option<SendRequest<ReqBody>>,
+    /// What the current broker→upstream TLS leg negotiated (ADR-054).
+    tls: Option<(String, String)>,
 }
 
 struct Conn {
@@ -93,6 +92,8 @@ struct Conn {
     shadow_adm: Option<Result<Admission, Reason>>,
     /// Connection-stage timings, reported on the first request's outcome.
     conn_timing: std::sync::Mutex<Option<serde_json::Value>>,
+    /// What the agent→broker TLS leg negotiated (ADR-054).
+    client_tls: (String, String),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -133,7 +134,7 @@ where
             return Outcome::Terminated { request_id: conn_rid, requests: 0 };
         }
     };
-    let protocols = ctx.policy.protocols(&adm);
+    let (protocols, client_tls) = (ctx.policy.protocols(&adm), tls::session_ca::leg(tls.get_ref().1));
     let conn = Arc::new(Conn {
         ctx,
         l7,
@@ -143,10 +144,11 @@ where
         addrs,
         dest,
         protocols,
-        upstream: tokio::sync::Mutex::new(Upstream { first: Some(upstream_tcp), sender: None }),
+        upstream: tokio::sync::Mutex::new(Upstream { first: Some(upstream_tcp), sender: None, tls: None }),
         requests: AtomicU64::new(0),
         shadow_adm,
         conn_timing: std::sync::Mutex::new(Some(conn_timing)),
+        client_tls,
     });
     let c2 = conn.clone();
     let svc = hyper::service::service_fn(move |req: Request<Incoming>| {
@@ -457,8 +459,10 @@ impl Conn {
         if let Some(c) = self.conn_timing.lock().ok().and_then(|mut c| c.take()) {
             timing["connection"] = c;
         }
-        let mut out =
-            self.base_event(EventKind::RequestOutcome, &rid, &[]).detail("status", status).detail("timing", timing);
+        // Each terminated leg as it negotiated, never one for both (ADR-054).
+        let tls = respond::legs(&self.client_tls, self.upstream.lock().await.tls.as_ref());
+        let mut out = self.base_event(EventKind::RequestOutcome, &rid, &[]).detail("status", status);
+        out = out.detail("timing", timing).detail("tls", tls);
         if let Some(l) = redirect {
             // Logged, not followed: the client's next request is evaluated afresh.
             out = out.detail("redirect", audit::event::describe_raw_host(l.as_bytes()));
@@ -480,6 +484,7 @@ impl Conn {
                 None => upstream::connect_addrs(&self.addrs, self.port).await.ok_or(Reason::UpstreamConnectFailed)?,
             };
             let tls = upstream::tls_connect(&self.l7.upstream_tls, &self.host, tcp).await?;
+            up.tls = Some(tls::session_ca::leg(tls.get_ref().1));
             let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
                 .await
                 .map_err(|_| Reason::UpstreamConnectFailed)?;

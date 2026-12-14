@@ -58,13 +58,14 @@ http-body = "1"
 http-body-util = "0.1.5"
 hyper = { version = "1.11", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1.20", features = ["tokio"] }
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem", "crypto"] }
 ring = "0.17.14"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# aws-lc-rs with rustls's own default groups (ADR-054); never the `fips` feature.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 sha1 = "0.10"
 time = { version = "0.3", default-features = false, features = ["std", "parsing", "formatting"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
 webpki-root-certs = "1"
 webpki-roots = "1"
 

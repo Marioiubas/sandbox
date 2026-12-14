@@ -232,6 +232,12 @@ pub(super) fn head_reflects(parts: &mut http::response::Parts, needles: &[Vec<u8
             || reason.is_some_and(|r| l7::filter::bytes_contain(r.as_bytes(), needles)))
 }
 
+/// Both terminated legs, each as it negotiated (`{version, kx_group}`).
+pub(super) fn legs(client: &(String, String), upstream: Option<&(String, String)>) -> serde_json::Value {
+    let one = |l: &(String, String)| serde_json::json!({ "version": l.0, "kx_group": l.1 });
+    serde_json::json!({ "client": one(client), "upstream": upstream.map(one) })
+}
+
 #[cfg(test)]
 mod decode_tests {
     use super::*;

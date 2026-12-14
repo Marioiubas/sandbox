@@ -74,6 +74,17 @@ fn b6_llm_call_succeeds_with_injected_key() {
     assert_eq!(allows.len(), 2);
     assert!(allows.iter().all(|e| e.detail["credential_id"] == "user:llm"));
     assert_eq!(allows[1].detail["credential_origin"], "reuse");
+    // ADR-054: each terminated TLS leg is recorded on its own. The broker's
+    // upstream leg (aws-lc-rs defaults on both ends here) is hybrid; the
+    // agent's leg is whatever curl negotiated, recorded as such.
+    let outcomes: Vec<_> = t.h.events().into_iter().filter(|e| e.kind == EventKind::RequestOutcome).collect();
+    assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+    for o in &outcomes {
+        let tls = &o.detail["tls"];
+        assert_eq!(tls["upstream"]["kx_group"], "X25519MLKEM768", "{tls}");
+        assert_eq!(tls["upstream"]["version"], "TLSv1_3", "{tls}");
+        assert!(tls["client"]["kx_group"].as_str().is_some_and(|g| !g.is_empty()), "{tls}");
+    }
     t.h.verify_audit().unwrap();
 }
 

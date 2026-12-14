@@ -27,14 +27,22 @@ const LEAF_REFRESH: Duration = Duration::from_secs(3600);
 const MAX_LEAVES: usize = 1024;
 const CA_LIFETIME: Duration = Duration::from_secs(48 * 3600);
 
-/// The one TLS crypto provider (ring). rustls 0.23.48 deprecates it because
-/// ring has no post-quantum key exchange; moving to a provider that has one
-/// (aws-lc-rs, X25519MLKEM768) changes the handshake and the build, so it is
-/// its own decision, coordinated with AegisQ's cryptographic policy, not a
-/// dependency bump (Open Questions, 2026-12-14).
-#[allow(deprecated)]
+/// The one TLS crypto provider: aws-lc-rs with rustls's own default key
+/// exchange groups (ADR-054). The list is rustls's, not ours: no group is
+/// pinned here and none is presented as approved by anyone. A hybrid group
+/// protects only a leg that negotiates it, and authentication stays
+/// classical; each leg's outcome is recorded ([`leg`]).
 pub fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
+/// What one TLS leg negotiated: protocol version and key-exchange group as
+/// rustls names them (for example `TLSv1_3`, `X25519MLKEM768`). A fact
+/// about this connection only; it is not a claim about the other leg.
+pub fn leg(c: &rustls::CommonState) -> (String, String) {
+    let version = c.protocol_version().map(|v| format!("{v:?}")).unwrap_or_default();
+    let kx = c.negotiated_key_exchange_group().map(|g| format!("{:?}", g.name())).unwrap_or_default();
+    (version, kx)
 }
 
 pub struct SessionCa {
@@ -224,5 +232,40 @@ mod tests {
         });
         let r = connector.connect(ServerName::try_from("api.github.com").unwrap(), y).await;
         assert!(r.is_err());
+    }
+
+    /// Each leg records what it negotiated. With rustls's defaults on both
+    /// sides that is the hybrid group; a peer that offers only a classical
+    /// group gets a classical exchange, and the record says so rather than
+    /// borrowing the other leg's result.
+    #[tokio::test]
+    async fn each_leg_records_its_own_group() {
+        async fn negotiated(ca: &SessionCa, client: Arc<rustls::ClientConfig>) -> ((String, String), (String, String)) {
+            let host = netguard::canon_host(b"api.github.com").unwrap();
+            let acceptor = tokio_rustls::TlsAcceptor::from(ca.server_config(&host).unwrap());
+            let (a, b) = tokio::io::duplex(64 * 1024);
+            let server = tokio::spawn(async move { leg(acceptor.accept(a).await.unwrap().get_ref().1) });
+            let c = tokio_rustls::TlsConnector::from(client)
+                .connect(ServerName::try_from("api.github.com").unwrap(), b)
+                .await
+                .unwrap();
+            (leg(c.get_ref().1), server.await.unwrap())
+        }
+        let ca = SessionCa::new("test").unwrap();
+        let (client, server) = negotiated(&ca, client_trusting(&ca)).await;
+        assert_eq!(client, ("TLSv1_3".to_string(), "X25519MLKEM768".to_string()));
+        assert_eq!(client, server);
+
+        let mut classical = rustls::crypto::aws_lc_rs::default_provider();
+        classical.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519];
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca.ca_der().clone()).unwrap();
+        let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(classical))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let (_, server) = negotiated(&ca, Arc::new(cfg)).await;
+        assert_eq!(server.1, "X25519", "a classical peer is recorded as classical");
     }
 }

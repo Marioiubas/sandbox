@@ -31,7 +31,11 @@ if any required layer is missing; there is no flag that skips a layer.
 ## Install
 
 Prebuilt `.deb`, `.rpm`, static Linux tarballs and a macOS build are
-described in `packages.md`. Or build from source (Rust 1.96 or newer):
+described in `packages.md`. Or build from source (Rust 1.96 or newer). The
+TLS library, AWS-LC, is built from C, so the build also needs a C compiler
+(Xcode Command Line Tools on macOS, `build-essential` on Debian and Ubuntu)
+and, for some targets, CMake. Windows is not a supported platform:
+
 
 ```bash
 cargo build --release --locked --manifest-path code/Cargo.toml

@@ -4906,5 +4906,26 @@
       "ADR-053"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-054 TLS Provider aws-lc-rs.md",
+    "title": "ADR-054 TLS Provider aws-lc-rs",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "The TLS provider moves from ring to aws-lc-rs with rustls's default groups; each terminated leg records its own negotiated group; no quantum-safe, FIPS or compliance claim; no AegisQ dependency; the build needs a C compiler.",
+    "links_to": [
+      "TLS Termination and Per-Session CA",
+      "ADR-004 Selective TLS Termination with Per-Session CA",
+      "ADR-052 External Restriction Overlay",
+      "Audit Recorder and Event Schema",
+      "Risk Register",
+      "Open Questions and Unverified Claims",
+      "MOC Decisions"
+    ],
+    "source_hints": "Owner's provider decision (2026-12-14); rustls 0.23.49 source (aws_lc_rs DEFAULT_KX_GROUPS, feature table); measured handshakes in the tests built with it.",
+    "aliases": [
+      "ADR-054"
+    ],
+    "sources": []
   }
 ]
