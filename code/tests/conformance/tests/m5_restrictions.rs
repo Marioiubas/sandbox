@@ -5,6 +5,7 @@
 //! session; the overlay cannot be changed from inside a session.
 
 use audit::Reason;
+use conformance::fs_fixture::{assert_denied_or, assert_read_denied};
 use conformance::{Harness, Upstream, config_with_upstream};
 use std::sync::atomic::Ordering;
 
@@ -37,9 +38,13 @@ fn an_overlay_narrows_every_session_and_cannot_be_edited_from_inside() {
     let start = h.events().into_iter().find(|e| e.kind == audit::EventKind::SessionStart).unwrap();
     assert!(start.detail["grants"].to_string().contains("restrictions: aegisq/test-overlay"), "{start:?}");
 
-    // From inside a session the overlay is neither readable nor writable.
-    let r = h.probe(&["write", &file.display().to_string()]);
-    assert!(r.denied(), "{r:?}");
+    // From inside a session the overlay is neither readable nor writable
+    // (on Linux the config directory is absent from the sandbox's view, so
+    // the refusal is ENOENT for a file that exists on the host).
+    let path = file.display().to_string();
+    assert_read_denied(&h.probe(&["read", &path]), &file, "read the overlay");
+    assert!(file.is_file());
+    assert_denied_or(&h.probe(&["write", &path]), "write the overlay", &["ENOENT"]);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), overlay(&["allowed.test"]));
 
     // An overlay that does not parse refuses the session (fail closed).
