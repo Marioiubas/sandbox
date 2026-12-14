@@ -47,12 +47,18 @@ impl Daemon {
         cwd: &Path,
         username: &str,
         identity: Option<grant::oidc::Identity>,
+        narrowed: Option<PolicyFile>,
     ) -> Result<Assembled, StartFailure> {
-        let profile = match &params.profile {
-            Some(p) => profiles::by_name(p)?,
-            None => profiles::detect(&params.argv[0])?,
+        // `broker exec` never takes an agent profile from its argv.
+        let profile = match (&params.profile, &params.execution) {
+            (_, Some(_)) => profiles::by_name("default")?,
+            (Some(p), None) => profiles::by_name(p)?,
+            (None, None) => profiles::detect(&params.argv[0])?,
         };
-        let user_policy = load_user_policy(&self.dirs)?;
+        let user_policy = match narrowed {
+            Some(p) => p,
+            None => load_user_policy(&self.dirs)?,
+        };
         let mut a = self.assemble_layers(
             id,
             params,

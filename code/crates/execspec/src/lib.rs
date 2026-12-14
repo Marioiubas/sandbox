@@ -1,0 +1,393 @@
+//! The execution contract, `broker.exec/v1`: what a scheduler (ComputeMesh,
+//! IntelligenceOS) asks the broker to run, what it gets back, and what a
+//! broker host can do (ADR-050).
+//!
+//! A request carries identity (workspace, workload, attempt), the command,
+//! artifact digests, and *references* to authority the user's policy already
+//! holds: egress entries by id, MCP servers by name, credentials by name.
+//! It never carries a credential, and it can only narrow the policy it
+//! names by digest (I4). Everything is parsed strictly: unknown fields,
+//! duplicate fields, floats where integers belong and over-long values are
+//! refused, never coerced.
+//!
+//! The process sandbox shares the host kernel. Nothing here makes it safe
+//! for hostile multi-tenant code, and a request cannot stop a workload from
+//! misusing authority the request grants (Threat Model Non-Goals).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+mod validate;
+pub use validate::{Invalid, policy_digest, validate};
+
+/// The only contract version this crate reads and writes.
+pub const VERSION: &str = "broker.exec/v1";
+
+/// Bounds on a request (refused beyond them).
+pub mod bounds {
+    pub const ID_LEN: usize = 128;
+    pub const ARGV: usize = 256;
+    pub const ARG_LEN: usize = 4096;
+    pub const ENV: usize = 128;
+    pub const ARTIFACTS: usize = 1024;
+    pub const PATH_LEN: usize = 1024;
+    pub const REFS: usize = 256;
+    pub const REQUEST_BYTES: usize = 1 << 20;
+}
+
+/// Where a workload runs. A host runs only the tiers it reports; a request
+/// for another tier is refused, never run in a weaker one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Isolation {
+    /// The scheduler's own trusted execution; never run by the broker.
+    Native,
+    /// The process sandbox with brokered egress and credentials.
+    Broker,
+    /// Reserved: no backend yet.
+    Container,
+    /// Reserved: no backend yet.
+    Microvm,
+}
+
+impl Isolation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Isolation::Native => "native",
+            Isolation::Broker => "broker",
+            Isolation::Container => "container",
+            Isolation::Microvm => "microvm",
+        }
+    }
+}
+
+/// A file in the workspace, by path relative to it and SHA-256.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactRef {
+    pub path: String,
+    pub sha256: String,
+}
+
+/// A file the workload is expected to produce; the result reports its digest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputSpec {
+    pub path: String,
+}
+
+/// Resource limits. Each one set must be enforced by the host, or the
+/// request is refused (`limit_unsupported`); none is a scheduler hint.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// Wall-clock seconds from launch; the session is killed at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_secs: Option<u64>,
+    /// CPU seconds, per process (RLIMIT_CPU).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_secs: Option<u64>,
+    /// Largest file a process may write (RLIMIT_FSIZE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_size_bytes: Option<u64>,
+    /// Open descriptors per process (RLIMIT_NOFILE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_files: Option<u64>,
+    /// Address space per process (RLIMIT_AS, Linux only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    /// Processes of the session (no backend enforces this yet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processes: Option<u64>,
+    /// GPU devices (no backend isolates a GPU yet).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gpus: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// How cancellation ends the workload: SIGTERM to the session, then every
+/// process of it is stopped and killed after `grace_secs` (ADR-049).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cancellation {
+    #[serde(default = "default_grace")]
+    pub grace_secs: u32,
+}
+
+impl Default for Cancellation {
+    fn default() -> Self {
+        Cancellation { grace_secs: default_grace() }
+    }
+}
+
+fn default_grace() -> u32 {
+    5
+}
+
+/// What a scheduler asks the broker to run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionRequest {
+    pub version: String,
+    pub workspace_id: String,
+    pub workload_id: String,
+    pub attempt_id: String,
+    /// The command: `argv[0]` is resolved on the sandbox's `PATH` (or is a path).
+    pub argv: Vec<String>,
+    /// Non-secret environment; secret-looking names are refused (I1).
+    #[serde(default, deserialize_with = "validate::unique_map")]
+    pub env: BTreeMap<String, String>,
+    /// Absolute path of the workspace: the working directory and the only
+    /// writable root besides the session's own temporary directory.
+    pub workspace: String,
+    #[serde(default)]
+    pub inputs: Vec<ArtifactRef>,
+    #[serde(default)]
+    pub outputs: Vec<OutputSpec>,
+    /// Ids of egress entries in the user's policy; only these apply.
+    #[serde(default)]
+    pub network: Vec<String>,
+    /// Names of pinned MCP servers in the user's policy; only these apply.
+    #[serde(default)]
+    pub mcp_servers: Vec<String>,
+    /// Names of the credentials the selected entries may use. An entry
+    /// whose credential is not named here is refused.
+    #[serde(default)]
+    pub credentials: Vec<String>,
+    #[serde(default)]
+    pub limits: Limits,
+    pub isolation: Isolation,
+    /// `sha256:<hex>` of the user policy the request was authorised
+    /// against; a different policy on the host refuses it.
+    pub policy_digest: String,
+    /// Unix seconds after which the request may not start, and a running
+    /// workload is ended.
+    pub not_after: i64,
+    #[serde(default)]
+    pub cancellation: Cancellation,
+}
+
+impl ExecutionRequest {
+    /// Parse strictly: JSON only, bounded size, no unknown or duplicate
+    /// fields. Semantic checks are [`validate`].
+    pub fn parse(bytes: &[u8]) -> Result<Self, Invalid> {
+        if bytes.len() > bounds::REQUEST_BYTES {
+            return Err(Invalid::new("request larger than 1 MiB"));
+        }
+        serde_json::from_slice(bytes).map_err(|e| Invalid::new(format!("not a {VERSION} request: {e}")))
+    }
+}
+
+/// Where a workload ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Not started: the request was invalid or not allowed here.
+    Refused,
+    /// Exited 0.
+    Succeeded,
+    /// Exited non-zero or was killed by a signal it caused.
+    Failed,
+    /// Ended on the scheduler's request.
+    Cancelled,
+    /// Ended at `limits.wall_secs`.
+    TimedOut,
+    /// Ended at `not_after`.
+    Expired,
+    /// The broker could not run or finish it (not the workload's fault).
+    Error,
+}
+
+/// Why, in a stable code a scheduler can act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureReason {
+    UnsupportedVersion,
+    InvalidRequest,
+    Expired,
+    PolicyMismatch,
+    IsolationUnavailable,
+    GpuIsolationUnsupported,
+    LimitUnsupported,
+    UnknownNetworkGrant,
+    UnknownMcpServer,
+    UnknownCredential,
+    CredentialNotReferenced,
+    SecretEnvironment,
+    WorkspaceInvalid,
+    WorkspaceInRepository,
+    InputMissing,
+    InputMismatch,
+    OutputInvalid,
+    LaunchRefused,
+    NonzeroExit,
+    Signalled,
+    Deadline,
+    Cancelled,
+    BrokerUnavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Failure {
+    pub reason: FailureReason,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputDigest {
+    pub path: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// What the broker reports for one request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionResult {
+    pub version: String,
+    pub workspace_id: String,
+    pub workload_id: String,
+    pub attempt_id: String,
+    /// The broker session (its audit rows carry the same ids).
+    #[serde(default)]
+    pub session_id: Option<String>,
+    pub state: State,
+    #[serde(default)]
+    pub failure: Option<Failure>,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub signal: Option<i32>,
+    #[serde(default)]
+    pub outputs: Vec<OutputDigest>,
+    pub started_at: i64,
+    pub ended_at: i64,
+}
+
+impl ExecutionResult {
+    /// A refusal before anything ran.
+    pub fn refused(req: &RequestIds, reason: FailureReason, message: impl Into<String>, now: i64) -> Self {
+        ExecutionResult {
+            version: VERSION.into(),
+            workspace_id: req.workspace_id.clone(),
+            workload_id: req.workload_id.clone(),
+            attempt_id: req.attempt_id.clone(),
+            session_id: None,
+            state: State::Refused,
+            failure: Some(Failure { reason, message: message.into() }),
+            exit_code: None,
+            signal: None,
+            outputs: vec![],
+            started_at: now,
+            ended_at: now,
+        }
+    }
+}
+
+/// The identity of a request, also when the rest of it did not parse.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RequestIds {
+    pub workspace_id: String,
+    pub workload_id: String,
+    pub attempt_id: String,
+}
+
+impl From<&ExecutionRequest> for RequestIds {
+    fn from(r: &ExecutionRequest) -> Self {
+        RequestIds {
+            workspace_id: r.workspace_id.clone(),
+            workload_id: r.workload_id.clone(),
+            attempt_id: r.attempt_id.clone(),
+        }
+    }
+}
+
+/// How a host enforces each limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Enforcement {
+    /// Ended by the broker for the whole session.
+    Session,
+    /// An rlimit on each process (inherited, not a session total).
+    PerProcess,
+    /// Refused if requested.
+    Unsupported,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LimitSupport {
+    pub wall_secs: Enforcement,
+    pub cpu_secs: Enforcement,
+    pub file_size_bytes: Enforcement,
+    pub open_files: Enforcement,
+    pub memory_bytes: Enforcement,
+    pub processes: Enforcement,
+    pub gpus: Enforcement,
+}
+
+impl LimitSupport {
+    /// What this build enforces on this OS.
+    pub fn this_host() -> Self {
+        LimitSupport {
+            wall_secs: Enforcement::Session,
+            cpu_secs: Enforcement::PerProcess,
+            file_size_bytes: Enforcement::PerProcess,
+            open_files: Enforcement::PerProcess,
+            // macOS does not enforce RLIMIT_AS.
+            memory_bytes: if cfg!(target_os = "linux") { Enforcement::PerProcess } else { Enforcement::Unsupported },
+            // RLIMIT_NPROC counts every process of the user, not the session's.
+            processes: Enforcement::Unsupported,
+            gpus: Enforcement::Unsupported,
+        }
+    }
+
+    /// The first limit `l` sets that this host cannot enforce.
+    pub fn first_unsupported(&self, l: &Limits) -> Option<&'static str> {
+        let asks = [
+            ("wall_secs", l.wall_secs.is_some(), self.wall_secs),
+            ("cpu_secs", l.cpu_secs.is_some(), self.cpu_secs),
+            ("file_size_bytes", l.file_size_bytes.is_some(), self.file_size_bytes),
+            ("open_files", l.open_files.is_some(), self.open_files),
+            ("memory_bytes", l.memory_bytes.is_some(), self.memory_bytes),
+            ("processes", l.processes.is_some(), self.processes),
+            ("gpus", l.gpus > 0, self.gpus),
+        ];
+        asks.into_iter().find(|(_, set, e)| *set && *e == Enforcement::Unsupported).map(|(n, ..)| n)
+    }
+}
+
+/// One verified sandbox layer, as `broker doctor` reports it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerReport {
+    pub name: String,
+    pub ok: bool,
+    pub required: bool,
+}
+
+/// What a broker host can run (`broker capabilities --json`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Capabilities {
+    pub version: String,
+    pub contract_versions: Vec<String>,
+    pub broker_version: String,
+    pub backend: String,
+    /// Tiers this host runs; empty when a required layer is missing.
+    pub isolation: Vec<Isolation>,
+    pub os: String,
+    pub arch: String,
+    pub layers: Vec<LayerReport>,
+    pub limits: LimitSupport,
+    /// The digest a request must name to run against this host's policy.
+    pub policy_digest: String,
+}
+
+#[cfg(test)]
+mod tests;

@@ -4822,5 +4822,30 @@
       "ADR-049"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-050 Execution Contract for Schedulers.md",
+    "title": "ADR-050 Execution Contract for Schedulers",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Schedulers (ComputeMesh, IntelligenceOS) run workloads through `broker exec` and the strictly parsed broker.exec/v1 contract: a request names a policy digest and selects existing egress entries, credentials and MCP servers (it can only narrow), never carries a secret, writes only its workspace, and gets a deadline, cancellation and per-process limits that are enforced or refused; `broker capabilities` reports what a host runs. Includes the IntelligenceOS integration architecture and its threat model.",
+    "links_to": [
+      "Broker CLI and Daemon",
+      "Sandbox Launcher",
+      "I1 No Secrets in the Sandbox",
+      "I4 Repo Policy Only Narrows",
+      "I8 No Flag Disables Isolation",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "ADR-049 Teardown Finds Session Processes by Seatbelt Profile",
+      "Threat Model Non-Goals",
+      "MOC Decisions"
+    ],
+    "source_hints": "Written during the IntelligenceOS integration (2026-12-14) from the owner's integration brief and context.md, the ComputeMesh 1.2.1 worker source, and the tests built with it.",
+    "aliases": [
+      "ADR-050",
+      "broker.exec/v1",
+      "broker exec"
+    ],
+    "sources": []
   }
 ]

@@ -168,6 +168,10 @@ impl Running {
             .detail("exit_code", exited.code.map(i64::from))
             .detail("exit_signal", exited.signal.map(i64::from))
             .detail("stats", self.stats.snapshot());
+        let ev = match self.stop_detail.take() {
+            Some(d) => ev.detail("execution", d),
+            None => ev,
+        };
         let ev = if quarantined.is_empty() {
             ev
         } else {
@@ -299,6 +303,7 @@ mod review_tests {
             collector: None,
             nested_git: (root.join("repo"), vec![]),
             _launch_thread: Default::default(),
+            stop_detail: None,
         };
         let mut child = running.take_child().unwrap();
         running.teardown(&daemon, &Exited::default());

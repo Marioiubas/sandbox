@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-10-13
+updated: 2026-12-14
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -479,3 +479,17 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - **F4:** GitHub reads of pull-request-authored content carry bodies in every spelling: encoded `ref`/`sha`, `pull/…`, commit hashes in paths, `compare`, comments.
   - **F5:** method override in the query string (`?_method=DELETE`) is refused.
 - **Found sound:** pkt-line and pack parsing, mixed ref updates, git routing, REST writes, and S3 extraction, confinement and signing ([[Git Smart-HTTP Adapter]], [[GitHub API Adapter]] build logs).
+
+### 2026-12-14: execution contract for schedulers (IntelligenceOS integration, phase A and B)
+
+- **Built** ([[ADR-050 Execution Contract for Schedulers]]):
+  - **Contract:** the `broker.exec/v1` crate `execspec`, with canonical fixtures in `code/docs/contracts/execution-v1/`.
+  - **Daemon and CLI:** admission and narrowing in brokerd; `broker exec` and `broker capabilities`.
+  - **Enforcement:** deadline and cancellation in the session loop; per-process rlimits in the shim.
+  - **Fuzzing:** target `exec_request`, wired into CI smoke and nightly.
+- **ComputeMesh** (branch `sandbox-backend`, commit `a428924`, from `main` 4108eea; not pushed): execution backends `native | broker`. Workers probe `broker capabilities`; broker jobs are placed only where the policy digest is served and never run natively. The worker builds the request with the lease as `attempt_id`. ComputeMesh ADR 0003 has the details.
+- **Tests:**
+  - execspec 6; brokerd `exec::tests` 6; `m5_exec` 9 end to end; 3 mutations caught.
+  - Full Sandbox suite: 468 passed, 0 failed (macOS 26).
+  - ComputeMesh: all tests pass, including 7 isolation unit tests and the end-to-end `tests/broker.rs` against this broker. Clippy runs with `-D warnings`.
+- **Not built (designed in ADR-050):** NeuralSurgeon and CodeProof sessions, AegisQ policy composition, Studio views, and container and microVM tiers.

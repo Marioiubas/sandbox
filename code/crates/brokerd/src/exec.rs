@@ -1,0 +1,287 @@
+//! `broker exec` (ADR-050): admit a `broker.exec/v1` request against this
+//! host's policy and capabilities, narrow the policy to what the request
+//! names, and turn the session's end into an [`ExecutionResult`].
+//!
+//! Admission only ever removes authority: the request selects egress
+//! entries, MCP servers and credentials the user's policy already holds
+//! (unknown names refuse it), writes are confined to the workspace, and the
+//! policy must be the exact one the request was authorised against
+//! (`policy_digest`). The sandbox, proxy and credential rules are those of
+//! every session (I8).
+
+use crate::dirs::BrokerDirs;
+use execspec::{
+    Capabilities, ExecutionRequest, ExecutionResult, Failure, FailureReason, Isolation, LayerReport, LimitSupport,
+    OutputDigest, State, VERSION,
+};
+use launcher::shim::{Rlimit, RlimitResource};
+use policy::PolicyFile;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+/// Why a request was not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub reason: FailureReason,
+    pub message: String,
+}
+
+impl Refusal {
+    fn new(reason: FailureReason, message: impl Into<String>) -> Self {
+        Refusal { reason, message: message.into() }
+    }
+}
+
+/// An admitted request: the policy as read (for identity) and as narrowed
+/// (what the session enforces), from the same bytes the digest names.
+#[derive(Debug)]
+pub struct Admitted {
+    pub full_policy: PolicyFile,
+    pub narrowed: PolicyFile,
+}
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// The user policy's exact bytes (empty when there is none).
+pub fn policy_bytes(dirs: &BrokerDirs) -> std::io::Result<Vec<u8>> {
+    match std::fs::read(dirs.config_file()) {
+        Ok(b) => Ok(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// What this host can run, as `broker capabilities` reports it.
+pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -> Capabilities {
+    let report = backend.probe().ok();
+    let layers = report
+        .as_ref()
+        .map(|r| {
+            r.layers.iter().map(|l| LayerReport { name: l.name.clone(), ok: l.ok, required: l.required }).collect()
+        })
+        .unwrap_or_default();
+    let usable = report.as_ref().is_some_and(|r| r.missing_required().is_empty());
+    Capabilities {
+        version: VERSION.into(),
+        contract_versions: vec![VERSION.into()],
+        broker_version: env!("CARGO_PKG_VERSION").into(),
+        backend: backend.name().into(),
+        isolation: if usable { vec![Isolation::Broker] } else { vec![] },
+        os: std::env::consts::OS.into(),
+        arch: std::env::consts::ARCH.into(),
+        layers,
+        limits: LimitSupport::this_host(),
+        policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
+    }
+}
+
+fn sha256_file(p: &Path) -> std::io::Result<(String, u64)> {
+    let mut f = std::fs::File::open(p)?;
+    let mut h = Sha256::new();
+    let n = std::io::copy(&mut f, &mut h)?;
+    Ok((hex::encode(h.finalize()), n))
+}
+
+/// A regular file at `rel` below `ws`, reached without a symbolic link.
+fn regular_file_in(ws: &Path, rel: &str) -> Result<PathBuf, String> {
+    let p = ws.join(rel);
+    let real = p.canonicalize().map_err(|e| format!("{rel}: {e}"))?;
+    if !real.starts_with(ws) || real != p {
+        return Err(format!("{rel}: reached through a symbolic link"));
+    }
+    let m = std::fs::symlink_metadata(&real).map_err(|e| format!("{rel}: {e}"))?;
+    if !m.file_type().is_file() {
+        return Err(format!("{rel}: not a regular file"));
+    }
+    Ok(real)
+}
+
+/// Admit `req` to run in `cwd` (already canonical) at time `now`.
+pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) -> Result<Admitted, Refusal> {
+    execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
+    if req.isolation != Isolation::Broker {
+        return Err(Refusal::new(
+            FailureReason::IsolationUnavailable,
+            format!("this host runs broker isolation only, not {}", req.isolation.as_str()),
+        ));
+    }
+    if let Some(l) = LimitSupport::this_host().first_unsupported(&req.limits) {
+        let reason = if l == "gpus" { FailureReason::GpuIsolationUnsupported } else { FailureReason::LimitUnsupported };
+        return Err(Refusal::new(reason, format!("limit {l} cannot be enforced on this host")));
+    }
+    let bytes = policy_bytes(dirs).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
+    let digest = execspec::policy_digest(&bytes);
+    if digest != req.policy_digest {
+        return Err(Refusal::new(
+            FailureReason::PolicyMismatch,
+            format!("the request was authorised against {}, this host's policy is {digest}", req.policy_digest),
+        ));
+    }
+    let full_policy = if bytes.is_empty() {
+        PolicyFile { version: 1, ..Default::default() }
+    } else {
+        let text =
+            std::str::from_utf8(&bytes).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
+        policy::config::parse_policy_str(text)
+            .map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, format!("broker.toml: {e:#}")))?
+    };
+
+    // The workspace: the working directory, an existing directory of this
+    // user, and not inside another repository (whose root would become the
+    // writable root).
+    let ws = Path::new(&req.workspace)
+        .canonicalize()
+        .map_err(|e| Refusal::new(FailureReason::WorkspaceInvalid, format!("workspace: {e}")))?;
+    if ws != cwd {
+        return Err(Refusal::new(FailureReason::WorkspaceInvalid, "the workspace is not the session's directory"));
+    }
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(&ws).map_err(|e| Refusal::new(FailureReason::WorkspaceInvalid, e.to_string()))?;
+        if !m.is_dir() || m.uid() != nix::unistd::getuid().as_raw() || m.mode() & 0o022 != 0 {
+            return Err(Refusal::new(
+                FailureReason::WorkspaceInvalid,
+                "the workspace must be a directory of this user, not writable by group or others",
+            ));
+        }
+    }
+    if let Some(a) = ws.ancestors().skip(1).find(|a| std::fs::symlink_metadata(a.join(".git")).is_ok()) {
+        return Err(Refusal::new(
+            FailureReason::WorkspaceInRepository,
+            format!("the workspace is inside the repository {}", a.display()),
+        ));
+    }
+    if let Some(k) = req.env.keys().find(|k| policy::config::env_name_is_secretish(k)) {
+        return Err(Refusal::new(FailureReason::SecretEnvironment, format!("{k} looks like a secret (I1)")));
+    }
+    for a in &req.inputs {
+        let p = regular_file_in(&ws, &a.path).map_err(|e| Refusal::new(FailureReason::InputMissing, e))?;
+        let (sha, _) = sha256_file(&p).map_err(|e| Refusal::new(FailureReason::InputMissing, e.to_string()))?;
+        if sha != a.sha256 {
+            return Err(Refusal::new(FailureReason::InputMismatch, format!("{}: digest {sha}", a.path)));
+        }
+    }
+
+    // Narrow: only the named entries and servers; credentials only by name.
+    let mut narrowed = full_policy.clone();
+    narrowed.egress = Vec::new();
+    for id in &req.network {
+        let e = full_policy.egress.iter().find(|e| e.id.as_deref() == Some(id.as_str())).ok_or_else(|| {
+            Refusal::new(FailureReason::UnknownNetworkGrant, format!("no egress entry with id {id:?} in broker.toml"))
+        })?;
+        if let Some(c) = &e.credential {
+            let name = c.id.clone().unwrap_or_else(|| id.clone());
+            if !req.credentials.contains(&name) {
+                return Err(Refusal::new(
+                    FailureReason::CredentialNotReferenced,
+                    format!("egress entry {id:?} uses credential {name:?}, which the request does not name"),
+                ));
+            }
+        }
+        narrowed.egress.push(e.clone());
+    }
+    for c in &req.credentials {
+        let used = narrowed
+            .egress
+            .iter()
+            .any(|e| e.credential.as_ref().is_some_and(|cr| cr.id.as_deref().or(e.id.as_deref()) == Some(c.as_str())));
+        if !used {
+            return Err(Refusal::new(
+                FailureReason::UnknownCredential,
+                format!("credential {c:?} is not used by any selected egress entry"),
+            ));
+        }
+    }
+    narrowed.mcp.retain(|name, _| req.mcp_servers.contains(name));
+    if let Some(m) = req.mcp_servers.iter().find(|m| !full_policy.mcp.contains_key(*m)) {
+        return Err(Refusal::new(FailureReason::UnknownMcpServer, format!("no pinned MCP server {m:?}")));
+    }
+    // Writes: the workspace (the session's root) and its own TMPDIR only.
+    narrowed.filesystem.write.clear();
+    Ok(Admitted { full_policy, narrowed })
+}
+
+/// The per-process limits for the shim.
+pub fn rlimits(req: &ExecutionRequest) -> Vec<Rlimit> {
+    let l = &req.limits;
+    [
+        (RlimitResource::Cpu, l.cpu_secs),
+        (RlimitResource::FileSize, l.file_size_bytes),
+        (RlimitResource::OpenFiles, l.open_files),
+        (RlimitResource::AddressSpace, l.memory_bytes),
+    ]
+    .into_iter()
+    .filter_map(|(resource, v)| v.map(|value| Rlimit { resource, value }))
+    .collect()
+}
+
+/// When the session must end: the wall-clock limit or `not_after`,
+/// whichever comes first, as unix seconds, with the state it ends in.
+pub fn deadline(req: &ExecutionRequest, started: i64) -> (i64, State) {
+    match req.limits.wall_secs.map(|w| started.saturating_add(w as i64)) {
+        Some(w) if w < req.not_after => (w, State::TimedOut),
+        _ => (req.not_after, State::Expired),
+    }
+}
+
+/// How the session ended, as the daemon saw it.
+pub struct Ending {
+    pub session_id: String,
+    pub started_at: i64,
+    pub code: Option<i32>,
+    pub signal: Option<i32>,
+    /// Set when the broker ended it (deadline, expiry, cancellation).
+    pub ended_by: Option<State>,
+}
+
+/// The result: state from how it ended, and the declared outputs' digests
+/// (a missing, linked or non-regular output fails a run that exited 0).
+pub fn result(req: &ExecutionRequest, end: &Ending) -> ExecutionResult {
+    let failure = |reason, message: String| Some(Failure { reason, message });
+    let (mut state, mut fail) = match end.ended_by {
+        Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
+        Some(s @ (State::TimedOut | State::Expired)) => {
+            (s, failure(FailureReason::Deadline, "the deadline passed".into()))
+        }
+        _ => match (end.code, end.signal) {
+            (Some(0), _) => (State::Succeeded, None),
+            (Some(c), _) => (State::Failed, failure(FailureReason::NonzeroExit, format!("exited {c}"))),
+            (None, Some(s)) => (State::Failed, failure(FailureReason::Signalled, format!("killed by signal {s}"))),
+            (None, None) => (State::Error, failure(FailureReason::BrokerUnavailable, "no exit status".into())),
+        },
+    };
+    let mut outputs = Vec::new();
+    if state == State::Succeeded {
+        let ws = Path::new(&req.workspace).canonicalize().unwrap_or_else(|_| PathBuf::from(&req.workspace));
+        for o in &req.outputs {
+            match regular_file_in(&ws, &o.path).and_then(|p| sha256_file(&p).map_err(|e| e.to_string())) {
+                Ok((sha256, size)) => outputs.push(OutputDigest { path: o.path.clone(), sha256, size }),
+                Err(e) => {
+                    state = State::Failed;
+                    fail = failure(FailureReason::OutputInvalid, e);
+                    outputs.clear();
+                    break;
+                }
+            }
+        }
+    }
+    ExecutionResult {
+        version: VERSION.into(),
+        workspace_id: req.workspace_id.clone(),
+        workload_id: req.workload_id.clone(),
+        attempt_id: req.attempt_id.clone(),
+        session_id: Some(end.session_id.clone()),
+        state,
+        failure: fail,
+        exit_code: end.code,
+        signal: end.signal,
+        outputs,
+        started_at: end.started_at,
+        ended_at: now(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

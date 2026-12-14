@@ -58,6 +58,71 @@ pub struct ShimSpec {
     /// Injected faults (tests only; can only cause a refusal).
     #[serde(default)]
     pub faults: Vec<String>,
+    /// Limits set on the agent process just before exec (ADR-050).
+    #[serde(default)]
+    pub rlimits: Vec<Rlimit>,
+}
+
+/// One per-process limit, soft and hard alike (it cannot be raised again).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Rlimit {
+    pub resource: RlimitResource,
+    pub value: u64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RlimitResource {
+    Cpu,
+    FileSize,
+    OpenFiles,
+    /// Address space; Linux only (macOS does not enforce it).
+    AddressSpace,
+}
+
+impl RlimitResource {
+    fn name(self) -> &'static str {
+        match self {
+            RlimitResource::Cpu => "cpu",
+            RlimitResource::FileSize => "file_size",
+            RlimitResource::OpenFiles => "open_files",
+            RlimitResource::AddressSpace => "address_space",
+        }
+    }
+}
+
+/// Set each limit, soft and hard, never above the current hard limit. Any
+/// failure refuses the launch rather than run without the limit.
+fn apply_rlimits(limits: &[Rlimit], layers: &mut Vec<LayerStatus>) -> anyhow::Result<()> {
+    if limits.is_empty() {
+        return Ok(());
+    }
+    let mut set = Vec::new();
+    for l in limits {
+        #[allow(clippy::useless_conversion)]
+        let res = match l.resource {
+            RlimitResource::Cpu => libc::RLIMIT_CPU,
+            RlimitResource::FileSize => libc::RLIMIT_FSIZE,
+            RlimitResource::OpenFiles => libc::RLIMIT_NOFILE,
+            #[cfg(target_os = "linux")]
+            RlimitResource::AddressSpace => libc::RLIMIT_AS,
+            #[cfg(not(target_os = "linux"))]
+            RlimitResource::AddressSpace => anyhow::bail!("address_space limits are not enforced on this OS"),
+        };
+        let mut cur = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: getrlimit/setrlimit read and write one rlimit struct.
+        if unsafe { libc::getrlimit(res, &mut cur) } != 0 {
+            anyhow::bail!("getrlimit {}: {}", l.resource.name(), std::io::Error::last_os_error());
+        }
+        let v = (l.value as libc::rlim_t).min(cur.rlim_max);
+        let new = libc::rlimit { rlim_cur: v, rlim_max: v };
+        if unsafe { libc::setrlimit(res, &new) } != 0 {
+            anyhow::bail!("setrlimit {}: {}", l.resource.name(), std::io::Error::last_os_error());
+        }
+        set.push(format!("{}={v}", l.resource.name()));
+    }
+    layers.push(layer("rlimits", true, true, set.join(" ")));
+    Ok(())
 }
 
 impl ShimSpec {
@@ -169,6 +234,10 @@ pub fn main_with_args(args: Vec<OsString>) -> ! {
     }
 
     if let Err(e) = verify(&spec.verify, &mut layers) {
+        refuse(layers, format!("{e:#}"));
+    }
+    // Last, so no check above runs under the workload's limits.
+    if let Err(e) = apply_rlimits(&spec.rlimits, &mut layers) {
         refuse(layers, format!("{e:#}"));
     }
     // Checked again last, after every check above has opened and closed its

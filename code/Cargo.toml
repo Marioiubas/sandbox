@@ -13,6 +13,7 @@ members = [
     "crates/audit",
     "crates/learn",
     "crates/mcpguard",
+    "crates/execspec",
     "tests/conformance",
 ]
 # The fuzz crate needs nightly and cargo-fuzz; it is built on its own.
@@ -88,6 +89,7 @@ creds = { path = "crates/creds" }
 grant = { path = "crates/grant" }
 learn = { path = "crates/learn" }
 mcpguard = { path = "crates/mcpguard" }
+execspec = { path = "crates/execspec" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

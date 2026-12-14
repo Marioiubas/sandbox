@@ -1,0 +1,182 @@
+use super::*;
+use execspec::{ArtifactRef, Limits, OutputSpec};
+
+type Case = (Box<dyn Fn(&mut ExecutionRequest)>, FailureReason);
+
+const POLICY: &str = r#"version = 1
+
+[[egress]]
+id = "pypi"
+host = "pypi.org"
+
+[[egress]]
+id = "gh"
+host = "api.github.com"
+credential = { kind = "static", id = "gh-token", ref = "env:BROKER_TEST_GH" }
+
+[[egress]]
+id = "extra"
+host = "example.com"
+
+[filesystem]
+write = ["/tmp"]
+"#;
+
+struct Fx {
+    _d: tempfile::TempDir,
+    dirs: BrokerDirs,
+    ws: PathBuf,
+}
+
+fn fx(policy: &str) -> Fx {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let dirs = BrokerDirs::rooted(&root.join("broker"));
+    dirs.ensure().unwrap();
+    std::fs::write(dirs.config_file(), policy).unwrap();
+    let ws = root.join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    std::fs::set_permissions(&ws, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(ws.join("in.txt"), b"hello\n").unwrap();
+    Fx { _d: d, dirs, ws }
+}
+
+const HELLO: &str = "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03";
+
+fn req(f: &Fx) -> ExecutionRequest {
+    ExecutionRequest {
+        version: VERSION.into(),
+        workspace_id: "ws1".into(),
+        workload_id: "job-1.task-0".into(),
+        attempt_id: "lease-1".into(),
+        argv: vec!["true".into()],
+        env: Default::default(),
+        workspace: f.ws.display().to_string(),
+        inputs: vec![ArtifactRef { path: "in.txt".into(), sha256: HELLO.into() }],
+        outputs: vec![],
+        network: vec!["pypi".into()],
+        mcp_servers: vec![],
+        credentials: vec![],
+        limits: Limits::default(),
+        isolation: Isolation::Broker,
+        policy_digest: execspec::policy_digest(std::fs::read(f.dirs.config_file()).unwrap().as_slice()),
+        not_after: now() + 600,
+        cancellation: Default::default(),
+    }
+}
+
+fn refused(f: &Fx, r: &ExecutionRequest) -> FailureReason {
+    match admit(&f.dirs, r, &f.ws, now()) {
+        Ok(_) => panic!("admitted: {r:?}"),
+        Err(e) => e.reason,
+    }
+}
+
+/// Admission narrows: only the named egress entries, no extra writable
+/// roots, no MCP server that was not named; the rest of the policy stays.
+#[test]
+fn admitted_requests_only_narrow() {
+    let f = fx(POLICY);
+    let a = admit(&f.dirs, &req(&f), &f.ws, now()).unwrap();
+    assert_eq!(a.full_policy.egress.len(), 3);
+    let ids: Vec<_> = a.narrowed.egress.iter().map(|e| e.id.clone().unwrap()).collect();
+    assert_eq!(ids, vec!["pypi"]);
+    assert!(a.narrowed.filesystem.write.is_empty(), "no writable root beyond the workspace");
+    assert!(!a.full_policy.filesystem.write.is_empty());
+    // An entry with a credential, named together with its credential.
+    let mut r = req(&f);
+    r.network = vec!["pypi".into(), "gh".into()];
+    r.credentials = vec!["gh-token".into()];
+    let a = admit(&f.dirs, &r, &f.ws, now()).unwrap();
+    assert_eq!(a.narrowed.egress.len(), 2);
+}
+
+/// Every refusal names its reason; none runs anything.
+#[test]
+fn refusals_name_their_reason() {
+    let f = fx(POLICY);
+    let cases: Vec<Case> = vec![
+        (Box::new(|r| r.isolation = Isolation::Microvm), FailureReason::IsolationUnavailable),
+        (Box::new(|r| r.isolation = Isolation::Native), FailureReason::IsolationUnavailable),
+        (Box::new(|r| r.limits.gpus = 1), FailureReason::GpuIsolationUnsupported),
+        (Box::new(|r| r.limits.processes = Some(32)), FailureReason::LimitUnsupported),
+        (Box::new(|r| r.policy_digest = execspec::policy_digest(b"version = 1\n")), FailureReason::PolicyMismatch),
+        (Box::new(|r| r.network = vec!["nope".into()]), FailureReason::UnknownNetworkGrant),
+        (Box::new(|r| r.network = vec!["gh".into()]), FailureReason::CredentialNotReferenced),
+        (Box::new(|r| r.credentials = vec!["gh-token".into()]), FailureReason::UnknownCredential),
+        (Box::new(|r| r.mcp_servers = vec!["github".into()]), FailureReason::UnknownMcpServer),
+        (Box::new(|r| r.env = [("GITHUB_TOKEN".into(), "x".into())].into()), FailureReason::SecretEnvironment),
+        (Box::new(|r| r.inputs[0].sha256 = "0".repeat(64)), FailureReason::InputMismatch),
+        (Box::new(|r| r.inputs[0].path = "missing.txt".into()), FailureReason::InputMissing),
+        (Box::new(|r| r.not_after = now() - 1), FailureReason::Expired),
+    ];
+    for (i, (change, reason)) in cases.into_iter().enumerate() {
+        let mut r = req(&f);
+        change(&mut r);
+        assert_eq!(refused(&f, &r), reason, "case {i}");
+    }
+}
+
+/// The workspace must be the session's own directory: this user's, not
+/// group- or world-writable, and not inside a repository (whose root would
+/// become the writable root).
+#[test]
+fn the_workspace_is_checked() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx(POLICY);
+    let other = f.ws.parent().unwrap().join("other");
+    std::fs::create_dir(&other).unwrap();
+    assert_eq!(
+        admit(&f.dirs, &req(&f), &other.canonicalize().unwrap(), now()).unwrap_err().reason,
+        FailureReason::WorkspaceInvalid
+    );
+    std::fs::set_permissions(&f.ws, std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert_eq!(refused(&f, &req(&f)), FailureReason::WorkspaceInvalid);
+    std::fs::set_permissions(&f.ws, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::create_dir(f.ws.parent().unwrap().join(".git")).unwrap();
+    assert_eq!(refused(&f, &req(&f)), FailureReason::WorkspaceInRepository);
+}
+
+/// An input reached through a symbolic link (here: to a file outside the
+/// workspace) is not the input the digest names.
+#[test]
+fn inputs_are_regular_files_inside_the_workspace() {
+    let f = fx(POLICY);
+    let outside = f.ws.parent().unwrap().join("secret.txt");
+    std::fs::write(&outside, b"hello\n").unwrap();
+    std::fs::remove_file(f.ws.join("in.txt")).unwrap();
+    std::os::unix::fs::symlink(&outside, f.ws.join("in.txt")).unwrap();
+    assert_eq!(refused(&f, &req(&f)), FailureReason::InputMissing);
+}
+
+/// The result: state from how the session ended; outputs digested only on
+/// success, and a linked or missing output fails the run.
+#[test]
+fn results_follow_the_ending() {
+    let f = fx(POLICY);
+    let mut r = req(&f);
+    r.outputs = vec![OutputSpec { path: "in.txt".into() }];
+    let end = |code, signal, ended_by| Ending { session_id: "s".into(), started_at: 1, code, signal, ended_by };
+    let ok = result(&r, &end(Some(0), None, None));
+    assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
+    assert_eq!(result(&r, &end(Some(3), None, None)).state, State::Failed);
+    assert_eq!(result(&r, &end(None, Some(9), None)).failure.unwrap().reason, FailureReason::Signalled);
+    assert_eq!(result(&r, &end(None, Some(9), Some(State::Cancelled))).state, State::Cancelled);
+    assert_eq!(result(&r, &end(None, Some(9), Some(State::TimedOut))).state, State::TimedOut);
+    r.outputs = vec![OutputSpec { path: "absent".into() }];
+    let missing = result(&r, &end(Some(0), None, None));
+    assert_eq!((missing.state, missing.failure.unwrap().reason), (State::Failed, FailureReason::OutputInvalid));
+}
+
+#[test]
+fn the_deadline_is_the_earlier_of_wall_clock_and_expiry() {
+    let f = fx(POLICY);
+    let mut r = req(&f);
+    r.not_after = 1000;
+    r.limits.wall_secs = Some(10);
+    assert_eq!(deadline(&r, 100), (110, State::TimedOut));
+    assert_eq!(deadline(&r, 995), (1000, State::Expired));
+    r.limits.wall_secs = None;
+    assert_eq!(deadline(&r, 100), (1000, State::Expired));
+}

@@ -1,0 +1,203 @@
+//! `broker exec --request <file>` and `broker capabilities` (ADR-050): run
+//! one `broker.exec/v1` request for a scheduler, and report what this host
+//! can run.
+//!
+//! The workload's stdin, stdout and stderr are this process's (the
+//! scheduler captures them); the result is written as JSON to `--result`
+//! (or stderr). brokerd admits the request, runs it and builds the result;
+//! this command only carries it. SIGINT/SIGTERM cancel the workload (SIGTERM
+//! to it, then every process of the session after the grace period); if
+//! this process is killed, brokerd ends the session as for any lost client.
+
+use super::{EXIT_BROKER, ctl};
+use brokerd::proto::{self, Incoming, Request, StartParams};
+use execspec::{ExecutionRequest, ExecutionResult, FailureReason, RequestIds, State};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+/// Exit codes: the workload's on success or failure, else these.
+pub const EXIT_REFUSED: i32 = EXIT_BROKER;
+pub const EXIT_DEADLINE: i32 = 124;
+pub const EXIT_CANCELLED: i32 = 130;
+
+fn exit_code(r: &ExecutionResult) -> i32 {
+    match r.state {
+        State::Succeeded => 0,
+        State::Failed => r.exit_code.filter(|c| *c != 0).or(r.signal.map(|s| 128 + s)).unwrap_or(1),
+        State::TimedOut | State::Expired => EXIT_DEADLINE,
+        State::Cancelled => EXIT_CANCELLED,
+        State::Refused | State::Error => EXIT_REFUSED,
+    }
+}
+
+/// Write the result: to `path` atomically (mode 0600), else to stderr.
+fn emit(r: &ExecutionResult, path: Option<&Path>) -> anyhow::Result<()> {
+    let mut json = serde_json::to_vec(r)?;
+    json.push(b'\n');
+    match path {
+        Some(p) => {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let tmp = p.with_extension(format!("tmp.{}", std::process::id()));
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+            f.write_all(&json)?;
+            f.sync_all()?;
+            std::fs::rename(&tmp, p)?;
+        }
+        None => eprint!("{}", String::from_utf8_lossy(&json)),
+    }
+    Ok(())
+}
+
+/// The ids of a request that may not have parsed (for the refusal).
+fn ids_of(bytes: &[u8]) -> RequestIds {
+    let v: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
+    let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").chars().take(128).collect();
+    RequestIds { workspace_id: s("workspace_id"), workload_id: s("workload_id"), attempt_id: s("attempt_id") }
+}
+
+pub fn exec(request: PathBuf, result: Option<PathBuf>) -> i32 {
+    let now = brokerd::exec::now();
+    let bytes = match std::fs::read(&request) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("broker: cannot read {}: {e}", request.display());
+            return EXIT_REFUSED;
+        }
+    };
+    let ids = ids_of(&bytes);
+    let refused = |reason, msg: String| {
+        let r = ExecutionResult::refused(&ids, reason, msg, now);
+        (r, EXIT_REFUSED)
+    };
+    let (res, code) = match ExecutionRequest::parse(&bytes).and_then(|r| execspec::validate(&r, now).map(|()| r)) {
+        Err(e) => refused(e.reason, e.message),
+        Ok(req) => match run(req) {
+            Ok(r) => {
+                let c = exit_code(&r);
+                (r, c)
+            }
+            Err(e) => {
+                let mut r = ExecutionResult::refused(&ids, FailureReason::BrokerUnavailable, format!("{e:#}"), now);
+                r.state = State::Error;
+                (r, EXIT_REFUSED)
+            }
+        },
+    };
+    if let Err(e) = emit(&res, result.as_deref()) {
+        eprintln!("broker: cannot write the result: {e:#}");
+        return EXIT_REFUSED;
+    }
+    code
+}
+
+fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
+    let ids = RequestIds::from(&req);
+    let dirs = ctl::dirs()?;
+    // The request's environment, plus this process's PATH to find the
+    // command (never anything that looks like a secret).
+    let mut env: BTreeMap<String, String> = req.env.clone();
+    if let Ok(p) = std::env::var("PATH") {
+        env.entry("PATH".into()).or_insert(p);
+    }
+    let params = StartParams {
+        argv: req.argv.clone(),
+        cwd: req.workspace.clone(),
+        profile: None,
+        env,
+        mode: None,
+        identity_token: None,
+        execution: Some(req),
+    };
+    let sock = ctl::connect_or_start(&dirs)?;
+    let line = proto::to_line(&Request::new(Some(1), "session.start", serde_json::to_value(&params)?));
+    proto::send_with_fds(&sock, &line, &[0, 1, 2])?;
+    sock.set_nonblocking(true)?;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    rt.block_on(async move {
+        let stream = tokio::net::UnixStream::from_std(sock)?;
+        let (rd, mut wr) = stream.into_split();
+        let mut lines = BufReader::new(rd).lines();
+        let first = lines.next_line().await?.ok_or_else(|| anyhow::anyhow!("brokerd closed the connection"))?;
+        let resp: Incoming = serde_json::from_str(&first)?;
+        if let Some(err) = resp.error {
+            let reason = err
+                .data
+                .as_ref()
+                .and_then(|d| d.get("exec_reason"))
+                .and_then(|r| serde_json::from_value::<FailureReason>(r.clone()).ok())
+                .unwrap_or(FailureReason::LaunchRefused);
+            return Ok(ExecutionResult::refused(&ids, reason, err.message, brokerd::exec::now()));
+        }
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut s_int = signal(SignalKind::interrupt())?;
+        let mut s_term = signal(SignalKind::terminate())?;
+        let mut cancelled = false;
+        let mut result: Option<ExecutionResult> = None;
+        loop {
+            let signalled = tokio::select! {
+                line = lines.next_line() => match line? {
+                    Some(l) => {
+                        let msg: Incoming = serde_json::from_str(&l)?;
+                        match msg.method.as_deref() {
+                            Some("execution.result") => {
+                                result = Some(serde_json::from_value(msg.params.unwrap_or_default())?);
+                            }
+                            Some("session.exited") => {
+                                return result.ok_or_else(|| anyhow::anyhow!("brokerd sent no execution result"));
+                            }
+                            _ => {}
+                        }
+                        false
+                    }
+                    None => anyhow::bail!("lost the connection to brokerd; the session was stopped"),
+                },
+                _ = s_int.recv(), if !cancelled => true,
+                _ = s_term.recv(), if !cancelled => true,
+            };
+            if signalled {
+                // Once: brokerd ends the session after the grace period.
+                cancelled = true;
+                let req = Request::new(None, "session.stop", serde_json::json!({}));
+                wr.write_all(&proto::to_line(&req)).await?;
+            }
+        }
+    })
+}
+
+/// `broker capabilities [--json]`.
+pub fn capabilities(json: bool) -> i32 {
+    let run = || -> anyhow::Result<execspec::Capabilities> {
+        let dirs = ctl::dirs()?;
+        ctl::connect_or_start(&dirs)?;
+        let resp = ctl::call(&dirs, "daemon.capabilities", serde_json::json!({}))?;
+        if let Some(e) = resp.error {
+            anyhow::bail!("{}", e.message);
+        }
+        Ok(serde_json::from_value(resp.result.unwrap_or_default())?)
+    };
+    match run() {
+        Ok(c) if json => {
+            println!("{}", serde_json::to_string(&c).unwrap_or_default());
+            0
+        }
+        Ok(c) => {
+            let tiers: Vec<_> = c.isolation.iter().map(|i| i.as_str()).collect();
+            println!("contract     {}", c.contract_versions.join(", "));
+            println!("backend      {} ({}/{})", c.backend, c.os, c.arch);
+            println!(
+                "isolation    {}",
+                if tiers.is_empty() { "none (a required layer is missing)".into() } else { tiers.join(", ") }
+            );
+            println!("policy       {}", c.policy_digest);
+            println!("limits       {}", serde_json::to_string(&c.limits).unwrap_or_default());
+            println!("gpu          not isolated: requests with gpus are refused");
+            0
+        }
+        Err(e) => {
+            eprintln!("broker: {e:#}");
+            EXIT_BROKER
+        }
+    }
+}

@@ -37,6 +37,23 @@ pub enum Command {
         #[arg(last = true, required = true, num_args = 1..)]
         command: Vec<OsString>,
     },
+    /// Run one `broker.exec/v1` request for a scheduler (ComputeMesh,
+    /// IntelligenceOS): admitted against this host's policy, which it can
+    /// only narrow; the result is written as JSON (ADR-050).
+    Exec {
+        /// The request (JSON, at most 1 MiB).
+        #[arg(long)]
+        request: std::path::PathBuf,
+        /// Where to write the result (default: stderr).
+        #[arg(long)]
+        result: Option<std::path::PathBuf>,
+    },
+    /// What this host can run for `broker exec`: contract versions,
+    /// isolation tiers, enforced limits and the policy digest.
+    Capabilities {
+        #[arg(long)]
+        json: bool,
+    },
     /// Run a command in record mode for policy learning: the same sandbox,
     /// proxy and credential rules; task permits relaxed to the org ceiling;
     /// every would-be deny recorded (then `broker suggest`).
@@ -260,6 +277,8 @@ fn main() {
     let code = match cli.command {
         Command::Run { profile, command } => cmd::run::run(profile, command),
         Command::Learn { profile, command } => cmd::run::learn(profile, command),
+        Command::Exec { request, result } => cmd::exec::exec(request, result),
+        Command::Capabilities { json } => cmd::exec::capabilities(json),
         Command::Suggest { min_runs, out } => cmd::suggest::suggest(min_runs, out),
         Command::Doctor => cmd::doctor::doctor(),
         Command::Why { request_id } => cmd::why::why(&request_id),
@@ -357,6 +376,9 @@ mod tests {
         let learn = Cli::command().find_subcommand("learn").unwrap().clone();
         let longs: Vec<_> = learn.get_arguments().filter_map(|a| a.get_long()).collect();
         assert_eq!(longs, vec!["profile"], "learn accepts exactly one option; review any addition against I8");
+        let exec = Cli::command().find_subcommand("exec").unwrap().clone();
+        let longs: Vec<_> = exec.get_arguments().filter_map(|a| a.get_long()).collect();
+        assert_eq!(longs, vec!["request", "result"], "exec takes a request and a result path only (I8, ADR-050)");
     }
 
     #[test]

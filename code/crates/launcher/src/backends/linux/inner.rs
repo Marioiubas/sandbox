@@ -205,6 +205,7 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
             seccomp_notify: true,
         }),
         faults: crate::injected_faults(),
+        rlimits: spec.rlimits.clone(),
     };
     // The seccomp notify channel (ADR-043): one end becomes the shim's fd 4,
     // the other is served before the shim runs, because the shim's own

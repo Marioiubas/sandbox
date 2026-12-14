@@ -21,7 +21,7 @@ fn start_params(profile: Option<String>, command: Vec<OsString>, mode: Option<&s
         std::env::var("BROKER_IDENTITY_TOKEN").ok().filter(|t| !t.is_empty()).map(brokerd::proto::Redacted);
     let mut env = env;
     env.remove("BROKER_IDENTITY_TOKEN");
-    Ok(StartParams { argv, cwd, profile, env, mode: mode.map(str::to_string), identity_token })
+    Ok(StartParams { argv, cwd, profile, env, mode: mode.map(str::to_string), identity_token, execution: None })
 }
 
 pub fn run(profile: Option<String>, command: Vec<OsString>) -> i32 {

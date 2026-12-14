@@ -20,6 +20,7 @@ policy = { path = "../../crates/policy" }
 mcpguard = { path = "../../crates/mcpguard" }
 grant = { path = "../../crates/grant" }
 launcher = { path = "../../crates/launcher" }
+execspec = { path = "../../crates/execspec" }
 http = "1"
 serde_json = "1"
 
@@ -205,6 +206,13 @@ bench = false
 [[bin]]
 name = "kernel_report"
 path = "fuzz_targets/kernel_report.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "exec_request"
+path = "fuzz_targets/exec_request.rs"
 test = false
 doc = false
 bench = false

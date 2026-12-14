@@ -19,6 +19,7 @@ audit.workspace = true
 brokerd = { path = "../brokerd" }
 bytes.workspace = true
 creds.workspace = true
+execspec.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true

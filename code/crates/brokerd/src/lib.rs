@@ -7,6 +7,7 @@
 pub mod approvals;
 pub mod audit_query;
 pub mod dirs;
+pub mod exec;
 pub mod fetch;
 pub mod harden;
 pub mod identity;

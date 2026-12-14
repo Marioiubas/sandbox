@@ -4,6 +4,7 @@ pub mod audit_stats;
 pub mod ctl;
 pub mod daemon;
 pub mod doctor;
+pub mod exec;
 pub mod export;
 pub mod login;
 pub mod mcp;

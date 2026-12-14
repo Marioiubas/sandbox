@@ -176,7 +176,8 @@ impl SandboxBackend for SeatbeltBackend {
                 SocketAddr::from(([127, 0, 0, 1], other_port)),
             ],
         };
-        let shim_spec = ShimSpec { v: 1, verify, linux: None, faults: crate::injected_faults() };
+        let shim_spec =
+            ShimSpec { v: 1, verify, linux: None, faults: crate::injected_faults(), rlimits: spec.rlimits.clone() };
 
         let mut cmd = Command::new(&self.sandbox_exec);
         cmd.arg("-f").arg(&profile_path).arg(&spec.shim).arg("--spec").arg(shim_spec.encode()).arg("--");

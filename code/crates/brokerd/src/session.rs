@@ -84,11 +84,19 @@ impl Daemon {
 pub struct StartFailure {
     pub message: String,
     pub layers: Vec<LayerStatus>,
+    /// `broker exec`: the contract's reason (ADR-050).
+    pub exec_reason: Option<execspec::FailureReason>,
 }
 
 impl<E: std::fmt::Display> From<E> for StartFailure {
     fn from(e: E) -> Self {
-        StartFailure { message: e.to_string(), layers: vec![] }
+        StartFailure { message: e.to_string(), layers: vec![], exec_reason: None }
+    }
+}
+
+impl From<crate::exec::Refusal> for StartFailure {
+    fn from(r: crate::exec::Refusal) -> Self {
+        StartFailure { message: r.message, layers: vec![], exec_reason: Some(r.reason) }
     }
 }
 
@@ -113,6 +121,8 @@ pub struct Running {
     nested_git: (PathBuf, Vec<PathBuf>),
     /// Held until teardown has killed the session (dropped with `Running`).
     _launch_thread: running::LaunchThread,
+    /// `broker exec`: the execution result, recorded on `session.stop`.
+    pub stop_detail: Option<serde_json::Value>,
 }
 
 impl Daemon {
@@ -180,7 +190,18 @@ impl Daemon {
         // refuses it (never a silent fall-back to the local user).
         // Otherwise a `broker login` names it (refused when policy requires
         // a login and none is held).
-        let user_policy = load_user_policy(&self.dirs)?;
+        // `broker exec`: admitted against the policy's exact bytes; the
+        // session then enforces the narrowed copy of those bytes (ADR-050).
+        let (user_policy, narrowed) = match &params.execution {
+            Some(req) => {
+                if params.profile.as_deref().is_some_and(|p| p != "default") || params.mode.is_some() {
+                    return Err("broker exec runs in the default profile, in enforce mode".into());
+                }
+                let a = crate::exec::admit(&self.dirs, req, &cwd, crate::exec::now())?;
+                (a.full_policy, Some(a.narrowed))
+            }
+            None => (load_user_policy(&self.dirs)?, None),
+        };
         let roots = crate::identity::roots(&self.dirs, &user_policy)?;
         let identity = match params.identity_token.as_ref().filter(|t| !t.0.is_empty()) {
             None => crate::login::session_identity(self, &user_policy, &roots)
@@ -193,7 +214,7 @@ impl Daemon {
                 Some(id)
             }
         };
-        let assembled = self.assemble_policy(id, &params, &cwd, &user.name, identity)?;
+        let assembled = self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed)?;
         self.start_assembled(id, params, cwd, &home, &user.name, assembled, stdio).await
     }
 

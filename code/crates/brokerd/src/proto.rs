@@ -105,6 +105,10 @@ pub struct StartParams {
     /// verified by brokerd against `[[identity.oidc]]`, never forwarded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_token: Option<Redacted>,
+    /// `broker exec`: a `broker.exec/v1` request (ADR-050). Admitted by
+    /// brokerd against its own policy and capabilities; it can only narrow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<execspec::ExecutionRequest>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

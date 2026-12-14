@@ -63,6 +63,9 @@ pub struct SandboxSpec {
     pub session_dir: PathBuf,
     /// Absolute path of `broker-sandbox-shim`; must be outside writable mounts (I5).
     pub shim: PathBuf,
+    /// Per-process limits the shim sets right before exec (`broker exec`,
+    /// ADR-050); a limit that cannot be set refuses the launch.
+    pub rlimits: Vec<shim::Rlimit>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

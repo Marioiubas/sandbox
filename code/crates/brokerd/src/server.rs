@@ -139,6 +139,7 @@ impl Server {
                     proto::ok(id, json!({"stopping": true}))
                 }
             }
+            "daemon.capabilities" => proto::ok(id, crate::exec::capabilities(&d.dirs, d.backend.as_ref())),
             "doctor" => match d.backend.probe() {
                 Ok(r) => proto::ok(id, r),
                 Err(e) => proto::err(id, codes::LAUNCH_REFUSED, format!("{e:#}"), None),
@@ -216,6 +217,7 @@ impl Server {
                 return Ok(());
             }
         };
+        let exec_req = params.execution.clone();
         let mut running = match self.daemon.start(params, fds).await {
             Ok(r) => r,
             Err(f) => {
@@ -223,7 +225,7 @@ impl Server {
                     id,
                     codes::LAUNCH_REFUSED,
                     f.message,
-                    Some(json!({"reason": "launch_refused", "layers": f.layers})),
+                    Some(json!({"reason": "launch_refused", "layers": f.layers, "exec_reason": f.exec_reason})),
                 );
                 wr.write_all(&proto::to_line(&resp)).await?;
                 return Ok(());
@@ -240,9 +242,37 @@ impl Server {
         let mut input = BufReader::new(tokio::io::AsyncReadExt::chain(std::io::Cursor::new(rest), rd));
         let mut partial = Vec::new();
         let mut client_gone = false;
+        // `broker exec` (ADR-050): ended by the broker at its deadline, or
+        // after the grace period that follows a cancellation.
+        let started_at = crate::exec::now();
+        let (deadline, deadline_state) = match &exec_req {
+            Some(r) => {
+                let (at, state) = crate::exec::deadline(r, started_at);
+                (Some(at), Some(state))
+            }
+            None => (None, None),
+        };
+        let until = |at: i64| {
+            tokio::time::Instant::now() + Duration::from_secs(at.saturating_sub(crate::exec::now()).max(0) as u64)
+        };
+        let deadline_sleep = tokio::time::sleep_until(until(deadline.unwrap_or(i64::MAX / 2)));
+        tokio::pin!(deadline_sleep);
+        let mut cancel_at: Option<tokio::time::Instant> = None;
+        let mut ended_by: Option<execspec::State> = None;
         let exited = loop {
+            let grace = tokio::time::sleep_until(
+                cancel_at.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(1 << 30)),
+            );
             tokio::select! {
                 ex = &mut rx => break ex.unwrap_or_default(),
+                _ = &mut deadline_sleep, if deadline.is_some() && ended_by.is_none() => {
+                    ended_by = deadline_state;
+                    running.kill_all();
+                }
+                _ = grace, if cancel_at.is_some() => {
+                    cancel_at = None;
+                    running.kill_all();
+                }
                 line = next_message(&mut input, &mut partial), if !client_gone => match line {
                     Some(l) => {
                         if let Ok(r) = serde_json::from_slice::<Request>(&l) {
@@ -252,7 +282,14 @@ impl Server {
                                         running.signal(sig);
                                     }
                                 }
-                                "session.stop" => running.signal("TERM"),
+                                "session.stop" => {
+                                    running.signal("TERM");
+                                    if let Some(r) = &exec_req && ended_by.is_none() {
+                                        ended_by = Some(execspec::State::Cancelled);
+                                        cancel_at = Some(tokio::time::Instant::now()
+                                            + Duration::from_secs(r.cancellation.grace_secs.into()));
+                                    }
+                                }
                                 _ => {}
                             }
                         }
@@ -266,10 +303,31 @@ impl Server {
                 },
             }
         };
+        // `broker exec`: nothing of the session runs any more (ADR-049) when
+        // its outputs are read; the result is on its stop row too.
+        let result = exec_req.as_ref().map(|r| {
+            running.kill_all();
+            let end = crate::exec::Ending {
+                session_id: running.id.to_string(),
+                started_at,
+                code: exited.code,
+                signal: exited.signal,
+                ended_by,
+            };
+            crate::exec::result(r, &end)
+        });
+        if let Some(res) = &result {
+            running.stop_detail = Some(json!({
+                "state": res.state, "failure": res.failure, "outputs": res.outputs,
+            }));
+        }
         // Tear down and flush `session.stop` before reporting the exit, so the
         // record is complete by the time `broker run` returns.
         running.teardown(&self.daemon, &exited);
         if !client_gone {
+            if let Some(res) = &result {
+                let _ = wr.write_all(&proto::to_line(&proto::notification("execution.result", res))).await;
+            }
             let _ = wr.write_all(&proto::to_line(&proto::notification("session.exited", &exited))).await;
         }
         Ok(())
@@ -329,132 +387,4 @@ async fn read_first(stream: &UnixStream) -> anyhow::Result<(Vec<u8>, Vec<OwnedFd
 }
 
 #[cfg(test)]
-mod review_tests {
-    use super::*;
-    use tokio::io::AsyncReadExt;
-
-    struct NoBackend;
-    impl launcher::SandboxBackend for NoBackend {
-        fn name(&self) -> &'static str {
-            "test"
-        }
-        fn probe(&self) -> anyhow::Result<launcher::BackendReport> {
-            Ok(Default::default())
-        }
-        fn launch(&self, _: launcher::SandboxSpec) -> anyhow::Result<launcher::SandboxHandle> {
-            anyhow::bail!("no backend in this test")
-        }
-    }
-
-    async fn send(server: &Arc<Server>, line: &str) -> String {
-        let (mut client, conn) = UnixStream::pair().unwrap();
-        client.write_all(line.as_bytes()).await.unwrap();
-        server.clone().handle(conn).await.unwrap();
-        let mut out = String::new();
-        client.read_to_string(&mut out).await.unwrap();
-        out
-    }
-
-    /// Review (I9 "launch refusal", Broker CLI and Daemon: "any error in
-    /// Starting goes straight to Closed with a `launch_refused` audit
-    /// event"; I2): a `session.start` the daemon refuses is on the record
-    /// when its parameters parse (here: no stdio descriptors), but one
-    /// whose parameters do not parse is answered INVALID_PARAMS in
-    /// `Server::session` before `Daemon::start`, and no row records that a
-    /// launch was asked for and refused.
-    #[tokio::test]
-    async fn review_every_refused_session_start_is_logged() {
-        let d = tempfile::tempdir().unwrap();
-        let dirs = crate::dirs::BrokerDirs::rooted(&d.path().canonicalize().unwrap());
-        dirs.ensure().unwrap();
-        let rec = Arc::new(audit::SqliteRecorder::open(&dirs.audit_db()).unwrap());
-        let daemon = Arc::new(Daemon::new(
-            dirs,
-            rec.clone(),
-            Arc::new(NoBackend),
-            Arc::new(netguard::resolver::SystemResolver::new()),
-            "/nonexistent/broker-sandbox-shim".into(),
-        ));
-        let server = Server::new(daemon, Duration::from_secs(60));
-        let a = send(&server, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session.start\",\"params\":{\"argv\":[\"claude\"],\"cwd\":\"/\"}}\n").await;
-        let b = send(&server, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session.start\",\"params\":{\"argv\":\"claude\",\"cwd\":\"/\"}}\n").await;
-        assert!(a.contains("\"error\"") && b.contains("\"error\""), "both refused: {a} {b}");
-        let q = audit::Query { kind: Some(audit::EventKind::LaunchRefused), limit: 10, ..Default::default() };
-        let rows = rec.query_filtered(&q).unwrap();
-        assert_eq!(
-            rows.len(),
-            2,
-            "two session.start requests were refused, {} launch_refused row(s) on record; the unrecorded refusal \
-             answered: {b}",
-            rows.len()
-        );
-    }
-
-    fn server() -> (tempfile::TempDir, Arc<Server>) {
-        let d = tempfile::tempdir().unwrap();
-        let dirs = crate::dirs::BrokerDirs::rooted(&d.path().canonicalize().unwrap());
-        dirs.ensure().unwrap();
-        let rec = Arc::new(audit::SqliteRecorder::open(&dirs.audit_db()).unwrap());
-        let daemon = Arc::new(Daemon::new(
-            dirs,
-            rec,
-            Arc::new(NoBackend),
-            Arc::new(netguard::resolver::SystemResolver::new()),
-            "/nonexistent/broker-sandbox-shim".into(),
-        ));
-        (d, Server::new(daemon, Duration::from_secs(60)))
-    }
-
-    /// Review note: `daemon.shutdown` raced a session still starting (only
-    /// registered sessions were counted) and left its sandbox behind.
-    #[tokio::test]
-    async fn shutdown_waits_for_a_starting_session() {
-        let (_d, server) = server();
-        server.daemon.starting.fetch_add(1, Ordering::SeqCst);
-        let r = send(&server, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"daemon.shutdown\"}\n").await;
-        assert!(r.contains("sessions are running"), "{r}");
-        server.daemon.starting.fetch_sub(1, Ordering::SeqCst);
-        let r = send(&server, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"daemon.shutdown\"}\n").await;
-        assert!(r.contains("stopping"), "{r}");
-    }
-
-    /// Review note: a daemon stopped by SIGTERM left running sandboxes
-    /// without a proxy. On the way out it kills every session.
-    #[tokio::test]
-    async fn the_daemon_ends_its_sessions_when_it_stops() {
-        use std::os::unix::process::CommandExt;
-        let (d, server) = server();
-        let mut c = std::process::Command::new("/bin/sleep");
-        c.arg("30");
-        // SAFETY: setsid is async-signal-safe (as the launcher starts a sandbox).
-        unsafe {
-            c.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
-        let mut child = c.spawn().unwrap();
-        server.daemon.sessions.lock().unwrap().insert("s1".into(), (child.id(), d.path().to_path_buf()));
-        server.end_sessions(Duration::from_millis(300)).await;
-        let ended = child.try_wait().unwrap().is_some() || {
-            std::thread::sleep(Duration::from_millis(200));
-            child.try_wait().unwrap().is_some()
-        };
-        let _ = child.kill();
-        let _ = child.wait();
-        assert!(ended, "a session's sandbox outlived the daemon");
-    }
-
-    /// Review note: messages after `session.start` had no size limit.
-    #[tokio::test]
-    async fn control_messages_are_bounded() {
-        let mut big = vec![b'x'; MAX_MESSAGE as usize + 10];
-        big.push(b'\n');
-        let input = [b"{\"a\":1}\n".as_slice(), &big, b"{\"b\":2}\n"].concat();
-        let mut r = BufReader::new(std::io::Cursor::new(input));
-        let mut partial = Vec::new();
-        assert_eq!(next_message(&mut r, &mut partial).await.as_deref(), Some(b"{\"a\":1}\n".as_slice()));
-        assert_eq!(next_message(&mut r, &mut partial).await, None, "an oversized message ends the conversation");
-        assert!(partial.len() as u64 <= MAX_MESSAGE + 1, "and was never buffered whole");
-    }
-}
+mod review_tests;

@@ -104,7 +104,11 @@ impl Daemon {
         // Environment: allowlist + proxy variables + sentinel; never the host env (I1).
         let mut env = BTreeMap::new();
         for (k, v) in &params.env {
-            let allowed = ENV_ALLOW.contains(&k.as_str()) || profile.agent.env_passthrough.contains(k);
+            // `broker exec`: the request's environment was admitted whole
+            // (secret-looking names refuse it, ADR-050).
+            let allowed = ENV_ALLOW.contains(&k.as_str())
+                || profile.agent.env_passthrough.contains(k)
+                || params.execution.as_ref().is_some_and(|r| r.env.contains_key(k));
             if allowed && !policy::config::env_name_is_secretish(k) {
                 env.insert(k.clone(), v.clone());
             }
@@ -165,6 +169,7 @@ impl Daemon {
             tty_path: tty,
             session_dir: session_dir.to_path_buf(),
             shim: self.shim.clone(),
+            rlimits: params.execution.as_ref().map(crate::exec::rlimits).unwrap_or_default(),
         };
 
         // Start the data plane before the agent, so its first request has a
@@ -176,7 +181,12 @@ impl Daemon {
         attribution.enduser_groups = groups.clone();
         attribution.agent = Some(params.argv[0].clone());
         attribution.agent_sha256 = agent_sha.clone();
-        attribution.task = Some(format!("task-{id}"));
+        // Every row of a `broker exec` session names the scheduler's workload
+        // and attempt (ADR-050).
+        attribution.task = Some(match &params.execution {
+            Some(r) => format!("exec:{}/{}/{}", r.workspace_id, r.workload_id, r.attempt_id),
+            None => format!("task-{id}"),
+        });
         attribution.sandbox = Some(self.backend.name().to_string());
         let stats = Arc::new(Stats::default());
         let egress_mode = egress.mode().as_str();
@@ -244,10 +254,24 @@ impl Daemon {
             // A pinned MCP server's session: whose labels it carries (ADR-038).
             ev = ev.detail("labels_session", labels_session.as_str());
         }
+        if let Some(r) = &params.execution {
+            // The scheduler's ids, so its records and these correlate (ADR-050).
+            ev = ev.detail(
+                "execution",
+                serde_json::json!({
+                    "version": r.version, "workspace_id": r.workspace_id, "workload_id": r.workload_id,
+                    "attempt_id": r.attempt_id, "policy_digest": r.policy_digest, "isolation": r.isolation,
+                    "network": r.network, "mcp_servers": r.mcp_servers, "credentials": r.credentials,
+                    "limits": r.limits, "not_after": r.not_after,
+                    "inputs": r.inputs.len(), "outputs": r.outputs.len(),
+                }),
+            );
+        }
         if faults.iter().any(|f| f == "audit") || self.recorder.append(&ev).is_err() {
             return Err(StartFailure {
                 message: "audit log unavailable; the session was not started".into(),
                 layers: probe_layers,
+                exec_reason: None,
             });
         }
 
@@ -269,7 +293,7 @@ impl Daemon {
                     Some(le) if !le.layers.is_empty() => le.layers.clone(),
                     _ => self.backend.probe().map(|r| r.layers).unwrap_or_default(),
                 };
-                return Err(StartFailure { message: format!("{e:#}"), layers });
+                return Err(StartFailure { message: format!("{e:#}"), layers, exec_reason: None });
             }
         };
         // Linux: the syscalls seccomp refused so far (the shim's own check
@@ -289,7 +313,11 @@ impl Daemon {
             let _ = child.kill();
             let _ = child.wait();
             accept.abort();
-            return Err(StartFailure { message: "audit log unavailable".into(), layers: handle.verified });
+            return Err(StartFailure {
+                message: "audit log unavailable".into(),
+                layers: handle.verified,
+                exec_reason: None,
+            });
         }
         self.approvals.register(id.as_str(), policy, attribution.clone());
         if let Ok(mut s) = self.sessions.lock() {
@@ -319,6 +347,7 @@ impl Daemon {
             collector: Some(collector),
             nested_git,
             _launch_thread: launch_thread,
+            stop_detail: None,
         })
     }
 }
