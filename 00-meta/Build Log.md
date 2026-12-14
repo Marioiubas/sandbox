@@ -493,3 +493,14 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - Full Sandbox suite: 468 passed, 0 failed (macOS 26).
   - ComputeMesh: all tests pass, including 7 isolation unit tests and the end-to-end `tests/broker.rs` against this broker. Clippy runs with `-D warnings`.
 - **Not built (designed in ADR-050):** NeuralSurgeon and CodeProof sessions, AegisQ policy composition, Studio views, and container and microVM tiers.
+
+### 2026-12-14: dependency advisories; CI state
+
+- **CI for `3aa9802` (L7 fixes):** every test job passed on macOS 15 and 26 and Ubuntu 22.04 and 24.04. Two jobs failed for reasons outside the code:
+  - `real-mcp`: the GitHub token behind the live MCP test expired (401); it needs regenerating.
+  - `supply-chain`: new RustSec advisories.
+- **Fixed** (Risk Register R14):
+  - `rustls` 0.23.49, `rustls-webpki` 0.103.17, `serde_json` 1.0.157, `tokio` 1.54.2, `webpki-roots` and `webpki-root-certs` 1.0.12, `rusqlite` 0.41 (SQLite CVE), `serde` 1.0.230, `pin-project-lite` 0.2.19, in both the workspace and fuzz lockfiles.
+  - `chrono` (via cedar-policy) is ignored in `deny.toml` with its reason.
+  - `cargo deny check` passes locally.
+- **Open:** the TLS crypto provider (`ring` is deprecated upstream for lacking post-quantum key exchange), recorded in [[Open Questions and Unverified Claims]].

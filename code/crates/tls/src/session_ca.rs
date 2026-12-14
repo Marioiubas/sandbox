@@ -27,6 +27,12 @@ const LEAF_REFRESH: Duration = Duration::from_secs(3600);
 const MAX_LEAVES: usize = 1024;
 const CA_LIFETIME: Duration = Duration::from_secs(48 * 3600);
 
+/// The one TLS crypto provider (ring). rustls 0.23.48 deprecates it because
+/// ring has no post-quantum key exchange; moving to a provider that has one
+/// (aws-lc-rs, X25519MLKEM768) changes the handshake and the build, so it is
+/// its own decision, coordinated with AegisQ's cryptographic policy, not a
+/// dependency bump (Open Questions, 2026-12-14).
+#[allow(deprecated)]
 pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }

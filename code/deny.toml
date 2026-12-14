@@ -4,7 +4,13 @@
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # chrono is unmaintained, with no safe upgrade (2026-12-14). It reaches
+    # us only through cedar-policy 4.13 (policy evaluation and SymCC), not
+    # through any parser of untrusted input. Revisit when cedar-policy
+    # drops it (Risk Register R14).
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no upgrade; via cedar-policy only" },
+]
 
 [licenses]
 version = 2
