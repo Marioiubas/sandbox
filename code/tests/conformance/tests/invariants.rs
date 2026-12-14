@@ -132,7 +132,10 @@ fn i5_broker_state_config_and_binaries_are_not_writable() {
     // binaries are a private copy, so a probe that wrongly succeeds breaks
     // nothing else.
     let opts = Opts { canary_home: true, visible_state: true, private_install: true };
-    let h = Harness::with_opts("version = 1\n", &[], init_repo, opts);
+    // The daemon must outlive the fixture setup below: its control socket is
+    // a target whose inode is checked after the probes (a 3 s idle exit on a
+    // slow runner removed it first).
+    let h = Harness::with_opts("version = 1\n", &[("BROKER_DAEMON_IDLE_SECS", "120")], init_repo, opts);
     let repo = h.repo_path();
     // Control; the first session also creates the state dir, audit DB and control socket.
     assert!(h.probe(&["write", &repo.join("control.txt").display().to_string()]).allowed());
