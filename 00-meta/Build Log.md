@@ -522,3 +522,16 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - CI: an explicit C toolchain step, and a `musl-cross` job (static x86_64 and aarch64).
 - Docs: build requirements.
 - Open question resolved.
+
+### 2026-12-15: partner integrations (phases C to E); live MCP test restored
+
+- **CI for `8317a28`:** every job passed, including `real-mcp` after the owner set a new fine-grained `BROKER_GH_MCP_TOKEN` (secret updated 2026-12-15T04:26:27Z; re-run job 152264783760). The earlier `m5_restrictions` failure on Ubuntu was a test that did not accept ENOENT for a host path absent from the Linux sandbox; fixed in `8317a28`.
+- **CodeProof** (Marioiubas/codeproof#35, branch `broker-exec-mode`): `--exec-mode brokered` through `broker.exec/v1`.
+  - Each command runs on a copy without `.git` and `target`, with egress only to the named ids, and is one audited session.
+  - It fails closed. Host-path coverage (`NODE_V8_COVERAGE`) is refused.
+  - Tests: 5 unit tests; 3 tests against this broker built from `8317a28` (pass on macOS; audit chain verified, one `exec` session per command); CodeProof suite 334 passed.
+- **IntelligenceOS** (Marioiubas/intelligenceos#7, branch `sandbox-evidence`): `intelos sandbox` imports `broker capabilities` and `broker evidence` into its ledger by named fields.
+  - Studio: `bridge` rows for sessions, credential metadata and the host's enforced and unsupported limits; `design-only` rows for console approvals and a live stream.
+  - Tests: 7 unit tests; an end-to-end import of the CodeProof sessions; idempotent re-import.
+- **NeuralSurgeon:** the policy reference's example now uses its real MCP server and tool names (`surgery` in `tools.write` and `tools.approve`; NeuralSurgeon's own `--policy` still bounds each surgery). `docs_examples` parses it. Not run end to end against a NeuralSurgeon server.
+- [[ADR-050 Execution Contract for Schedulers]] integration table updated.

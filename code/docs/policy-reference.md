@@ -333,15 +333,28 @@ A server can be narrowed further. `tools.allow` lists the only tools
 the agent may call; every other pinned tool is refused. `tools.approve`
 lists tools whose every call waits for your approval of that exact call
 (server, tool and arguments; `broker approvals`, then `broker approve <id>`).
-For example, a research agent can read training diagnostics but intervene
-only with your approval:
+For example, a research agent can read NeuralSurgeon's training diagnostics
+but change a running job only with your approval of each call:
 
 ```toml
 [mcp.neuralsurgeon]
-command = ["/opt/neuralsurgeon/bin/ns-mcp", "--run", "/srv/runs/current"]
-tools.allow = ["get_metrics", "get_gradients", "compare_checkpoints", "set_learning_rate"]
-tools.approve = ["set_learning_rate"]
+# NeuralSurgeon's own stdio MCP server, installed outside the project.
+command = ["/opt/neuralsurgeon/bin/neuralsurgeon", "mcp", "/srv/runs",
+           "--allow-surgery", "--policy", "/opt/neuralsurgeon/policy.json"]
+tools.allow = ["list_runs", "run_overview", "get_findings", "list_tensors",
+               "get_series", "get_scalar", "rank_tensors", "live_status",
+               "diff_checkpoints", "memory_forecast",
+               "propose_intervention", "surgery"]
+tools.write = ["surgery"]       # changes running training: an external effect
+tools.approve = ["surgery"]     # every call waits for `broker approve`
 ```
+
+The two layers are separate. NeuralSurgeon's `--policy` file still bounds
+every surgery it accepts (operations, value ranges, parameter globs, the
+number of interventions) and journals each call with its reason. The
+broker decides whether the call reaches the server at all. For read-only
+research, leave out `--allow-surgery` and the `surgery` entries; the agent
+can still record a `propose_intervention` for a person to act on.
 
 ## Restriction overlay
 
