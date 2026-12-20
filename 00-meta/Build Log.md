@@ -578,3 +578,19 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Built:** [[ADR-058 Restrictive Policy Composition]] (proposal until CI passes): `broker.restrictions/v2` as a versioned successor (v1 unchanged); persistent restrictions (destinations, isolation floor) vs destination-bound obligations (closed: `transform_required`, the broker applies no transforms); restrictions carried by `broker exec` requests so they survive relocation (`task_restrictions_digest` in the effective identity); host v2 overlays need `broker restrictions approve`; only `stage: static` over `data: synthetic` until AegisQ's gates pass.
 - **AegisQ:** read only (dev/2.x). "Option B" and "I-24" do not appear there; mapped to per-part coverage (W1-19e) and class-travels-with-data/`declassifies_to`-per-destination, pending confirmation. AegisQ emits no per-part obligations or transformation evidence yet; its proposed gateway's egress claim needs an owner decision.
 - **Tests:** `policy::restrictions::v2::tests::*`, `m5_composition::*`; fuzz target `restrictions` extended.
+
+### 2026-12-20: ADR-058 corrected against AegisQ 16260a7 (Option B, I-24)
+
+- **Correction:** the first ADR-058 put data obligations in the overlay, bound to a destination, and said a reroute is decided afresh without them. AegisQ I-24 (FORMAL_POLICY_SPEC S-10.2) keeps the original destination's applicable obligations across a reroute and a kill-switch fallback. Obligations now travel with the request as `broker.obligations/v1` sets, one per decision on its route. They are merged by union, a reroute set without its origin's set is refused, and **every obligated request is refused** (`obligation_unverified`), whatever evidence it carries, until fulfilment can be verified (P0a, P0b, G-SEC and G-CRYPTO preserved). `transform_required` was removed before release. v2 overlays now carry only workload-persistent restrictions.
+- **Owner decisions recorded:**
+  - Sandbox owns egress and credential brokering; AegisQ owns classification, decisions, transformation semantics and cryptographic policy; AegisQ or a KMS owns key custody; IntelligenceOS orchestrates.
+  - Permissions compose by intersection and obligations by union; whatever is incompatible, missing or unverifiable denies.
+- **Also:**
+  - `[restrictions] required = true` makes a host overlay mandatory (C-1, Marioiubas/sandbox#2).
+  - `broker restrictions approve` now works on a fresh host.
+  - The shared interface draft and 22 synthetic fixtures are at `code/docs/contracts/restrictions-v2/` (proposed for `IntelligenceOS/contracts/`, joint review). They cover reroute, fallback, relocation, missing evidence and mismatched payloads.
+- **Tests:**
+  - `execspec::obligations::tests::*`, `policy::restrictions::v2::tests::*`;
+  - `m5_composition::{…, a_required_overlay_that_is_missing_refuses_every_session, the_shared_contract_fixtures_hold}`;
+  - new fuzz target `obligations` (in fuzz-smoke and nightly);
+  - workspace: 520 tests pass, clippy clean.

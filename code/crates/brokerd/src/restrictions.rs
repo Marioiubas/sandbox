@@ -21,9 +21,26 @@ pub fn read(dirs: &BrokerDirs) -> Result<Option<Overlay>, String> {
     }
 }
 
-/// The overlay to enforce: a v2 overlay must be approved by digest.
+/// Whether `broker.toml` requires an overlay (`[restrictions] required`).
+/// A policy that cannot be read or parsed counts as requiring one: the
+/// session fails on it anyway, and never for want of this check.
+pub fn required(dirs: &BrokerDirs) -> bool {
+    match std::fs::read_to_string(dirs.config_file()) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+        Ok(t) => policy::config::parse_policy_str(&t).map_or(true, |p| p.restrictions.required),
+    }
+}
+
+/// The overlay to enforce: a v2 overlay must be approved by digest, and a
+/// required overlay must be present.
 pub fn load(dirs: &BrokerDirs) -> Result<Option<Overlay>, String> {
-    let Some(o) = read(dirs)? else { return Ok(None) };
+    let Some(o) = read(dirs)? else {
+        return match required(dirs) {
+            true => Err(format!("broker.toml requires a restriction overlay and {FILE} is missing")),
+            false => Ok(None),
+        };
+    };
     if o.composition.is_some() && approved(dirs).as_deref() != Some(o.digest.as_str()) {
         return Err(format!(
             "{} is not approved: review it with `broker restrictions show`, then `broker restrictions approve`",
@@ -43,6 +60,7 @@ pub fn approve(dirs: &BrokerDirs, expect: Option<&str>) -> Result<String, String
     if expect.is_some_and(|e| e != o.digest) {
         return Err(format!("the overlay is {}, not the digest given", o.digest));
     }
+    dirs.ensure().map_err(|e| format!("{e:#}"))?;
     let tmp = dirs.state_dir.join(format!("{APPROVED}.tmp"));
     std::fs::write(&tmp, format!("{}\n", o.digest)).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, dirs.state_dir.join(APPROVED)).map_err(|e| e.to_string())?;

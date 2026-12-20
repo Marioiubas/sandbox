@@ -1,0 +1,29 @@
+{
+  "name": "reroute-sheds-original",
+  "covers": "reroute",
+  "description": "A reroute decision presented without the decision of the destination it left would shed that destination's obligations (AegisQ I-24).",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false
+  },
+  "request": {
+    "obligations": [
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "b.example",
+        "route": "reroute",
+        "obligations": [],
+        "from": "a.example"
+      }
+    ]
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "obligation_unverified",
+    "message_contains": "would be lost"
+  }
+}

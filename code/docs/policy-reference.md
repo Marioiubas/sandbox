@@ -373,25 +373,35 @@ entry here matches it (`external_restriction` otherwise). The overlay never
 grants a host, port or credential. An empty `allow` reaches nothing. A file
 that does not parse refuses every session.
 
-**Version 2** (`broker.restrictions/v2`, ADR-058) separates what binds
-everywhere from what binds one destination:
+**Version 2** (`broker.restrictions/v2`, ADR-058) carries only
+**workload-persistent** restrictions, which bind every request of every
+session wherever it goes:
 
 ```json
 {"version": "broker.restrictions/v2", "issuer": "aegisq", "id": "synthetic-1",
  "source_digest": "sha256:<digest>", "stage": "static", "data": "synthetic",
- "persistent": {"allow": [{"host": "api.anthropic.com"}], "min_isolation": "broker"},
- "destinations": [{"host": "api.anthropic.com",
-                   "obligations": [{"kind": "redact", "categories": ["pii.email"]}]}]}
+ "persistent": {"allow": [{"host": "api.anthropic.com"}], "min_isolation": "broker"}}
 ```
 
-`persistent` restrictions apply to every request, so a redirect, a retry
-or a fallback cannot shed them. A destination listed under `destinations`
-is closed (`transform_required`), because the broker applies no transforms
-and checks no evidence. Only `stage: "static"` and `data: "synthetic"` are
-accepted for now. A v2 file takes effect only after you review it with
-`broker restrictions show` and approve its exact digest with
-`broker restrictions approve`. Until then every session is refused, and
+Because they apply to every request, a redirect, a reroute, a retry or a
+fallback cannot shed them, and a tier below `min_isolation` is refused, not
+fallen back to. Request-specific data obligations (which data part must be
+redacted for which destination) are not part of an overlay: they travel
+with the request (`broker exec`, `obligations`), and the broker refuses any
+request that carries one, because it applies no transforms and cannot yet
+verify that someone else did. Only `stage: "static"` and
+`data: "synthetic"` are accepted for now. A v2 file takes effect only after
+you review it with `broker restrictions show` and approve its exact digest
+with `broker restrictions approve`. Until then every session is refused, and
 any edit to the file needs a new approval.
+
+To make the overlay mandatory, so that a host where it was never delivered
+refuses every session instead of running without it:
+
+```toml
+[restrictions]
+required = true
+```
 
 The server runs in its own sandbox, and its token reaches it only as a
 sentinel. Every tool call is authorized and logged. Resources, prompts,

@@ -23,6 +23,7 @@ pub use capability::{
 };
 mod effective;
 mod limits;
+pub mod obligations;
 pub use limits::{Enforcement, LimitSupport, ResourceUsage};
 mod validate;
 pub use effective::{
@@ -44,6 +45,8 @@ pub mod features {
     /// `restrictions` on a request and `broker.restrictions/v2` overlays
     /// (ADR-058).
     pub const RESTRICTIONS_V2: &str = "restrictions/v2";
+    /// `obligations` on a request (ADR-058): understood, and refused.
+    pub const OBLIGATIONS: &str = "obligations/v1";
 }
 
 /// The only contract version this crate reads and writes.
@@ -227,6 +230,11 @@ pub struct ExecutionRequest {
     /// whichever host runs it, so they survive relocation. Only narrows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restrictions: Option<serde_json::Value>,
+    /// Request-specific data obligations, one set per decision on the
+    /// request's route (`broker.obligations/v1`, ADR-058). Any obligation
+    /// refuses the request until fulfilment can be verified.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub obligations: Vec<obligations::ObligationSet>,
 }
 
 impl ExecutionRequest {
@@ -293,6 +301,9 @@ pub enum FailureReason {
     CapabilityInvalid,
     /// The request asks for more than its capability holds.
     CapabilityExceeded,
+    /// The request carries data obligations whose fulfilment the broker
+    /// cannot verify (ADR-058).
+    ObligationUnverified,
     /// The session's capability (or an ancestor) was revoked while it ran.
     Revoked,
     NonzeroExit,

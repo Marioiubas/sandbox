@@ -157,6 +157,7 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
     {
         return Err(Invalid::new("restrictions must be a broker.restrictions/v2 object of at most 1 MiB"));
     }
+    crate::obligations::validate(&r.obligations).map_err(Invalid::new)?;
     if let Some(d) = &r.effective_policy_digest
         && !digest_ok(d)
     {

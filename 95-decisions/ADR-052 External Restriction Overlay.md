@@ -49,4 +49,5 @@ AegisQ owns data classification, provider policy and cryptographic policy. Sandb
 
 - 2026-12-14: built (`code/crates/policy/src/restrictions.rs`, `code/crates/brokerd/src/restrictions.rs`).
 - 2026-12-20: the overlay is now read once at admission and bound into the effective-policy identity, and a change between admission and launch refuses the launch ([[ADR-055 Effective-Policy Identity in the Execution Contract]]). New fuzz target `restrictions`.
-- 2026-12-20: v1 unchanged; a versioned successor `broker.restrictions/v2` adds persistent vs destination-bound restrictions, task-carried restrictions and digest approval ([[ADR-058 Restrictive Policy Composition]]).
+- 2026-12-20: v1 unchanged. A versioned successor, `broker.restrictions/v2`, adds workload-persistent restrictions (including an isolation floor), task-carried restrictions and digest approval ([[ADR-058 Restrictive Policy Composition]]). Request-specific data obligations travel with the request instead and are refused until they can be verified.
+- 2026-12-20: "Not done" item C-1 is closed for hosts that set `[restrictions] required = true`: a missing overlay then refuses every session ([[ADR-058 Restrictive Policy Composition]]). Test: `m5_composition::a_required_overlay_that_is_missing_refuses_every_session`.

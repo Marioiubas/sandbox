@@ -1,0 +1,17 @@
+{
+  "name": "relocation-overlay-absent",
+  "covers": "relocation",
+  "description": "A request planned against a host overlay, relocated to a host without it.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false
+  },
+  "request": {
+    "restrictions_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "restrictions_mismatch"
+  }
+}

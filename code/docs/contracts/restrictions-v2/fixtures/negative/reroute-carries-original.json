@@ -1,0 +1,49 @@
+{
+  "name": "reroute-carries-original",
+  "covers": "reroute",
+  "description": "The original destination's obligations go with the reroute and are merged with the target's (I-24); still unverifiable.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false
+  },
+  "request": {
+    "obligations": [
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "a.example",
+        "route": "direct",
+        "obligations": [
+          {
+            "part": 0,
+            "kind": "redact",
+            "categories": [
+              "pii.email"
+            ],
+            "flows": [
+              "flow.email"
+            ]
+          }
+        ]
+      },
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "b.example",
+        "route": "reroute",
+        "obligations": [],
+        "from": "a.example"
+      }
+    ]
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "obligation_unverified",
+    "message_contains": "1 obligation"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "kill-switch-fallback-sheds-original",
+  "covers": "fallback",
+  "description": "A fallback decision without the original's is refused.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false
+  },
+  "request": {
+    "obligations": [
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "b.example",
+        "route": "kill-switch-fallback",
+        "obligations": [],
+        "from": "a.example"
+      }
+    ]
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "obligation_unverified",
+    "message_contains": "would be lost"
+  }
+}

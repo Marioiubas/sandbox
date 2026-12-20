@@ -38,19 +38,9 @@ pub fn show(json_out: bool) -> i32 {
             if let Some(t) = &c.min_isolation {
                 println!("  isolation at least {t} for every workload (no fallback below it)");
             }
-            for d in &c.destinations {
-                let kinds: Vec<&str> = d.obligations.iter().map(|o| o.kind.as_str()).collect();
-                println!(
-                    "  closed: {} (needs {}{}; the broker applies no transforms)",
-                    d.host,
-                    kinds.join(", "),
-                    if d.evidence.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" and {} evidence", d.evidence.join(", "))
-                    }
-                );
-            }
+            println!(
+                "  request-specific data obligations are not part of an overlay; a request carrying any is refused"
+            );
         }
         Ok(0)
     };

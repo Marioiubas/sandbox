@@ -1,0 +1,67 @@
+{
+  "name": "reroute-union",
+  "covers": "reroute",
+  "description": "Original and target obligations accumulate by union.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false
+  },
+  "request": {
+    "obligations": [
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "a.example",
+        "route": "direct",
+        "obligations": [
+          {
+            "part": 0,
+            "kind": "redact",
+            "categories": [
+              "pii.email"
+            ],
+            "flows": [
+              "flow.email"
+            ]
+          }
+        ]
+      },
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "b.example",
+        "route": "reroute",
+        "obligations": [
+          {
+            "part": 0,
+            "kind": "redact",
+            "categories": [
+              "pci.pan"
+            ],
+            "flows": [
+              "flow.pan"
+            ]
+          },
+          {
+            "part": 1,
+            "kind": "drop-field",
+            "flows": [
+              "flow.ssn"
+            ]
+          }
+        ],
+        "from": "a.example"
+      }
+    ]
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "obligation_unverified",
+    "message_contains": "2 obligation"
+  }
+}

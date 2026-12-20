@@ -94,9 +94,6 @@ impl Reason {
             ExternalRestriction => {
                 "policy allows this, but the external restriction overlay (restrictions.json) does not permit the destination"
             }
-            TransformRequired => {
-                "the restriction overlay requires a data transform or evidence for this destination that the broker cannot provide"
-            }
             PolicyError => "the request could not be evaluated against the policy, so it was denied",
             TaskExpired => "the task's grants have expired",
             CredentialHostCeiling => "the credential may not be attached to this host (org ceiling)",

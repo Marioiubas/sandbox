@@ -67,6 +67,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         effective_policy_digest: None,
         capability: None,
         restrictions: None,
+        obligations: vec![],
     }
 }
 

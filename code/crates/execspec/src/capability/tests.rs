@@ -50,6 +50,7 @@ fn request(c: &Capability) -> ExecutionRequest {
         effective_policy_digest: None,
         capability: Some(c.id.clone()),
         restrictions: None,
+        obligations: vec![],
     }
 }
 

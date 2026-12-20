@@ -232,3 +232,10 @@ path = "fuzz_targets/capability.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "obligations"
+path = "fuzz_targets/obligations.rs"
+test = false
+doc = false
+bench = false

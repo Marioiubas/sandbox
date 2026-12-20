@@ -1,0 +1,16 @@
+{
+  "name": "relocation-required-overlay-missing",
+  "covers": "relocation",
+  "description": "The host requires an overlay ([restrictions] required) and has none: refused, not run unrestricted.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": true
+  },
+  "request": {},
+  "expect": {
+    "state": "refused",
+    "reason": "launch_refused",
+    "message_contains": "requires a restriction overlay"
+  }
+}

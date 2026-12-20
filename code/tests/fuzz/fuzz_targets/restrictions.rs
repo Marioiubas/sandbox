@@ -2,8 +2,8 @@
 //! panics; an accepted overlay's digest names its exact bytes, it lists at
 //! most 1024 destinations, and every port list is non-empty without port 0.
 //! A v2 overlay is accepted only at stage "static" over "synthetic" data,
-//! every destination it closes names an obligation or evidence, and its
-//! isolation floor never admits a tier below itself. The overlay only
+//! carries only workload-persistent restrictions (no destination-bound
+//! obligations), and its isolation floor never admits a tier below itself. The overlay only
 //! narrows (forbids), which `policy::restrictions` tests assert against
 //! compiled policy; this target covers the parsing surface.
 #![no_main]
@@ -21,7 +21,6 @@ fuzz_target!(|data: &[u8]| {
     }
     if let Some(c) = &o.composition {
         assert_eq!((c.stage.as_str(), c.data.as_str()), ("static", "synthetic"));
-        assert!(c.destinations.iter().all(|d| !d.obligations.is_empty() || !d.evidence.is_empty()));
         if let Some(min) = &c.min_isolation {
             assert!(c.admits_tier(min) && !c.admits_tier("native"));
             if min != "broker" {

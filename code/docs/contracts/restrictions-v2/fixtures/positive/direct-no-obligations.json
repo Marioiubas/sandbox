@@ -1,0 +1,58 @@
+{
+  "name": "direct-no-obligations",
+  "covers": "baseline",
+  "description": "An approved static overlay, task restrictions and a decision with no obligations run.",
+  "host": {
+    "overlay": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "static",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          },
+          {
+            "host": "b.example"
+          }
+        ]
+      }
+    },
+    "approve": true,
+    "required": true
+  },
+  "request": {
+    "restrictions": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "static",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          }
+        ]
+      }
+    },
+    "obligations": [
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "a.example",
+        "route": "direct",
+        "obligations": []
+      }
+    ]
+  },
+  "expect": {
+    "state": "succeeded"
+  }
+}

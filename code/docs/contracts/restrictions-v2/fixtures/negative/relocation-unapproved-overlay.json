@@ -1,0 +1,30 @@
+{
+  "name": "relocation-unapproved-overlay",
+  "covers": "relocation",
+  "description": "The target host's v2 overlay has not been approved by digest.",
+  "host": {
+    "overlay": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "static",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          }
+        ]
+      }
+    },
+    "approve": false,
+    "required": false
+  },
+  "request": {},
+  "expect": {
+    "state": "refused",
+    "reason": "launch_refused",
+    "message_contains": "not approved"
+  }
+}

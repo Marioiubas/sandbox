@@ -93,6 +93,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
             execspec::features::EFFECTIVE_POLICY.into(),
             execspec::features::CAPABILITY.into(),
             execspec::features::RESTRICTIONS_V2.into(),
+            execspec::features::OBLIGATIONS.into(),
         ],
     }
 }
@@ -136,6 +137,9 @@ pub fn host_policy(dirs: &BrokerDirs) -> Result<(Vec<u8>, PolicyFile), Refusal> 
 
 pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) -> Result<Admitted, Refusal> {
     execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
+    // Data obligations the broker cannot verify refuse before anything else
+    // is looked at (ADR-058): nothing obligated runs.
+    execspec::obligations::admit(req).map_err(|(reason, m)| Refusal::new(reason, m))?;
     if req.isolation != Isolation::Broker {
         return Err(Refusal::new(
             FailureReason::IsolationUnavailable,

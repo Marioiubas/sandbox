@@ -1,0 +1,31 @@
+{
+  "name": "gate-live-decisions",
+  "covers": "gate",
+  "description": "Live decisions (not static restrictions) are not authorized before P0a.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false
+  },
+  "request": {
+    "restrictions": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "decisions",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          }
+        ]
+      }
+    }
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "invalid_request"
+  }
+}

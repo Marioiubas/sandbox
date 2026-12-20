@@ -1,0 +1,39 @@
+{
+  "name": "missing-evidence",
+  "covers": "missing evidence",
+  "description": "A per-part obligation with no fulfilment evidence: the broker applies no transforms.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false
+  },
+  "request": {
+    "obligations": [
+      {
+        "version": "broker.obligations/v1",
+        "authority": "aegisq",
+        "decision_format": "aegisq-data-decision/experimental",
+        "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "destination": "a.example",
+        "route": "direct",
+        "obligations": [
+          {
+            "part": 0,
+            "kind": "redact",
+            "categories": [
+              "pii.email"
+            ],
+            "flows": [
+              "flow.email"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "obligation_unverified",
+    "message_contains": "no fulfilment evidence"
+  }
+}

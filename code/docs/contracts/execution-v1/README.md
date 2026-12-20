@@ -36,6 +36,8 @@ result goes to `--result` (or stderr).
 
 | `restrictions_digest` | Optional. The restriction overlay you planned against: `sha256:<hex>` of its bytes (`broker capabilities` reports it), or `"none"`. Any other overlay refuses the request (`restrictions_mismatch`). |
 | `effective_policy_digest` | Optional. The effective-policy identity from `broker exec --plan`. A different identity at launch refuses the request (`effective_policy_mismatch`). |
+| `restrictions` | Optional. A `broker.restrictions/v2` overlay the workload carries (below). |
+| `obligations` | Optional. Request-specific data obligations (below). Any obligation refuses the request (`obligation_unverified`). |
 
 A request **only narrows** the host's policy. It never carries a secret:
 credentials stay in the broker and reach the workload as sentinels.
@@ -60,7 +62,8 @@ credentials stay in the broker and reach the workload as sentinels.
 `unknown_mcp_server`, `unknown_credential`, `credential_not_referenced`,
 `secret_environment`, `workspace_invalid`, `workspace_in_repository`,
 `input_missing`, `input_mismatch`, `output_invalid`, `launch_refused`,
-`restrictions_mismatch`, `effective_policy_mismatch`, `nonzero_exit`,
+`restrictions_mismatch`, `effective_policy_mismatch`, `capability_invalid`,
+`capability_exceeded`, `obligation_unverified`, `nonzero_exit`,
 `signalled`, `deadline`, `cancelled`, `broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
@@ -122,12 +125,24 @@ A capability is a record in `brokerd`, not a token: give a workload its ID, neve
 
 A request may carry `"restrictions": { … }`: a `broker.restrictions/v2` overlay. The broker conjoins it with its own policy and with the host's overlay, so each layer only removes destinations. Because the overlay travels with the workload, its protections hold on whichever host runs a retry or a relocated attempt, including a host with no overlay of its own.
 
-What a v2 overlay contains:
-- `persistent.allow`: the only destinations any request may reach.
+What a v2 overlay contains (workload-persistent restrictions only):
+- `persistent.allow`: the only destinations any request may reach, a reroute or fallback target included.
 - `persistent.min_isolation`: the weakest tier the workload may run at. A request below it is refused with `isolation_unavailable`; it never falls back to a weaker tier.
-- `destinations`: destinations closed until their data-policy obligations (transforms, or classification or transformation evidence) can be met. The broker applies no transforms, so these are denied with `transform_required`.
 
-Only `stage: "static"` and `data: "synthetic"` are accepted for now. A v1 overlay in a request is refused with `invalid_request`. The effective-policy identity names the carried overlay's digest (`task_restrictions_digest`).
+Only `stage: "static"` and `data: "synthetic"` are accepted for now. A v1 overlay in a request, or one with any other field (such as destination-bound obligations), is refused with `invalid_request`. The effective-policy identity names the carried overlay's digest (`task_restrictions_digest`).
+
+## Data obligations carried by a request (ADR-058, feature `obligations/v1`)
+
+A data-policy authority (AegisQ) decides per request which transforms each data part needs. A request may carry those decisions as `"obligations": [ … ]`, one `broker.obligations/v1` set per decision on the request's route: the original destination's, and any reroute or kill-switch fallback's, which names the destination it left in `from`. The original destination's obligations survive the reroute: the broker merges every set by union (one obligation per part and kind, with the union of categories and flows), never only the last.
+
+The broker applies no transforms and no authenticated fulfilment evidence exists yet, so **any request carrying an obligation is refused** with `obligation_unverified`, and the message says why:
+- no fulfilment evidence;
+- a reroute or fallback set whose origin's set is missing (its protections would be lost);
+- more than one final destination;
+- evidence that does not bind the exact request (`workload_id/attempt_id`), every obligated part's input and output digests, the policy digest, the final destination and the digest of the merged obligations;
+- evidence that binds all of those but is not authenticated (no verifier exists until the issuer's transformation and signing reviews pass).
+
+A malformed set (unknown version, kind or route) is `invalid_request`. The shared interface and its fixtures are in [`../restrictions-v2/`](../restrictions-v2/README.md).
 
 ## Limits of what this gives you
 

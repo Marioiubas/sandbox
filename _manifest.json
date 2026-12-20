@@ -5030,7 +5030,7 @@
     "title": "ADR-058 Restrictive Policy Composition",
     "type": "decision",
     "section": "decisions",
-    "summary": "broker.restrictions/v2: persistent restrictions (destinations, isolation floor) bind every request, reroute, fallback and relocation; destination-bound data-policy obligations close their destination (transform_required); restrictions travel with broker exec requests; host v2 overlays need digest approval; static synthetic only until AegisQ's gates; all layers compose by intersection.",
+    "summary": "broker.restrictions/v2, a versioned successor to the ADR-052 overlay, carries only workload-persistent restrictions (allowed destinations, an isolation floor) that bind every request, retry, reroute, fallback and relocation. Request-specific data obligations (AegisQ Option B, per part) travel with the request as broker.obligations/v1 sets, one per decision on its route; the original destination's obligations survive a reroute or kill-switch fallback and are merged by union with the target's (AegisQ I-24). The broker applies no transforms and cannot verify fulfilment, so every obligated request is refused (obligation_unverified). Permissions compose by intersection, obligations by union; incompatible, missing or unverifiable requirements deny. Host v2 overlays need digest approval and can be required. Static synthetic only until AegisQ's gates pass.",
     "links_to": [
       "ADR-052 External Restriction Overlay",
       "ADR-055 Effective-Policy Identity in the Execution Contract",
@@ -5039,7 +5039,8 @@
       "I4 Repo Policy Only Narrows",
       "I5 Config Outside Writable Mounts",
       "I6 Single Canonicaliser",
-      "MOC Decisions"
+      "MOC Decisions",
+      "ADR-050 Execution Contract for Schedulers"
     ],
     "source_hints": "Noetform Boundary roadmap Phase 4 (owner-authorized 2026-12-20); AegisQ dev/2.x data-policy design read-only; tests listed in the ADR.",
     "aliases": [
