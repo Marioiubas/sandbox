@@ -4,7 +4,7 @@ aliases: ["ADR-056", "aggregate limits", "cgroup backend", "session_memory_bytes
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/isolation, topic/integration, platform/linux, platform/macos, invariant/i2, invariant/i5, invariant/i8, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -20,7 +20,7 @@ superseded_by:
 
 ## Status
 
-proposal (2026-12-20). Phase 2 of the Noetform Boundary roadmap. Becomes `built` when the Linux tests in [Marioiubas/sandbox#3](https://github.com/Marioiubas/sandbox/pull/3) pass on Ubuntu 22.04 and 24.04.
+built (2026-12-20). Phase 2 of the Noetform Boundary roadmap; Linux tests pass on Ubuntu 22.04 and 24.04 in [Marioiubas/sandbox#3](https://github.com/Marioiubas/sandbox/pull/3).
 
 ## Context
 
@@ -122,3 +122,4 @@ Memory counts as available only with swap accounting (`memory.swap.max`), becaus
 ## Build log
 
 - 2026-12-20: built on branch `phase2-aggregate-limits` ([Marioiubas/sandbox#3](https://github.com/Marioiubas/sandbox/pull/3)). Code: `code/crates/launcher/src/cgroup.rs`, `cgroup/linux.rs`, `execspec/src/limits.rs`, `broker-cli/src/cmd/ctl.rs`.
+- 2026-12-20: CI run 50591909581 green on ubuntu-22.04, ubuntu-24.04, macos-15 and macos-26. `m5_exec::refusals_are_results_and_run_nothing` now refuses whichever limit the host reports unsupported (processes is enforced on Linux with delegation).
