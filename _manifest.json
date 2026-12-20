@@ -5094,5 +5094,33 @@
       "failure classes"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-061 Console Interfaces for IntelligenceOS.md",
+    "title": "ADR-061 Console Interfaces for IntelligenceOS",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Console interfaces (console/v1): `broker events` (broker.events/v1) streams allowlisted audit projections with seq and chain hash plus checkpoints, resumable with --after/--expect, stopping on a rewritten, rolled-back or broken chain; operator approve/deny with an asserted operator name; `broker revoke` ends sessions by session or workspace workload/attempt and refuses the scope's later exec starts as `revoked` until expiry; refused exec rows name their workload and reason; no credential value or raw content in the stream.",
+    "links_to": [
+      "ADR-053 Evidence Export for Product Consoles",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "ADR-060 Execution Evidence and Training Workloads",
+      "I1 No Secrets in the Sandbox",
+      "I3 Probabilistic Components Only Narrow",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "Audit Recorder and Event Schema",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 6 (owner-authorized 2026-12-20); tests listed in the ADR.",
+    "aliases": [
+      "ADR-061",
+      "console/v1",
+      "broker.events/v1",
+      "broker events",
+      "scoped session revocation",
+      "operator approvals"
+    ],
+    "sources": []
   }
 ]

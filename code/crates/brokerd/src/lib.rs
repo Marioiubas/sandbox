@@ -22,6 +22,7 @@ pub mod profiles;
 pub mod proto;
 pub mod repo_policy;
 pub mod restrictions;
+pub mod revocation;
 pub mod rewind;
 pub mod server;
 pub mod session;

@@ -50,6 +50,10 @@ pub mod features {
     pub const DATA_POLICY: &str = "data_policy/v1";
     /// Results carry the executable identity and an evidence digest (ADR-060).
     pub const EXEC_EVIDENCE: &str = "exec_evidence/v1";
+    /// The console interfaces (ADR-061): `broker events` (`broker.events/v1`),
+    /// operator approve and deny, and scoped session revocation, which a
+    /// stale lease cannot outrun (a revoked attempt is refused `revoked`).
+    pub const CONSOLE: &str = "console/v1";
 }
 
 /// The only contract version this crate reads and writes.

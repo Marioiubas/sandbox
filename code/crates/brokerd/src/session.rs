@@ -157,12 +157,18 @@ impl Daemon {
 }
 
 impl Daemon {
-    pub(crate) fn refuse(&self, id: &SessionId, agent: &str, message: &str, layers: &[LayerStatus]) {
+    pub(crate) fn refuse(&self, id: &SessionId, agent: &str, f: &StartFailure, exec: Option<serde_json::Value>) {
         let mut ev = AuditEvent::new(EventKind::LaunchRefused)
             .session(id)
             .deny(Reason::LaunchRefused, vec![])
-            .detail("message", message)
-            .detail("layers", serde_json::to_value(layers).unwrap_or_default());
+            .detail("message", f.message.as_str())
+            .detail("layers", serde_json::to_value(&f.layers).unwrap_or_default());
+        // A refused `broker exec` names its workload and reason code, so a
+        // console sees a revoked attempt's stale lease refused (ADR-061).
+        if let Some(mut x) = exec {
+            x["failure"] = serde_json::json!({ "reason": f.exec_reason });
+            ev = ev.detail("execution", x);
+        }
         ev.agent = Some(agent.to_string());
         ev.sandbox = Some(self.backend.name().to_string());
         let _ = self.recorder.append(&ev);
@@ -172,9 +178,12 @@ impl Daemon {
         let _starting = running::Starting::new(&self.starting);
         let id = SessionId::new();
         let argv0 = params.argv.first().cloned().unwrap_or_default();
+        let exec = params.execution.as_ref().map(|r| {
+            serde_json::json!({ "workspace_id": r.workspace_id, "workload_id": r.workload_id, "attempt_id": r.attempt_id })
+        });
         let r = self.start_inner(&id, params, fds).await;
         if let Err(f) = &r {
-            self.refuse(&id, &argv0, &f.message, &f.layers);
+            self.refuse(&id, &argv0, f, exec);
         }
         r
     }

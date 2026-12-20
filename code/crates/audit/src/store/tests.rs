@@ -183,3 +183,48 @@ proptest::proptest! {
         proptest::prop_assert!(SqliteRecorder::verify_path(&path).is_err());
     }
 }
+
+/// ADR-061: a console resumes from its cursor and receives exactly the rows
+/// after it, each verified; a rewritten or truncated log stops the stream.
+#[test]
+fn a_cursor_resumes_exactly_and_detects_rewrites_and_rollbacks() {
+    let (_d, path) = fresh(5);
+    let (all, end) = read_verified(&path, 0, None, None, 100).unwrap();
+    assert_eq!((all.len(), end.seq), (5, 5));
+    assert_eq!(end.hash, all[4].hash);
+    // Paging: three, then the rest from the cursor.
+    let (first, c) = read_verified(&path, 0, None, None, 3).unwrap();
+    assert_eq!((first.len(), c.seq), (3, 3));
+    let (rest, c2) = read_verified(&path, c.seq, Some(c.hash), None, 100).unwrap();
+    assert_eq!(rest.iter().map(|r| r.seq).collect::<Vec<_>>(), vec![4, 5]);
+    assert_eq!(c2, end);
+    // Resuming without the hash verifies the prefix and checks --expect.
+    let (tail, _) = read_verified(&path, 3, None, Some(c.hash), 100).unwrap();
+    assert_eq!(tail.len(), 2);
+    assert_eq!(read_verified(&path, 3, None, Some(all[0].hash), 100).unwrap_err(), VerifyError::CursorMismatch(3));
+    // Nothing new: an empty page and the same cursor.
+    let (none, same) = read_verified(&path, 5, Some(end.hash), None, 100).unwrap();
+    assert!(none.is_empty() && same == end);
+    // A row rewritten (and rehashed) under the cursor is caught.
+    let c3 = Connection::open(&path).unwrap();
+    c3.execute("UPDATE events SET hash = zeroblob(32) WHERE seq = 3", []).unwrap();
+    assert_eq!(read_verified(&path, 3, Some(c.hash), None, 100).unwrap_err(), VerifyError::CursorMismatch(3));
+    // A tail truncated below the cursor (invisible to `verify`) is caught.
+    let (_d2, path2) = fresh(5);
+    Connection::open(&path2).unwrap().execute("DELETE FROM events WHERE seq = 5", []).unwrap();
+    assert_eq!(read_verified(&path2, 5, Some(end.hash), None, 100).unwrap_err(), VerifyError::CursorBeyondEnd(5));
+    assert_eq!(read_verified(&path2, 9, None, None, 100).unwrap_err(), VerifyError::CursorBeyondEnd(9));
+}
+
+/// A tampered row after the cursor stops the stream at that row; nothing
+/// past it is handed out.
+#[test]
+fn the_stream_never_hands_out_an_unverified_row() {
+    let (_d, path) = fresh(5);
+    let (_, c) = read_verified(&path, 0, None, None, 2).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    let body: Vec<u8> = conn.query_row("SELECT body FROM events WHERE seq = 4", [], |r| r.get(0)).unwrap();
+    let tampered = String::from_utf8(body).unwrap().replace("\"i\":3", "\"i\":9");
+    conn.execute("UPDATE events SET body = ?1 WHERE seq = 4", params![tampered.into_bytes()]).unwrap();
+    assert_eq!(read_verified(&path, c.seq, Some(c.hash), None, 100).unwrap_err(), VerifyError::HashMismatch(4));
+}

@@ -298,6 +298,7 @@ dependencies = [
  "clap",
  "creds",
  "execspec",
+ "hex",
  "http-body-util",
  "hyper",
  "hyper-util",

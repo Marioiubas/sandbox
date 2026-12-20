@@ -135,7 +135,7 @@ pub fn list(as_json: bool) -> i32 {
     })
 }
 
-pub fn approve(id: &str, for_session: bool, ttl: Option<i64>, yes: bool) -> i32 {
+pub fn approve(id: &str, for_session: bool, ttl: Option<i64>, yes: bool, operator: Option<&str>) -> i32 {
     let run = || -> anyhow::Result<i32> {
         let dirs = ctl::dirs()?;
         drop(ctl::connect_or_start(&dirs)?);
@@ -170,6 +170,9 @@ pub fn approve(id: &str, for_session: bool, ttl: Option<i64>, yes: bool) -> i32 
         let mut params = json!({ "approval": id, "scope": scope });
         if let Some(t) = ttl {
             params["ttl_secs"] = t.into();
+        }
+        if let Some(o) = operator {
+            params["operator"] = o.into();
         }
         let r = ctl::call(&dirs, "approval.grant", params)?;
         match (r.result, r.error) {

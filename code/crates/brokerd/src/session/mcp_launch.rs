@@ -68,8 +68,8 @@ impl Daemon {
             let r = self.start_mcp_inner(&id, name, cfg, user, &owner, gate).await;
             let argv0 = cfg.command.first().map(String::as_str).unwrap_or("");
             match &r {
-                Err(McpStartError::Failed(f)) => self.refuse(&id, argv0, &f.message, &f.layers),
-                Err(McpStartError::Refused(why)) => self.refuse(&id, argv0, &why.message(), &[]),
+                Err(McpStartError::Failed(f)) => self.refuse(&id, argv0, f, None),
+                Err(McpStartError::Refused(why)) => self.refuse(&id, argv0, &why.message().into(), None),
                 Ok(_) => {}
             }
             r
