@@ -253,6 +253,9 @@ pub fn capabilities(json: bool) -> i32 {
             );
             println!("policy       {}", c.policy_digest);
             println!("limits       {}", serde_json::to_string(&c.limits).unwrap_or_default());
+            if let Some(d) = &c.aggregate_limits {
+                println!("aggregate    {d}");
+            }
             println!("gpu          not isolated: requests with gpus are refused");
             0
         }

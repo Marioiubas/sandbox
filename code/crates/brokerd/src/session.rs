@@ -125,6 +125,9 @@ pub struct Running {
     pub stop_detail: Option<serde_json::Value>,
     /// `broker exec`: the effective-policy identity admitted (ADR-055).
     pub effective: Option<execspec::EffectivePolicy>,
+    /// The session's cgroup when it has aggregate limits (ADR-056);
+    /// dropping it kills what is left and removes it.
+    pub cgroup: Option<launcher::cgroup::SessionCgroup>,
 }
 
 impl Daemon {

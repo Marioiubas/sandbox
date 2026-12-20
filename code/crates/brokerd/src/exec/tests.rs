@@ -159,7 +159,8 @@ fn results_follow_the_ending() {
     let f = fx(POLICY);
     let mut r = req(&f);
     r.outputs = vec![OutputSpec { path: "in.txt".into() }];
-    let end = |code, signal, ended_by| Ending { session_id: "s".into(), started_at: 1, code, signal, ended_by };
+    let end =
+        |code, signal, ended_by| Ending { session_id: "s".into(), started_at: 1, code, signal, ended_by, usage: None };
     let ok = result(&r, &end(Some(0), None, None), None);
     assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
     assert_eq!(result(&r, &end(Some(3), None, None), None).state, State::Failed);
@@ -267,8 +268,38 @@ fn the_result_names_the_identity() {
     let f = fx(POLICY);
     let r = req(&f);
     let eff = admit(&f.dirs, &r, &f.ws, now()).unwrap().effective;
-    let end = Ending { session_id: "s".into(), started_at: 1, code: Some(0), signal: None, ended_by: None };
+    let end =
+        Ending { session_id: "s".into(), started_at: 1, code: Some(0), signal: None, ended_by: None, usage: None };
     let res = result(&r, &end, Some(&eff));
     assert_eq!(res.effective_policy_digest, Some(eff.digest()));
     assert_eq!(res.effective_policy.as_ref(), Some(&eff));
+}
+
+/// ADR-056: an aggregate limit the daemon cannot enforce is refused, never
+/// dropped; a session killed at its memory limit says so; usage is reported.
+#[test]
+fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
+    let none = LimitSupport::this_host();
+    let mut l = Limits { session_memory_bytes: Some(64 << 20), ..Default::default() };
+    assert_eq!(none.first_unsupported(&l), Some("session_memory_bytes"));
+    l = Limits { cpu_millicores: Some(500), ..Default::default() };
+    assert_eq!(none.clone().with_aggregate(true, true, false).first_unsupported(&l), Some("cpu_millicores"));
+    assert_eq!(none.with_aggregate(true, true, true).first_unsupported(&l), None);
+
+    let f = fx(POLICY);
+    let mut r = req(&f);
+    r.outputs.clear();
+    let usage = launcher::cgroup::Usage { oom_kills: 1, memory_peak_bytes: Some(64 << 20), ..Default::default() };
+    let end = Ending {
+        session_id: "s".into(),
+        started_at: 1,
+        code: None,
+        signal: Some(9),
+        ended_by: None,
+        usage: Some(usage),
+    };
+    let res = result(&r, &end, None);
+    assert_eq!((res.state, res.failure.unwrap().reason), (State::Failed, FailureReason::MemoryLimit));
+    let u = res.usage.unwrap();
+    assert_eq!((u.oom_kills, u.memory_peak_bytes), (1, Some(64 << 20)));
 }

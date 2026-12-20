@@ -8,6 +8,7 @@
 //! options or flags (I8).
 
 pub mod backends;
+pub mod cgroup;
 pub mod fs_compile;
 pub mod reap;
 pub mod shim;
@@ -66,6 +67,10 @@ pub struct SandboxSpec {
     /// Per-process limits the shim sets right before exec (`broker exec`,
     /// ADR-050); a limit that cannot be set refuses the launch.
     pub rlimits: Vec<shim::Rlimit>,
+    /// Limits over every process of the session together (ADR-056): Linux
+    /// cgroup v2 only; a launch that asks for one the host cannot enforce
+    /// is refused.
+    pub aggregate: cgroup::Aggregate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +122,8 @@ pub struct SandboxHandle {
     /// Linux: the syscalls the seccomp layer refuses, as brokerd answers them
     /// (ADR-043). `None` on macOS.
     pub seccomp: Option<SeccompFeed>,
+    /// The session's own cgroup when it has aggregate limits (ADR-056).
+    pub cgroup: Option<cgroup::SessionCgroup>,
 }
 
 /// One system call the Linux seccomp layer refused, as brokerd answered it

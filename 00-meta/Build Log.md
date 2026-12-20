@@ -556,3 +556,12 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - `code/docs/reviewer/alpha-001.md` and `code/scripts/reviewer-evidence.sh` form the reviewer package, which records evidence and gives no verdict. A trial run on macOS 26: plan admitted, bound run succeeded, an overlay change refused the bound request (`restrictions_mismatch`), audit chain OK.
   - The first trial put the throwaway `BROKER_HOME` under `$TMPDIR`, and the broker refused to launch, as I5 requires. The script now uses `/tmp`.
 - **Docs.** `code/docs/threat-model.md` said processes that leave the process group survive on macOS. That has been out of date since [[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]] (tested by `m4_teardown`), and the doc is now corrected.
+
+### 2026-12-20: Noetform Boundary Phase 2 (aggregate resource enforcement)
+
+- **Built:** [[ADR-056 Aggregate Session Limits via Delegated cgroup v2]] (built): a cgroup v2 backend in `launcher::cgroup`; `broker` starts `brokerd` in a delegated `systemd-run --user --scope` on Linux; `broker.exec/v1` gains `session_memory_bytes`, `cpu_millicores`, `processes` as `pids.max`, `Enforcement::Aggregate`, `capabilities.aggregate_limits`, result `usage` and failure reason `memory_limit`. Per-process rlimits unchanged and named apart. Undelegated controls (macOS; CPU on Ubuntu 22.04) are refused.
+- **Measured:** GitHub runners delegate `memory pids` to users on 22.04 (kernel 6.8) and `cpu memory pids` on 24.04 (kernel 7.0); `io` on neither.
+- **Investigated, not provided:** I/O limits, workspace storage quotas, network budgets (proxy-side, a later change), macOS aggregate limits (VM tier is Phase 7).
+- **Tests:** `launcher::cgroup::tests`, `execspec::tests::aggregate_limits_in_capabilities_and_requests`, `brokerd::exec::tests::aggregate_limits_are_refused_without_delegation_and_reported_with_it`, `m5_aggregate::*`. PR: [Marioiubas/sandbox#3](https://github.com/Marioiubas/sandbox/pull/3).
+- **CI:** run 50591909581 green on Ubuntu 22.04/24.04 and macOS 15/26.
+- **Next step:** network budgets at the proxy; SANDBOX_MASTER_ROADMAP.md and NOETFORM_BOUNDARY_ARCHITECTURE.md.

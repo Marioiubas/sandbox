@@ -85,7 +85,8 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         layers,
-        limits: LimitSupport::this_host(),
+        limits: limit_support(),
+        aggregate_limits: Some(launcher::cgroup::support().detail),
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
         features: vec![execspec::features::EFFECTIVE_POLICY.into()],
@@ -122,7 +123,7 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
             format!("this host runs broker isolation only, not {}", req.isolation.as_str()),
         ));
     }
-    if let Some(l) = LimitSupport::this_host().first_unsupported(&req.limits) {
+    if let Some(l) = limit_support().first_unsupported(&req.limits) {
         let reason = if l == "gpus" { FailureReason::GpuIsolationUnsupported } else { FailureReason::LimitUnsupported };
         return Err(Refusal::new(reason, format!("limit {l} cannot be enforced on this host")));
     }
@@ -238,7 +239,7 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
         restrictions_digest: restrictions.as_deref(),
         repository_policy: repository.as_deref(),
     };
-    let effective = EffectivePolicy::of(req, &layers, &LimitSupport::this_host());
+    let effective = EffectivePolicy::of(req, &layers, &limit_support());
     if let Some(want) = &req.effective_policy_digest {
         let have = effective.digest();
         if *want != have {
@@ -275,6 +276,23 @@ pub fn plan(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> execspec::Ex
     }
 }
 
+/// What this daemon enforces: the OS's per-process limits, plus the
+/// aggregate ones its delegated cgroup verified at start (ADR-056).
+pub fn limit_support() -> LimitSupport {
+    let c = launcher::cgroup::support();
+    LimitSupport::this_host().with_aggregate(c.memory, c.pids, c.cpu)
+}
+
+/// The session-wide limits for the launcher's cgroup (ADR-056).
+pub fn aggregate(req: &ExecutionRequest) -> launcher::cgroup::Aggregate {
+    let l = &req.limits;
+    launcher::cgroup::Aggregate {
+        memory_bytes: l.session_memory_bytes,
+        processes: l.processes,
+        cpu_millicores: l.cpu_millicores,
+    }
+}
+
 /// The per-process limits for the shim.
 pub fn rlimits(req: &ExecutionRequest) -> Vec<Rlimit> {
     let l = &req.limits;
@@ -306,6 +324,8 @@ pub struct Ending {
     pub signal: Option<i32>,
     /// Set when the broker ended it (deadline, expiry, cancellation).
     pub ended_by: Option<State>,
+    /// What its cgroup recorded, when it had aggregate limits (ADR-056).
+    pub usage: Option<launcher::cgroup::Usage>,
 }
 
 /// The result: state from how it ended, and the declared outputs' digests
@@ -324,6 +344,10 @@ pub fn result(req: &ExecutionRequest, end: &Ending, effective: Option<&Effective
             (None, None) => (State::Error, failure(FailureReason::BrokerUnavailable, "no exit status".into())),
         },
     };
+    // The kernel killed the session at its memory limit (memory.oom.group).
+    if state == State::Failed && end.usage.as_ref().is_some_and(|u| u.oom_kills > 0) {
+        fail = failure(FailureReason::MemoryLimit, "the session reached session_memory_bytes".into());
+    }
     let mut outputs = Vec::new();
     if state == State::Succeeded {
         let ws = Path::new(&req.workspace).canonicalize().unwrap_or_else(|_| PathBuf::from(&req.workspace));
@@ -354,6 +378,13 @@ pub fn result(req: &ExecutionRequest, end: &Ending, effective: Option<&Effective
         ended_at: now(),
         effective_policy_digest: effective.map(EffectivePolicy::digest),
         effective_policy: effective.cloned(),
+        usage: end.usage.as_ref().map(|u| execspec::ResourceUsage {
+            memory_peak_bytes: u.memory_peak_bytes,
+            oom_kills: u.oom_kills,
+            pids_max_hits: u.pids_max_hits,
+            cpu_usec: u.cpu_usec,
+            cpu_throttled_periods: u.cpu_throttled_periods,
+        }),
     }
 }
 

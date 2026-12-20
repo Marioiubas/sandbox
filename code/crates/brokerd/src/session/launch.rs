@@ -170,6 +170,7 @@ impl Daemon {
             session_dir: session_dir.to_path_buf(),
             shim: self.shim.clone(),
             rlimits: params.execution.as_ref().map(crate::exec::rlimits).unwrap_or_default(),
+            aggregate: params.execution.as_ref().map(crate::exec::aggregate).unwrap_or_default(),
         };
 
         // Start the data plane before the agent, so its first request has a
@@ -349,6 +350,7 @@ impl Daemon {
             _launch_thread: launch_thread,
             stop_detail: None,
             effective: None,
+            cgroup: handle.cgroup,
         })
     }
 }

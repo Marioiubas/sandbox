@@ -317,13 +317,14 @@ impl Server {
                 code: exited.code,
                 signal: exited.signal,
                 ended_by,
+                usage: running.cgroup.as_ref().map(|c| c.usage()),
             };
             crate::exec::result(r, &end, running.effective.as_ref())
         });
         if let Some(res) = &result {
             running.stop_detail = Some(json!({
                 "state": res.state, "failure": res.failure, "outputs": res.outputs,
-                "effective_policy": res.effective_policy_digest,
+                "effective_policy": res.effective_policy_digest, "usage": res.usage,
             }));
         }
         // Tear down and flush `session.stop` before reporting the exit, so the

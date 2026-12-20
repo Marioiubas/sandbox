@@ -84,6 +84,8 @@ impl EffectivePolicy {
             ("memory_bytes", l.memory_bytes, support.memory_bytes),
             ("open_files", l.open_files, support.open_files),
             ("processes", l.processes, support.processes),
+            ("session_memory_bytes", l.session_memory_bytes, support.session_memory_bytes),
+            ("cpu_millicores", l.cpu_millicores, support.cpu_millicores),
             ("wall_secs", l.wall_secs, support.wall_secs),
         ]
         .into_iter()

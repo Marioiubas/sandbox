@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod effective;
+mod limits;
+pub use limits::{Enforcement, LimitSupport, ResourceUsage};
 mod validate;
 pub use effective::{
     EFFECTIVE_VERSION, EffectivePolicy, ExecutionPlan, Layers, LimitIdentity, NO_RESTRICTIONS, PLAN_VERSION,
@@ -46,6 +48,10 @@ pub mod bounds {
     pub const PATH_LEN: usize = 1024;
     pub const REFS: usize = 256;
     pub const REQUEST_BYTES: usize = 1 << 20;
+    /// bwrap, its init, the shim's bridge and the workload (ADR-056).
+    pub const MIN_PROCESSES: u64 = 8;
+    pub const MIN_SESSION_MEMORY: u64 = 16 << 20;
+    pub const MAX_MILLICORES: u64 = 1 << 20;
 }
 
 /// Where a workload runs. A host runs only the tiers it reports; a request
@@ -109,9 +115,19 @@ pub struct Limits {
     /// Address space per process (RLIMIT_AS, Linux only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_bytes: Option<u64>,
-    /// Processes of the session (no backend enforces this yet).
+    /// Processes and threads of the whole session together, including the
+    /// sandbox's own few (Linux cgroup `pids.max`, ADR-056).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processes: Option<u64>,
+    /// Memory of the whole session together, without swap; at the limit
+    /// the whole session is killed (Linux cgroup `memory.max`, ADR-056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_memory_bytes: Option<u64>,
+    /// CPU bandwidth of the whole session in thousandths of a CPU (1000 =
+    /// one CPU); a session over it is throttled, not killed (Linux cgroup
+    /// `cpu.max`, ADR-056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_millicores: Option<u64>,
     /// GPU devices (no backend isolates a GPU yet).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub gpus: u32,
@@ -250,6 +266,8 @@ pub enum FailureReason {
     RestrictionsMismatch,
     /// The effective-policy identity is not the one the request names.
     EffectivePolicyMismatch,
+    /// The session reached `session_memory_bytes` and was killed (ADR-056).
+    MemoryLimit,
     NonzeroExit,
     Signalled,
     Deadline,
@@ -300,6 +318,9 @@ pub struct ExecutionResult {
     pub effective_policy: Option<EffectivePolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_policy_digest: Option<String>,
+    /// What the session used, when it ran with aggregate limits (ADR-056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<ResourceUsage>,
 }
 
 impl ExecutionResult {
@@ -320,6 +341,7 @@ impl ExecutionResult {
             ended_at: now,
             effective_policy: None,
             effective_policy_digest: None,
+            usage: None,
         }
     }
 }
@@ -339,61 +361,6 @@ impl From<&ExecutionRequest> for RequestIds {
             workload_id: r.workload_id.clone(),
             attempt_id: r.attempt_id.clone(),
         }
-    }
-}
-
-/// How a host enforces each limit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Enforcement {
-    /// Ended by the broker for the whole session.
-    Session,
-    /// An rlimit on each process (inherited, not a session total).
-    PerProcess,
-    /// Refused if requested.
-    Unsupported,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LimitSupport {
-    pub wall_secs: Enforcement,
-    pub cpu_secs: Enforcement,
-    pub file_size_bytes: Enforcement,
-    pub open_files: Enforcement,
-    pub memory_bytes: Enforcement,
-    pub processes: Enforcement,
-    pub gpus: Enforcement,
-}
-
-impl LimitSupport {
-    /// What this build enforces on this OS.
-    pub fn this_host() -> Self {
-        LimitSupport {
-            wall_secs: Enforcement::Session,
-            cpu_secs: Enforcement::PerProcess,
-            file_size_bytes: Enforcement::PerProcess,
-            open_files: Enforcement::PerProcess,
-            // macOS does not enforce RLIMIT_AS.
-            memory_bytes: if cfg!(target_os = "linux") { Enforcement::PerProcess } else { Enforcement::Unsupported },
-            // RLIMIT_NPROC counts every process of the user, not the session's.
-            processes: Enforcement::Unsupported,
-            gpus: Enforcement::Unsupported,
-        }
-    }
-
-    /// The first limit `l` sets that this host cannot enforce.
-    pub fn first_unsupported(&self, l: &Limits) -> Option<&'static str> {
-        let asks = [
-            ("wall_secs", l.wall_secs.is_some(), self.wall_secs),
-            ("cpu_secs", l.cpu_secs.is_some(), self.cpu_secs),
-            ("file_size_bytes", l.file_size_bytes.is_some(), self.file_size_bytes),
-            ("open_files", l.open_files.is_some(), self.open_files),
-            ("memory_bytes", l.memory_bytes.is_some(), self.memory_bytes),
-            ("processes", l.processes.is_some(), self.processes),
-            ("gpus", l.gpus > 0, self.gpus),
-        ];
-        asks.into_iter().find(|(_, set, e)| *set && *e == Enforcement::Unsupported).map(|(n, ..)| n)
     }
 }
 
@@ -420,6 +387,9 @@ pub struct Capabilities {
     pub arch: String,
     pub layers: Vec<LayerReport>,
     pub limits: LimitSupport,
+    /// Why aggregate limits are or are not available (ADR-056), for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregate_limits: Option<String>,
     /// The digest a request must name to run against this host's policy.
     pub policy_digest: String,
     /// The external restriction overlay in force (`sha256:` of its bytes),
