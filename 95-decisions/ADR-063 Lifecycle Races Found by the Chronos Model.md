@@ -4,7 +4,7 @@ aliases: ["ADR-063", "Phase 8 lifecycle races", "orphan sweep", "result re-check
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/lifecycle, invariant/i9, invariant/i2, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -139,3 +139,4 @@ Every test below fails without its fix, except the agreement replays, which comp
   - `daemon-crash-while-running`: the workload kept running after `broker_unavailable` "the session was stopped".
   - `daemon-crash-restart-next-attempt` and `daemon-and-cli-crash-then-next-attempt`: 2 workloads live at the end.
   - **Harness triage.** In the first run, `revocation-expires-then-stale-retry` saw `refused/expired` where the model predicts `succeeded`. Model time passes only at ticks, but each real step also takes time. The retry came 16 s after the start, past a 15 s `not_after`. `not_after` now gets 2 s of slack per untimed event. This was a harness error, not a model or Sandbox defect.
+- 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.
