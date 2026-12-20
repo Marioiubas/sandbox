@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.noetform.invalid/restrictions-v2/fixture.schema.json",
+  "title": "Shared contract fixture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "covers",
+    "description",
+    "host",
+    "request",
+    "expect"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "covers": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "overlay": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "approve": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "data_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "authorities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "description": "Merged over a base broker.exec/v1 request."
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "succeeded",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message_contains": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

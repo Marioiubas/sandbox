@@ -21,6 +21,7 @@ mod capability;
 pub use capability::{
     Attenuation, CAPABILITY_VERSION, Capability, MAX_DELEGATION, MAX_ROOT_SECS, limit_values as capability_limit_values,
 };
+pub mod data_policy;
 mod effective;
 mod limits;
 pub use limits::{Enforcement, LimitSupport, ResourceUsage};
@@ -41,6 +42,11 @@ pub mod features {
     /// `capability` on a request: admission within a delegated capability
     /// (ADR-057).
     pub const CAPABILITY: &str = "capability/v1";
+    /// `restrictions` on a request and `broker.restrictions/v2` overlays
+    /// (ADR-058).
+    pub const RESTRICTIONS_V2: &str = "restrictions/v2";
+    /// `data_policy` on a request (ADR-058): checked; obligations refused.
+    pub const DATA_POLICY: &str = "data_policy/v1";
 }
 
 /// The only contract version this crate reads and writes.
@@ -219,6 +225,16 @@ pub struct ExecutionRequest {
     /// one, the host user's own policy bounds it as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability: Option<String>,
+    /// Restrictions carried with the workload (a `broker.restrictions/v2`
+    /// overlay, ADR-058): conjoined with the host's policy and overlay on
+    /// whichever host runs it, so they survive relocation. Only narrows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restrictions: Option<serde_json::Value>,
+    /// Request-specific data-policy decisions, their payload manifest and
+    /// any fulfilment evidence (`broker.data-policy/v1`, ADR-058). Any
+    /// effective obligation refuses the request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_policy: Option<data_policy::DataPolicy>,
 }
 
 impl ExecutionRequest {
@@ -285,6 +301,15 @@ pub enum FailureReason {
     CapabilityInvalid,
     /// The request asks for more than its capability holds.
     CapabilityExceeded,
+    /// The request carries data obligations whose fulfilment the broker
+    /// cannot verify (ADR-058).
+    ObligationUnverified,
+    /// The host requires an authoritative data-policy decision and the
+    /// request carries none (ADR-058).
+    DataPolicyMissing,
+    /// The request's data-policy route is incomplete, contradictory or not
+    /// from an accepted authority and format (ADR-058).
+    DataPolicyRejected,
     /// The session's capability (or an ancestor) was revoked while it ran.
     Revoked,
     NonzeroExit,

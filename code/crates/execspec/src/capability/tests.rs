@@ -49,6 +49,8 @@ fn request(c: &Capability) -> ExecutionRequest {
         restrictions_digest: None,
         effective_policy_digest: None,
         capability: Some(c.id.clone()),
+        restrictions: None,
+        data_policy: None,
     }
 }
 

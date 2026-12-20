@@ -18,8 +18,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const VERSION: &str = "broker.restrictions/v1";
+pub use v2::{Composition, VERSION_V2};
 const MAX_ENTRIES: usize = 1024;
 const MAX_TEXT: usize = 256;
+
+mod v2;
 
 /// One permitted destination: a host pattern as in `[[egress]]` and,
 /// optionally, its ports (absent: any port the policy grants).
@@ -46,13 +49,16 @@ pub struct Restrictions {
     pub allow: Vec<RestrictionEntry>,
 }
 
-/// A parsed overlay with its exact digest and compiled forbid.
+/// A parsed overlay with its exact digest and compiled forbids. For a v2
+/// overlay, `restrictions` is its persistent part in v1 shape (version
+/// `broker.restrictions/v2`) and `composition` the rest (ADR-058).
 #[derive(Clone, Debug)]
 pub struct Overlay {
     pub restrictions: Restrictions,
     /// `sha256:<hex>` of the file's exact bytes.
     pub digest: String,
-    pub(crate) policy: Compiled,
+    pub composition: Option<Composition>,
+    pub(crate) policies: Vec<Compiled>,
 }
 
 fn text_ok(s: &str) -> bool {
@@ -60,54 +66,93 @@ fn text_ok(s: &str) -> bool {
 }
 
 impl Overlay {
-    /// Parse and compile an overlay file's bytes.
+    /// Parse and compile an overlay file's bytes (v1 or v2, by `version`).
     pub fn parse(bytes: &[u8]) -> Result<Overlay, String> {
         if bytes.len() > 1 << 20 {
             return Err("restriction overlay larger than 1 MiB".into());
+        }
+        #[derive(Deserialize)]
+        struct Peek {
+            version: Option<String>,
+        }
+        if serde_json::from_slice::<Peek>(bytes).ok().and_then(|p| p.version).as_deref() == Some(VERSION_V2) {
+            return v2::parse(bytes);
         }
         let r: Restrictions = serde_json::from_slice(bytes).map_err(|e| format!("not a {VERSION} overlay: {e}"))?;
         if r.version != VERSION {
             return Err(format!("overlay version {:?} is not {VERSION}", r.version));
         }
-        for (name, v) in [("issuer", &r.issuer), ("id", &r.id)] {
-            if !text_ok(v) {
-                return Err(format!("overlay {name} must be 1-256 printable characters"));
-            }
-        }
-        let hex = r.source_digest.strip_prefix("sha256:").unwrap_or("");
-        if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err("overlay source_digest must be sha256:<64 lowercase hex>".into());
-        }
-        if r.allow.len() > MAX_ENTRIES {
-            return Err(format!("overlay allows at most {MAX_ENTRIES} destinations"));
-        }
-        let mut alts = Vec::new();
-        for e in &r.allow {
-            let pattern = HostPattern::parse(&e.host).map_err(|err| format!("overlay host {:?}: {err}", e.host))?;
-            let host = crate::cedar::compile::host_cond_pub(&pattern);
-            let ports = match &e.ports {
-                None => "true".to_string(),
-                Some(p) if p.is_empty() || p.contains(&0) => {
-                    return Err(format!("overlay host {:?}: ports must be non-empty and not 0", e.host));
-                }
-                Some(p) => {
-                    format!("[{}].contains(context.port)", p.iter().map(u16::to_string).collect::<Vec<_>>().join(", "))
-                }
-            };
-            alts.push(format!("({host} && {ports})"));
-        }
-        let unless = if alts.is_empty() { "false".to_string() } else { alts.join("\n       || ") };
-        let id = format!("restriction:{}", r.id);
-        let policy = Compiled {
-            id: id.clone(),
-            grant: None,
-            src: format!(
-                "@id({})\n@reason(\"external_restriction\")\nforbid (principal, action in [Broker::Action::\"net.resolve\", Broker::Action::\"net.connect\"], resource)\nunless {{ {unless} }};",
-                lit(&id)
-            ),
-        };
-        Ok(Overlay { restrictions: r, digest: format!("sha256:{}", hex::encode(Sha256::digest(bytes))), policy })
+        check_header(&r)?;
+        let policy = allow_forbid(&r)?;
+        let digest = format!("sha256:{}", hex::encode(Sha256::digest(bytes)));
+        Ok(Overlay { restrictions: r, digest, composition: None, policies: vec![policy] })
     }
+}
+
+impl Overlay {
+    /// The same overlay as another layer (`task` for restrictions carried
+    /// by a request), so its policy ids cannot collide with the host's
+    /// overlay of the same issuer id (ADR-058).
+    pub fn in_layer(mut self, layer: &str) -> Overlay {
+        for p in &mut self.policies {
+            let id = p.id.replacen("restriction:", &format!("restriction:{layer}:"), 1);
+            p.src = p.src.replacen(&format!("@id({})", lit(&p.id)), &format!("@id({})", lit(&id)), 1);
+            p.id = id;
+        }
+        self
+    }
+}
+
+/// Issuer, id and source digest are well-formed; the allow list is bounded.
+fn check_header(r: &Restrictions) -> Result<(), String> {
+    for (name, v) in [("issuer", &r.issuer), ("id", &r.id)] {
+        if !text_ok(v) {
+            return Err(format!("overlay {name} must be 1-256 printable characters"));
+        }
+    }
+    let hex = r.source_digest.strip_prefix("sha256:").unwrap_or("");
+    if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err("overlay source_digest must be sha256:<64 lowercase hex>".into());
+    }
+    if r.allow.len() > MAX_ENTRIES {
+        return Err(format!("overlay allows at most {MAX_ENTRIES} destinations"));
+    }
+    Ok(())
+}
+
+/// Cedar conditions matching any of `entries` (host pattern and ports).
+fn alternatives(entries: &[RestrictionEntry]) -> Result<Vec<String>, String> {
+    let mut alts = Vec::new();
+    for e in entries {
+        let pattern = HostPattern::parse(&e.host).map_err(|err| format!("overlay host {:?}: {err}", e.host))?;
+        let host = crate::cedar::compile::host_cond_pub(&pattern);
+        let ports = match &e.ports {
+            None => "true".to_string(),
+            Some(p) if p.is_empty() || p.contains(&0) => {
+                return Err(format!("overlay host {:?}: ports must be non-empty and not 0", e.host));
+            }
+            Some(p) => {
+                format!("[{}].contains(context.port)", p.iter().map(u16::to_string).collect::<Vec<_>>().join(", "))
+            }
+        };
+        alts.push(format!("({host} && {ports})"));
+    }
+    Ok(alts)
+}
+
+/// The persistent part: forbid every destination no `allow` entry matches.
+fn allow_forbid(r: &Restrictions) -> Result<Compiled, String> {
+    let alts = alternatives(&r.allow)?;
+    let unless = if alts.is_empty() { "false".to_string() } else { alts.join("\n       || ") };
+    let id = format!("restriction:{}", r.id);
+    Ok(Compiled {
+        id: id.clone(),
+        grant: None,
+        src: format!(
+            "@id({})\n@reason(\"external_restriction\")\nforbid (principal, action in [Broker::Action::\"net.resolve\", Broker::Action::\"net.connect\"], resource)\nunless {{ {unless} }};",
+            lit(&id)
+        ),
+    })
 }
 
 #[cfg(test)]

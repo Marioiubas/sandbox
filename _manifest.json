@@ -5024,5 +5024,29 @@
       "delegated capabilities"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-058 Restrictive Policy Composition.md",
+    "title": "ADR-058 Restrictive Policy Composition",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "broker.restrictions/v2 carries only workload-persistent restrictions (allowed destinations, an isolation floor) that bind every request, retry, reroute, fallback and relocation. Request-specific data-policy decisions travel on the request as broker.data-policy/v1, assembled by IntelligenceOS: an ordered payload manifest with immutable part identities, one decision per hop of the route, and evidence placeholders. The broker requires one chain from one direct decision to one final destination, from accepted authorities and formats; the original destination's obligations survive a reroute or kill-switch fallback by union (AegisQ I-24); every obligated request is refused (obligation_unverified), and evidence is checked binding by binding against a cross-language digest encoding (noetform.digest/v1) but never treated as authenticated. Omission denies where a decision is required. Static synthetic only; pending joint review.",
+    "links_to": [
+      "ADR-052 External Restriction Overlay",
+      "ADR-055 Effective-Policy Identity in the Execution Contract",
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "I3 Probabilistic Components Only Narrow",
+      "I4 Repo Policy Only Narrows",
+      "I5 Config Outside Writable Mounts",
+      "I6 Single Canonicaliser",
+      "MOC Decisions",
+      "ADR-050 Execution Contract for Schedulers"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 4 (owner-authorized 2026-12-20); AegisQ dev/2.x data-policy design read-only; tests listed in the ADR.",
+    "aliases": [
+      "ADR-058",
+      "broker.restrictions/v2"
+    ],
+    "sources": []
   }
 ]

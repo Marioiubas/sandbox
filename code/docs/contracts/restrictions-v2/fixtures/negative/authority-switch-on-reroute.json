@@ -1,0 +1,61 @@
+{
+  "name": "authority-switch-on-reroute",
+  "covers": "authority binding",
+  "description": "A reroute bound to a different authority than the decision it reroutes.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false,
+    "data_policy": {
+      "required": false,
+      "authorities": [
+        "aegisq",
+        "other"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d0",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": []
+        },
+        {
+          "id": "d1",
+          "authority": "other",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "b.example",
+          "route": "reroute",
+          "obligations": [],
+          "from": "d0"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "data_policy_rejected",
+    "message_contains": "bound to authority"
+  }
+}

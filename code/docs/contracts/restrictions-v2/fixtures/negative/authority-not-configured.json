@@ -1,0 +1,50 @@
+{
+  "name": "authority-not-configured",
+  "covers": "authority binding",
+  "description": "A decision from an authority the host does not accept (the orchestrator).",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false,
+    "data_policy": {
+      "required": false,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d0",
+          "authority": "intelligenceos",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": []
+        }
+      ]
+    }
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "data_policy_rejected",
+    "message_contains": "not configured"
+  }
+}

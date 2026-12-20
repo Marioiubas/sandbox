@@ -9,7 +9,7 @@ confidence: medium
 created: 2026-12-14
 updated: 2026-12-20
 summary: "Another authority (AegisQ, after its review gates) can restrict the destinations every session may reach with `restrictions.json` (`broker.restrictions/v1`) in the broker's config directory. It compiles to Cedar forbids on `net.resolve`/`net.connect`, so it only narrows and never grants. An overlay that does not parse refuses every session, and its issuer, id and digest are on every session's record."
-related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[I4 Repo Policy Only Narrows]]", "[[I5 Config Outside Writable Mounts]]", "[[I6 Single Canonicaliser]]", "[[Broker CLI and Daemon]]", "[[MOC Decisions]]"]
+related: ["[[ADR-058 Restrictive Policy Composition]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[I4 Repo Policy Only Narrows]]", "[[I5 Config Outside Writable Mounts]]", "[[I6 Single Canonicaliser]]", "[[Broker CLI and Daemon]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by: 
 ---
@@ -49,3 +49,5 @@ AegisQ owns data classification, provider policy and cryptographic policy. Sandb
 
 - 2026-12-14: built (`code/crates/policy/src/restrictions.rs`, `code/crates/brokerd/src/restrictions.rs`).
 - 2026-12-20: the overlay is now read once at admission and bound into the effective-policy identity, and a change between admission and launch refuses the launch ([[ADR-055 Effective-Policy Identity in the Execution Contract]]). New fuzz target `restrictions`.
+- 2026-12-20: v1 unchanged. A versioned successor, `broker.restrictions/v2`, adds workload-persistent restrictions (including an isolation floor), task-carried restrictions and digest approval ([[ADR-058 Restrictive Policy Composition]]). Request-specific data obligations travel with the request instead and are refused until they can be verified.
+- 2026-12-20: "Not done" item C-1 is closed for hosts that set `[restrictions] required = true`: a missing overlay then refuses every session ([[ADR-058 Restrictive Policy Composition]]). Test: `m5_composition::a_required_overlay_that_is_missing_refuses_every_session`.

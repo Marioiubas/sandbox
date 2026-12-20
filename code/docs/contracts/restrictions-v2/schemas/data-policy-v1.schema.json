@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.noetform.invalid/restrictions-v2/data-policy-v1.schema.json",
+  "title": "broker.data-policy/v1: request-specific data-policy decisions",
+  "description": "Structure only. Route integrity (one chain, one origin, one final destination), authority and format acceptance, and evidence bindings are checked by the consumer; see README.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "version": {
+      "const": "broker.data-policy/v1"
+    },
+    "parts": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "digest"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "authority",
+          "decision_format",
+          "policy_digest",
+          "destination",
+          "route",
+          "obligations"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "authority": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "decision_format": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "policy_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "route": {
+            "enum": [
+              "direct",
+              "reroute",
+              "kill-switch-fallback"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "obligations": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "part",
+                "kind",
+                "flows"
+              ],
+              "properties": {
+                "part": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "Index into parts."
+                },
+                "kind": {
+                  "enum": [
+                    "drop-field",
+                    "pseudonymize",
+                    "redact",
+                    "tokenize"
+                  ]
+                },
+                "categories": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+                  },
+                  "description": "Absent: the whole part."
+                },
+                "flows": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "route": {
+              "const": "direct"
+            }
+          }
+        },
+        "then": {
+          "not": {
+            "required": [
+              "from"
+            ]
+          }
+        },
+        "else": {
+          "required": [
+            "from"
+          ]
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workspace_id",
+          "workload_id",
+          "attempt_id",
+          "manifest_digest",
+          "parts",
+          "decision_history_digest",
+          "final_destination",
+          "obligations_digest",
+          "issuer"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "workload_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "attempt_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "manifest_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "input_digest",
+                "output_digest"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+                },
+                "input_digest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "output_digest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            }
+          },
+          "decision_history_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "final_destination": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "obligations_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+          },
+          "signature": {
+            "type": "string",
+            "description": "No scheme is approved before G-CRYPTO; never treated as authentication."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "name": "kill-switch-fallback-carries-original",
+  "covers": "fallback",
+  "description": "A kill-switch fallback carries the original destination's obligations like a reroute.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false,
+    "data_policy": {
+      "required": false,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "network": [
+      "a",
+      "b"
+    ],
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d0",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": [
+            {
+              "part": 0,
+              "kind": "redact",
+              "categories": [
+                "pii.email"
+              ],
+              "flows": [
+                "flow.email"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "d1",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "b.example",
+          "route": "kill-switch-fallback",
+          "obligations": [],
+          "from": "d0"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "obligation_unverified",
+    "message_contains": "1 obligation"
+  }
+}

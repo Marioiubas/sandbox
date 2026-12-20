@@ -23,6 +23,7 @@ fuzz_target!(|data: &[u8]| {
             restrictions_digest: None,
             repository_policy: None,
             capability: None,
+            task_restrictions_digest: None,
         };
         let support = execspec::LimitSupport::this_host();
         let mut shuffled = r.clone();

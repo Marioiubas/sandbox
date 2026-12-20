@@ -89,7 +89,12 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         aggregate_limits: Some(launcher::cgroup::support().detail),
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
-        features: vec![execspec::features::EFFECTIVE_POLICY.into(), execspec::features::CAPABILITY.into()],
+        features: vec![
+            execspec::features::EFFECTIVE_POLICY.into(),
+            execspec::features::CAPABILITY.into(),
+            execspec::features::RESTRICTIONS_V2.into(),
+            execspec::features::DATA_POLICY.into(),
+        ],
     }
 }
 
@@ -215,6 +220,15 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
         }
         narrowed.egress.push(e.clone());
     }
+    // Data-policy decisions (ADR-058): the route must be complete and
+    // accepted, and nothing obligated runs.
+    let rules = execspec::data_policy::HostRules {
+        required: full_policy.data_policy.required,
+        authorities: full_policy.data_policy.authorities.clone(),
+        formats: full_policy.data_policy.formats.clone(),
+        destinations: narrowed.egress.iter().map(|e| e.host.clone()).collect(),
+    };
+    execspec::data_policy::admit(req, &rules).map_err(|(reason, m)| Refusal::new(reason, m))?;
     for c in &req.credentials {
         let used = narrowed
             .egress
@@ -238,6 +252,17 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
     // enforces these same ones (ADR-055).
     let overlay = crate::restrictions::load(dirs)
         .map_err(|e| Refusal::new(FailureReason::LaunchRefused, format!("restriction overlay: {e}")))?;
+    let task = match &req.restrictions {
+        None => None,
+        Some(v) => Some(
+            crate::restrictions::task(v)
+                .map_err(|e| Refusal::new(FailureReason::InvalidRequest, format!("task restrictions: {e}")))?,
+        ),
+    };
+    // Isolation floors are persistent: never a tier below them (ADR-058).
+    crate::restrictions::check_tier(overlay.iter().chain(task.iter()), req.isolation.as_str())
+        .map_err(|e| Refusal::new(FailureReason::IsolationUnavailable, e))?;
+    let task_digest = task.map(|o| o.digest);
     let restrictions = overlay.map(|o| o.digest);
     if let Some(want) = &req.restrictions_digest {
         let have = restrictions.as_deref().unwrap_or(NO_RESTRICTIONS);
@@ -256,6 +281,7 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
         restrictions_digest: restrictions.as_deref(),
         repository_policy: repository.as_deref(),
         capability: capability.as_ref(),
+        task_restrictions_digest: task_digest.as_deref(),
     };
     let effective = EffectivePolicy::of(req, &layers, &limit_support());
     if let Some(want) = &req.effective_policy_digest {

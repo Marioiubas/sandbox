@@ -250,6 +250,31 @@ pub struct FsSection {
     pub deny_read: Vec<String>,
 }
 
+/// Data-policy decisions a `broker exec` request may carry (ADR-058).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DataPolicySection {
+    /// A request without an authoritative decision is refused.
+    #[serde(default)]
+    pub required: bool,
+    /// Authorities whose decisions are accepted (empty: none).
+    #[serde(default)]
+    pub authorities: Vec<String>,
+    /// Decision formats accepted (empty: none); any other is refused.
+    #[serde(default)]
+    pub formats: Vec<String>,
+}
+
+/// The external restriction overlay (ADR-052, ADR-058).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RestrictionsSection {
+    /// An overlay must be present: a missing `restrictions.json` refuses
+    /// every session instead of meaning "no overlay" (AegisQ gap C-1).
+    #[serde(default)]
+    pub required: bool,
+}
+
 /// Session-label rules beyond the Rule of Two (Trifecta Session Labels).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -286,6 +311,12 @@ pub struct PolicyFile {
     /// User/org scope only: stricter session-label rules.
     #[serde(default)]
     pub trifecta: TrifectaSection,
+    /// User scope only: whether a restriction overlay is required.
+    #[serde(default)]
+    pub restrictions: RestrictionsSection,
+    /// User scope only: data-policy decisions on `broker exec` requests.
+    #[serde(default)]
+    pub data_policy: DataPolicySection,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]

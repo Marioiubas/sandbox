@@ -27,6 +27,19 @@ pub struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum RestrictionsCmd {
+    Show {
+        #[arg(long)]
+        json: bool,
+    },
+    Approve {
+        /// Approve only if the overlay is exactly this digest.
+        #[arg(long)]
+        sha: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum CapabilityCmd {
     /// Issue a capability to a principal from an attenuation file (JSON:
     /// principal, network, mcp_servers, credentials, limits, ttl_secs,
@@ -175,6 +188,12 @@ pub enum Command {
     Capability {
         #[command(subcommand)]
         action: CapabilityCmd,
+    },
+    /// The external restriction overlay (ADR-052, ADR-058): show it, or
+    /// approve a v2 overlay's exact digest so sessions enforce it.
+    Restrictions {
+        #[command(subcommand)]
+        action: RestrictionsCmd,
     },
     /// Manage the per-user daemon.
     Daemon {
@@ -385,6 +404,10 @@ fn main() {
         }
         Command::Capability { action: CapabilityCmd::Revoke { id } } => cmd::capability::revoke(&id),
         Command::Capability { action: CapabilityCmd::List { json } } => cmd::capability::list(json),
+        Command::Restrictions { action: RestrictionsCmd::Show { json } } => cmd::restrictions::show(json),
+        Command::Restrictions { action: RestrictionsCmd::Approve { sha } } => {
+            cmd::restrictions::approve(sha.as_deref())
+        }
         Command::Daemon { action: DaemonCmd::Status } => cmd::daemon::status(),
         Command::Daemon { action: DaemonCmd::Stop } => cmd::daemon::stop(),
     };

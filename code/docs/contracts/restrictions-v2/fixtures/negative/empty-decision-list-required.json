@@ -1,0 +1,39 @@
+{
+  "name": "empty-decision-list-required",
+  "covers": "omission",
+  "description": "An empty decision list is an omission, not an authoritative empty set.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false,
+    "data_policy": {
+      "required": true,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": []
+    }
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "data_policy_missing"
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "name": "direct-no-obligations",
+  "covers": "baseline",
+  "description": "An approved static overlay, task restrictions and an authoritative decision with no obligations run.",
+  "host": {
+    "overlay": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "static",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          },
+          {
+            "host": "b.example"
+          }
+        ]
+      }
+    },
+    "approve": true,
+    "required": true,
+    "data_policy": {
+      "required": true,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "restrictions": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "static",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          }
+        ]
+      }
+    },
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d0",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": []
+        }
+      ]
+    }
+  },
+  "expect": {
+    "state": "succeeded"
+  }
+}

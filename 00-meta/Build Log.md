@@ -572,3 +572,52 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Content binding:** HTTP approvals name the body digest (the body is read when a request is held; the approve view shows it; unshowable bodies get no approval); git push approvals name the target commit.
 - **Not yet:** principals other than the host user are named, not authenticated, until a remote mode exists (ADR-044).
 - **Tests:** see ADR-057; workspace 506 passed on macOS; fuzz target `capability`.
+
+### 2026-12-20: Noetform Boundary Phase 4 (restrictive composition, Sandbox side)
+
+- **Built:** [[ADR-058 Restrictive Policy Composition]] (proposal until CI passes): `broker.restrictions/v2` as a versioned successor (v1 unchanged); persistent restrictions (destinations, isolation floor) vs destination-bound obligations (closed: `transform_required`, the broker applies no transforms); restrictions carried by `broker exec` requests so they survive relocation (`task_restrictions_digest` in the effective identity); host v2 overlays need `broker restrictions approve`; only `stage: static` over `data: synthetic` until AegisQ's gates pass.
+- **AegisQ:** read only (dev/2.x). "Option B" and "I-24" do not appear there; mapped to per-part coverage (W1-19e) and class-travels-with-data/`declassifies_to`-per-destination, pending confirmation. AegisQ emits no per-part obligations or transformation evidence yet; its proposed gateway's egress claim needs an owner decision.
+- **Tests:** `policy::restrictions::v2::tests::*`, `m5_composition::*`; fuzz target `restrictions` extended.
+- **Corrected (2026-12-20, owner decisions):**
+  - A reroute or fallback keeps its original destination's protections. Obligations accumulate by union: `request.rerouted_from` with `Overlay::carry_reroutes` denies every destination when an original one was obligated.
+  - Request-specific obligations (`request`, request-carried only) are distinct from workload-persistent restrictions.
+  - Ownership is recorded: Sandbox owns egress and credentials; AegisQ owns classification, decisions, transformation semantics and crypto policy; keys are with AegisQ or an external KMS; IntelligenceOS orchestrates.
+  - Shared interfaces are proposed under `IntelligenceOS/contracts/`.
+  - Tests: four new v2 unit tests (reroute, fallback, missing evidence, mismatched payloads) and `m5_composition::a_rerouted_request_keeps_its_protections_on_any_host`.
+- **Superseded in merge (same day):** this parallel draft (812a933) kept request obligations inside the overlay (`request`, `rerouted_from`, `transform_required`). The merge took the request-carried `broker.obligations/v1` design below instead; see [[ADR-058 Restrictive Policy Composition]].
+
+### 2026-12-20: ADR-058 corrected against AegisQ 16260a7 (Option B, I-24)
+
+- **Correction:** the first ADR-058 put data obligations in the overlay, bound to a destination, and said a reroute is decided afresh without them. AegisQ I-24 (FORMAL_POLICY_SPEC S-10.2) keeps the original destination's applicable obligations across a reroute and a kill-switch fallback. Obligations now travel with the request as `broker.obligations/v1` sets, one per decision on its route. They are merged by union, a reroute set without its origin's set is refused, and **every obligated request is refused** (`obligation_unverified`), whatever evidence it carries, until fulfilment can be verified (P0a, P0b, G-SEC and G-CRYPTO preserved). `transform_required` was removed before release. v2 overlays now carry only workload-persistent restrictions.
+- **Owner decisions recorded:**
+  - Sandbox owns egress and credential brokering; AegisQ owns classification, decisions, transformation semantics and cryptographic policy; AegisQ or a KMS owns key custody; IntelligenceOS orchestrates.
+  - Permissions compose by intersection and obligations by union; whatever is incompatible, missing or unverifiable denies.
+- **Also:**
+  - `[restrictions] required = true` makes a host overlay mandatory (C-1, Marioiubas/sandbox#2).
+  - `broker restrictions approve` now works on a fresh host.
+  - The shared interface draft and 22 synthetic fixtures are at `code/docs/contracts/restrictions-v2/` (proposed for `IntelligenceOS/contracts/`, joint review). They cover reroute, fallback, relocation, missing evidence and mismatched payloads.
+- **Tests:**
+  - `execspec::obligations::tests::*`, `policy::restrictions::v2::tests::*`;
+  - `m5_composition::{…, a_required_overlay_that_is_missing_refuses_every_session, the_shared_contract_fixtures_hold}`;
+  - new fuzz target `obligations` (in fuzz-smoke and nightly);
+  - workspace: 520 tests pass, clippy clean.
+
+### 2026-12-20: ADR-057 and ADR-058 built
+
+- [[ADR-057 Delegated Capabilities and Bound Approvals]]: CI green on Linux and macOS (PR #4, merged to main).
+- [[ADR-058 Restrictive Policy Composition]]: CI green on Linux and macOS after the I-24 correction (PR #5 at 12db7e5). Returned to `proposal` the same day, pending the review corrections below and joint review.
+
+### 2026-12-20: ADR-058 review corrections (independent review at 12db7e5)
+
+- **Kept:** the request-carried design, with parallel commit 812a933 preserved as history; obligations are never embedded in persistent overlays.
+- **Replaced `broker.obligations/v1` with `broker.data-policy/v1`:**
+  - an ordered payload manifest with immutable request-scoped part identities;
+  - decision ids, with route assembly by IntelligenceOS and validation by Sandbox. A route must be one chain, from one direct decision to one final destination. Cycles (zero finals, SB-01), disconnected or branching routes, missing origins, duplicate or contradictory decisions and wrong authority bindings are refused;
+  - host `[data_policy]` rules: `required`, `authorities` and `formats`. Omission denies where a decision is required; an authoritative empty set admits;
+  - proposed format identifier `aegisq.data-decision/1-experimental`;
+  - evidence checked binding by binding (attempt, issuer, manifest, parts, decision history, final destination, effective obligations; SB-02) and never treated as authenticated.
+- **Digest encoding `noetform.digest/v1`:** length-prefixed, domain-separated and versioned. A standard-library Python reference implementation produces cross-language vectors that the Rust tests reproduce.
+- **Shared interface:** JSON Schemas, 38 synthetic fixtures generated by the reference, and CI lint checks for vectors, regeneration and schemas. Proposed to IntelligenceOS as draft PR https://github.com/Marioiubas/intelligenceos/pull/15, unmerged.
+- **Constraints unchanged:** every obligated request is still refused; P0a, P0b, G-SEC and G-CRYPTO are preserved; PR #5 stays in draft; ADR-058 is back to `proposal`, pending joint review.
+- **Tests:** `execspec::data_policy::tests::*` and `m5_composition::the_shared_contract_fixtures_hold` (38 fixtures); fuzz target `data_policy`. Workspace: 521 tests pass, clippy clean.
+
