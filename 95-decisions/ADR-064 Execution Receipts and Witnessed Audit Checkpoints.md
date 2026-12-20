@@ -4,7 +4,7 @@ aliases: ["ADR-064", "Phase 9 evidence", "execution receipt", "broker.receipt/v1
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/audit, topic/evidence, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -134,3 +134,4 @@ No invariant is weakened.
     - `m9_receipts::a_witnessed_checkpoint_exposes_a_rewritten_or_rolled_back_log`;
     - fuzz target `receipt`, clean for 5.75M runs in 60 s locally.
   - **Docs:** `code/docs/contracts/receipt-v1/README.md` (including the owner questions for AegisQ, CodeProof and IntelligenceOS), the "Evidence and its limits" section of `code/docs/threat-model.md`, and `code/eval/campaigns/README.md`.
+- 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.

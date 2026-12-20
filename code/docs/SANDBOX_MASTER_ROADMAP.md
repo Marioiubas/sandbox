@@ -3,7 +3,7 @@
 The status of each phase of the Noetform Boundary roadmap, with where its evidence lives. Status as of 2026-12-20.
 
 - **"Built"** means the ADR is `built`: implemented, tested, and passing CI.
-- **"Proposal"** means implemented and tested locally, on a draft PR that has not been merged.
+- **"Proposal"** means implemented and merged, but still waiting on a review or decision outside Sandbox (named in the row).
 
 **Nothing here is a release or an acceptance verdict.**
 - Release gates are in the vault's *M4 Release-Gate Evidence Matrix*.
@@ -17,13 +17,13 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 1 | Execution-contract hardening, effective-policy identity | ADR-050, ADR-055 | built | [contracts/execution-v1](contracts/execution-v1/README.md) |
 | 2 | Aggregate resource enforcement (Linux cgroup v2) | ADR-056 | built (merged, PR 3) | execution-v1 README, "Aggregate limits" |
 | 3 | Delegated authority | ADR-057 | built (merged, PR 4) | execution-v1 README, "Delegated capabilities" |
-| 4 | AegisQ restrictive composition | ADR-058 | proposal (draft PR 5, kept in draft for joint review) | [contracts/restrictions-v2](contracts/restrictions-v2/) |
-| 5 | NeuralSurgeon and CodeProof, execution evidence | ADR-059, ADR-060 | built (draft PR 6, stacked) | execution-v1 README, "Execution evidence" |
-| 6 | IntelligenceOS console | ADR-061 | built (draft PR 7, stacked) | [contracts/console-v1](contracts/console-v1/) |
-| 7 | Hard isolation tiers | ADR-062 | built (draft PR 8, stacked); no hard-tier backend shipped | vault *Isolation Tier Measurements* |
-| 8 | Chronos reliability laboratory | ADR-063 | proposal (draft PR 9) | vault *Chronos Lifecycle Model*, `tests/conformance/chronos/` |
-| 9 | Evidence and continuous assurance | ADR-064 | proposal (draft PR 10) | [contracts/receipt-v1](contracts/receipt-v1/README.md), [eval/campaigns](../eval/campaigns/README.md) |
-| 10 | Constellation research: accelerators | ADR-065 | proposal (draft PR 11) | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
+| 4 | AegisQ restrictive composition | ADR-058 | proposal (merged, PR 5); joint review still pending | [contracts/restrictions-v2](contracts/restrictions-v2/) |
+| 5 | NeuralSurgeon and CodeProof, execution evidence | ADR-059, ADR-060 | built (merged, PR 6) | execution-v1 README, "Execution evidence" |
+| 6 | IntelligenceOS console | ADR-061 | built (merged, PR 7) | [contracts/console-v1](contracts/console-v1/) |
+| 7 | Hard isolation tiers | ADR-062 | built (merged, PR 8); no hard-tier backend shipped | vault *Isolation Tier Measurements* |
+| 8 | Chronos reliability laboratory | ADR-063 | built (merged, PR 9) | vault *Chronos Lifecycle Model*, `tests/conformance/chronos/` |
+| 9 | Evidence and continuous assurance | ADR-064 | built (merged, PR 10); signing waits for G-CRYPTO | [contracts/receipt-v1](contracts/receipt-v1/README.md), [eval/campaigns](../eval/campaigns/README.md) |
+| 10 | Constellation research: accelerators | ADR-065 | built (merged, PR 11); NVIDIA measurements not run | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
 
 ## Roadmap deliverables
 

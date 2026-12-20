@@ -199,3 +199,4 @@ It is proposed as a draft PR to `IntelligenceOS/contracts/`, pending joint revie
   - `broker.obligations/v1` was replaced by `broker.data-policy/v1` (`code/crates/execspec/src/data_policy.rs`, `data_policy/route.rs`, `data_policy/digest.rs`). It adds the payload manifest, decision ids, full route checks (SB-01), host `[data_policy]` rules, the `noetform.digest/v1` encoding and per-binding evidence checks (SB-02).
   - New failure reasons: `data_policy_missing` and `data_policy_rejected`.
   - Status back to `proposal`, pending joint review.
+- 2026-12-20: code merged into main (PR #5) at the owner's request. Status stays proposal: the joint review has not been recorded, and merging is not that review.

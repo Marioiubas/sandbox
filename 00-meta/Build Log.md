@@ -743,3 +743,10 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - Existing suites still pass, and clippy, fmt and rustdoc are clean.
 - **Also:** `execspec::features` moved to its own file to stay under 500 lines.
 - **Open questions:** NVIDIA measurements; `/sys` PCI metadata in Linux sessions; Intel Mac inventory.
+
+### 2026-12-20: drafts merged
+
+- At the owner's request, PRs #5–#11 (roadmap phases 4–10) were marked ready and merged into main in stack order, with merge commits (no rebase or force-push). Every head had green CI on macOS 15/26 and Ubuntu 22.04/24.04. No release was cut: `release.yml` runs only on `v*` tags and the `packaging` branch.
+- [[ADR-063 Lifecycle Races Found by the Chronos Model]], [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]] and [[ADR-065 Accelerator Reporting Without Device Exposure]] are now built.
+- [[ADR-058 Restrictive Policy Composition]] stays proposal: its code is merged, but no joint review is recorded.
+- Local fuzzing: `restrictions`, `receipt` and `accelerators` ran 15 min × 3 workers each, clean. These runs do not count toward the 24 h gate.

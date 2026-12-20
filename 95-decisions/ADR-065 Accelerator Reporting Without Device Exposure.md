@@ -4,7 +4,7 @@ aliases: ["ADR-065", "Phase 10 accelerators", "Constellation research", "broker.
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/isolation, topic/accelerators, invariant/i2, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -99,3 +99,4 @@ Constellation (`Marioiubas/constellation-phase0`, source frozen) identifies adap
   - **Measured on an Apple M4 with macOS 26.5.2:** on the host, Metal finds the GPU and allocates 64 MiB. In a session, no device.
   - **Docs:** `code/eval/accelerators/README.md`, the execution-v1 README section "Accelerators", `code/docs/PLATFORM_GUARANTEES.md`, `code/docs/SANDBOX_MASTER_ROADMAP.md` and `code/docs/NOETFORM_BOUNDARY_ARCHITECTURE.md`.
 - 2026-12-20: CI run 50638470250 (PR 11) passed. `m10_accelerators`: `a_session_finds_no_gpu` passed on macOS 15 and 26; `a_session_has_no_accelerator_device_nodes` passed on Ubuntu 22.04 and 24.04; `capabilities_report_no_exposure_for_any_tier` passed on all four. The hosted runners have no discrete GPU, so the Linux result shows the mechanism, not behaviour on a GPU host.
+- 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.
