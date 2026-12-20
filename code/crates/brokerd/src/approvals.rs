@@ -33,6 +33,9 @@ pub struct Binding {
     pub policy_digest: String,
     /// The session's own end (its capability's or request's `not_after`).
     pub not_after: Option<i64>,
+    /// `(workspace_id, workload_id, attempt_id)` of a `broker exec`, for
+    /// the scoped revocations a grant checks (ADR-061, ADR-063).
+    pub exec: Option<(String, String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,8 +67,13 @@ pub struct Registry {
     bindings: Mutex<HashMap<String, Binding>>,
     pending: Mutex<HashMap<String, Pending>>,
     /// Held from the check to the grant in `grant_json`, so two concurrent
-    /// grants of one approval write one `approval.granted` row, not two.
+    /// grants of one approval write one `approval.granted` row, not two;
+    /// and by `unregister`, so a session cannot end between a grant's row
+    /// and the grant itself (ADR-063).
     granting: Mutex<()>,
+    /// Tests only: runs between a grant's row and the grant.
+    #[cfg(test)]
+    pub(crate) after_grant_row: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 fn now() -> i64 {
@@ -102,6 +110,7 @@ impl Registry {
 
     /// The session ended: its pending approvals go with it.
     pub fn unregister(&self, session: &str) {
+        let _no_grant_in_flight = self.granting.lock().unwrap_or_else(|p| p.into_inner());
         self.bindings.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
         self.sessions.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
         self.pending.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, p| p.session != session);
@@ -270,6 +279,16 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     {
         return Err(format!("the session's capability {cap} was revoked"));
     }
+    // Nor a session revoked by scope (ADR-061): its loop ends it at once, and
+    // nothing is granted into it meanwhile (ADR-063; the Chronos lifecycle
+    // model's A1).
+    let subject = crate::revocation::Subject {
+        session_id: p.session.as_str(),
+        exec: binding.exec.as_ref().map(|(w, l, a)| (w.as_str(), l.as_str(), a.as_str())),
+    };
+    if crate::revocation::is_revoked(&d.dirs, &subject, now()) {
+        return Err(format!("the session of {id} was revoked; it cannot be granted"));
+    }
     let not_after = binding.not_after.map_or(now() + ttl, |end| end.min(now() + ttl));
     let session = audit::SessionId::try_from(p.session.clone()).map_err(|e| e.to_string())?;
     let approver = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
@@ -298,6 +317,10 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
         ev = ev.request(&r);
     }
     audit::Recorder::append(d.recorder.as_ref(), &ev).map_err(|e| format!("audit log unavailable: {e:#}"))?;
+    #[cfg(test)]
+    if let Some(hook) = d.approvals.after_grant_row.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        hook();
+    }
     let p = d.approvals.grant_until(id, scope, Some(not_after))?;
     Ok(serde_json::json!({ "approval": p.id, "scope": scope.as_str(), "keys": p.keys, "not_after": not_after,
                            "principal": binding.principal, "policy_digest": binding.policy_digest }))

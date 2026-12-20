@@ -259,6 +259,10 @@ impl Daemon {
                     None => execspec::policy_digest(&crate::exec::policy_bytes(&self.dirs).unwrap_or_default()),
                 },
                 not_after: exec_not_after,
+                exec: params
+                    .execution
+                    .as_ref()
+                    .map(|r| (r.workspace_id.clone(), r.workload_id.clone(), r.attempt_id.clone())),
             },
         );
         let started = match self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed) {

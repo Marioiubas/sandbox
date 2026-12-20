@@ -396,6 +396,15 @@ pub fn deadline(req: &ExecutionRequest, started: i64) -> (i64, State) {
     }
 }
 
+/// How a `broker exec` session ended, once its loop is done (ADR-063): a
+/// revocation on record when the result is written decides it, even when the
+/// workload exited first or its exit won the loop's unbiased `select!`. A
+/// revoked attempt is never reported `succeeded` (the Chronos lifecycle
+/// model's L2). `revoked_now` is asked only when the loop saw no revocation.
+pub fn settle(ended_by: Option<State>, revoked: bool, revoked_now: impl FnOnce() -> bool) -> (Option<State>, bool) {
+    if !revoked && revoked_now() { (Some(State::Cancelled), true) } else { (ended_by, revoked) }
+}
+
 /// How the session ended, as the daemon saw it.
 pub struct Ending {
     pub session_id: String,
@@ -420,9 +429,10 @@ pub fn result(
 ) -> ExecutionResult {
     let failure = |reason, message: String| Some(Failure { reason, message });
     let (mut state, mut fail) = match end.ended_by {
-        Some(State::Cancelled) if end.revoked => {
-            (State::Cancelled, failure(FailureReason::Revoked, "its capability was revoked".into()))
-        }
+        Some(State::Cancelled) if end.revoked => (
+            State::Cancelled,
+            failure(FailureReason::Revoked, "revoked: its capability, session, workload or attempt".into()),
+        ),
         Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
         Some(s @ (State::TimedOut | State::Expired)) => {
             (s, failure(FailureReason::Deadline, "the deadline passed".into()))

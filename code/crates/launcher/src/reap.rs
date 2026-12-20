@@ -33,7 +33,7 @@ const ROUNDS: usize = 32;
 pub fn kill_session(root: u32, session_dir: Option<&Path>) -> Vec<i32> {
     #[cfg(target_os = "macos")]
     {
-        let held = stop_members(root as i32, session_dir);
+        let held = stop_members(Some(root as i32), session_dir);
         // SAFETY: plain kill(2); SIGKILL also ends a stopped process.
         unsafe { libc::kill(-(root as i32), libc::SIGKILL) };
         for &p in &held {
@@ -46,6 +46,30 @@ pub fn kill_session(root: u32, session_dir: Option<&Path>) -> Vec<i32> {
         let _ = session_dir;
         // SAFETY: plain kill(2) on the group the sandbox leads.
         unsafe { libc::kill(-(root as i32), libc::SIGKILL) };
+        Vec::new()
+    }
+}
+
+/// Stop what is left of a session whose daemon is gone, found by its
+/// directory alone: there is no root process to name (ADR-063). On macOS
+/// that is every process under the session's own Seatbelt profile and every
+/// descendant of one; they are stopped, then killed. Elsewhere it does
+/// nothing: on Linux the sandbox's init dies with its parent
+/// (`--die-with-parent`), taking the PID namespace with it. Returns the
+/// pids killed.
+pub fn sweep_session_dir(session_dir: &Path) -> Vec<i32> {
+    #[cfg(target_os = "macos")]
+    {
+        let held = stop_members(None, Some(session_dir));
+        for &p in &held {
+            // SAFETY: plain kill(2); SIGKILL also ends a stopped process.
+            unsafe { libc::kill(p, libc::SIGKILL) };
+        }
+        held
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = session_dir;
         Vec::new()
     }
 }
@@ -92,14 +116,16 @@ fn processes() -> Vec<Proc> {
 
 /// SIGSTOP the session's processes until a round finds no new one.
 #[cfg(target_os = "macos")]
-fn stop_members(root: i32, session_dir: Option<&Path>) -> Vec<i32> {
+fn stop_members(root: Option<i32>, session_dir: Option<&Path>) -> Vec<i32> {
     use std::collections::BTreeSet;
     let me = std::process::id() as i32;
     // SAFETY: getuid(2) cannot fail.
     let uid = unsafe { libc::getuid() };
     let mut held: BTreeSet<i32> = BTreeSet::new();
-    // SAFETY: plain kill(2) on the group the sandbox leads.
-    unsafe { libc::kill(-root, libc::SIGSTOP) };
+    if let Some(root) = root {
+        // SAFETY: plain kill(2) on the group the sandbox leads.
+        unsafe { libc::kill(-root, libc::SIGSTOP) };
+    }
     for _ in 0..ROUNDS {
         let procs: Vec<Proc> = processes().into_iter().filter(|p| p.uid == uid && p.pid != me).collect();
         let mut members: BTreeSet<i32> = held.clone();
@@ -107,7 +133,7 @@ fn stop_members(root: i32, session_dir: Option<&Path>) -> Vec<i32> {
             // The group's pgid cannot be reused while a member lives, so
             // matching it never names a stranger; the pid alone might.
             let sandboxed = session_dir.is_some_and(|d| crate::backends::seatbelt::in_session_sandbox(p.pid, d));
-            if p.pgid == root || sandboxed {
+            if Some(p.pgid) == root || sandboxed {
                 members.insert(p.pid);
             }
         }
@@ -160,6 +186,17 @@ mod tests {
     /// session's profile, and one outside any sandbox, are not.
     #[test]
     fn a_daemonised_process_of_the_session_is_killed_and_no_other() {
+        daemonised(false);
+    }
+
+    /// ADR-063: with the daemon gone there is no root to name; the session's
+    /// directory alone finds the same processes, and no others.
+    #[test]
+    fn a_sweep_by_directory_finds_the_session_without_its_root() {
+        daemonised(true);
+    }
+
+    fn daemonised(by_directory: bool) {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().canonicalize().unwrap();
         let mk = |n: &str| {
@@ -228,7 +265,7 @@ mod tests {
         assert!(in_session_sandbox(o, &s1) && !in_session_sandbox(t, &s1) && !in_session_sandbox(p, &s1));
         assert!(in_session_sandbox(t, &s2));
 
-        let killed = kill_session(ours.id(), Some(&s1));
+        let killed = if by_directory { sweep_session_dir(&s1) } else { kill_session(ours.id(), Some(&s1)) };
         let _ = ours.wait();
         std::thread::sleep(Duration::from_millis(300));
         let (o_alive, t_alive, p_alive) = (alive(o), alive(t), alive(p));

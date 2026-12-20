@@ -62,6 +62,9 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
     - the canonical bytes of a part before and after a transform;
     - the G-CRYPTO signature scheme, key custody and trust-anchor distribution.
 - [x] Which TLS crypto provider. **Resolved 2026-12-14:** Adopt aws-lc-rs (rustls's recommended provider). AegisQ's per-destination hybrid requirements come later via the policy interface, after G-CRYPTO approval. → [[ADR-054 TLS Provider aws-lc-rs]], [[TLS Termination and Per-Session CA]]
+- [ ] ⚙ What a dead daemon leaves running under a container or microVM tier. ADR-063 sweeps Seatbelt sessions by profile (macOS), and Linux bwrap sessions end with the daemon (parent-death signal). Neither gVisor nor Firecracker ships (ADR-062), and neither is modelled; a backend for either must answer this first. → [[ADR-063 Lifecycle Races Found by the Chronos Model]] (2026-12-20)
+- [ ] The Chronos lifecycle model (Chronos ADR-0055) awaits its owner's acceptance; its predictions in `code/tests/conformance/chronos/` are pinned to Chronos `e9cbd0c`. The three owner questions are in that ADR. → [[Chronos Lifecycle Model]] (2026-12-20)
+- [ ] Fencing attempts: Sandbox runs two attempts of one workload if both are sent (the model's H3), and a stale retry runs once its revocation lapses (H1). Whether a scheduler-supplied fencing token should move into `broker.exec/v1` needs its own ADR. → [[ADR-050 Execution Contract for Schedulers]] (2026-12-20)
 
 ## Source conflicts
 

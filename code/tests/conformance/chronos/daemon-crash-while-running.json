@@ -1,0 +1,91 @@
+{
+  "schema": "chronos-sandbox-prediction/1",
+  "model": "sandbox-lifecycle",
+  "pin": "ee6ab8b800485b75c3978074569395bf16a17b68",
+  "scenario": "daemon-crash-while-running",
+  "description": "brokerd is killed while an attempt runs; the CLI reports broker_unavailable",
+  "replayable": true,
+  "events": [
+    {
+      "event": "start:a1",
+      "actor": "external"
+    },
+    {
+      "event": "launch:a1",
+      "actor": "system"
+    },
+    {
+      "event": "check:a1",
+      "actor": "system"
+    },
+    {
+      "event": "daemon:crash",
+      "actor": "external"
+    }
+  ],
+  "predictions": [
+    {
+      "config": "linux-pin",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "error/broker_unavailable"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": []
+      }
+    },
+    {
+      "config": "macos-pin",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "error/broker_unavailable"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 1,
+        "ran_after_result": true,
+        "violated": [
+          "L3-nothing-runs-after-result"
+        ]
+      }
+    },
+    {
+      "config": "linux-fixed",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "error/broker_unavailable"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": []
+      }
+    },
+    {
+      "config": "macos-fixed",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "error/broker_unavailable"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": []
+      }
+    }
+  ]
+}
+

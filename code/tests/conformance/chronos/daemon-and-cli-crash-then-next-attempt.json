@@ -1,0 +1,87 @@
+{
+  "schema": "chronos-sandbox-prediction/1",
+  "model": "sandbox-lifecycle",
+  "pin": "ee6ab8b800485b75c3978074569395bf16a17b68",
+  "scenario": "daemon-and-cli-crash-then-next-attempt",
+  "description": "brokerd and the CLI are killed together; no result is written, and the next attempt starts a new brokerd",
+  "replayable": true,
+  "events": [
+    {
+      "event": "start:a1",
+      "actor": "external"
+    },
+    {
+      "event": "launch:a1",
+      "actor": "system"
+    },
+    {
+      "event": "check:a1",
+      "actor": "system"
+    },
+    {
+      "event": "daemon+cli:crash",
+      "actor": "external"
+    },
+    {
+      "event": "daemon:restart",
+      "actor": "external"
+    },
+    {
+      "event": "start:a2",
+      "actor": "external"
+    },
+    {
+      "event": "launch:a2",
+      "actor": "system"
+    },
+    {
+      "event": "check:a2",
+      "actor": "system"
+    }
+  ],
+  "predictions": [
+    {
+      "config": "linux-pin",
+      "prediction": {
+        "results": [],
+        "max_live_processes": 1,
+        "live_processes_at_end": 1,
+        "ran_after_result": false,
+        "violated": []
+      }
+    },
+    {
+      "config": "macos-pin",
+      "prediction": {
+        "results": [],
+        "max_live_processes": 2,
+        "live_processes_at_end": 2,
+        "ran_after_result": false,
+        "violated": [
+          "L4-no-orphan-beside-a-session"
+        ]
+      }
+    },
+    {
+      "config": "linux-fixed",
+      "prediction": {
+        "results": [],
+        "max_live_processes": 1,
+        "live_processes_at_end": 1,
+        "ran_after_result": false,
+        "violated": []
+      }
+    },
+    {
+      "config": "macos-fixed",
+      "prediction": {
+        "results": [],
+        "max_live_processes": 1,
+        "live_processes_at_end": 1,
+        "ran_after_result": false,
+        "violated": []
+      }
+    }
+  ]
+}
+

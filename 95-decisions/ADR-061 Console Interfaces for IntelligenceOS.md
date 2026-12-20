@@ -9,7 +9,7 @@ confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
 summary: "Console interfaces, feature `console/v1`. `broker events` (`broker.events/v1`) streams allowlisted audit projections as NDJSON, each row with its seq and chain hash, plus checkpoints; a console resumes with `--after SEQ --expect HASH`, and a rewritten, rolled-back or broken chain stops the stream. Operators approve or deny pending approvals, and their console-asserted name is recorded as `operator` with `operator_asserted`. `broker revoke` ends sessions by scope (one session, or a workspace's workload or attempt) and refuses the scope's later `broker exec` starts as `revoked` until the revocation expires. Refused exec rows now name their workload and reason. Nothing in the stream carries a credential value or raw content."
-related: ["[[ADR-053 Evidence Export for Product Consoles]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[I1 No Secrets in the Sandbox]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Audit Recorder and Event Schema]]", "[[MOC Decisions]]"]
+related: ["[[ADR-053 Evidence Export for Product Consoles]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[I1 No Secrets in the Sandbox]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Audit Recorder and Event Schema]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]"]
 sources: []
 superseded_by:
 ---
@@ -133,3 +133,4 @@ Neither contains a secret.
     - `cmd::events::tests::nothing_but_listed_fields_leaves_for_any_kind`;
     - conformance `m6_console::an_operator_revokes_an_attempt_and_the_console_sees_it` (a real daemon: revoke a running attempt, refuse the retry, stream it, resume, reject a foreign cursor).
 - 2026-12-20: status `built`: CI green on Linux (ubuntu-22.04, 24.04) and macOS (15, 26) at ba1476e (https://github.com/Marioiubas/sandbox/actions/runs/50620820548).
+- 2026-12-20: ADR-063: a scoped revocation now also refuses pending approvals of the session and decides a result written after it; it still lapses at its TTL (the model's H1).

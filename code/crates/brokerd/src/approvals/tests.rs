@@ -62,7 +62,86 @@ fn binding(principal: &str) -> Binding {
         capability: None,
         policy_digest: format!("sha256:{}", "1".repeat(64)),
         not_after: None,
+        exec: None,
     }
+}
+
+fn granted_rows(d: &crate::session::Daemon) -> usize {
+    let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 100, ..Default::default() };
+    d.recorder.query_filtered(&q).unwrap().len()
+}
+
+/// ADR-063, from the Chronos lifecycle model's A1: an approval asked for
+/// before its attempt was revoked is not granted after the revocation (the
+/// loop ends the session at once; nothing is granted into it meanwhile), and
+/// the refusal writes no `approval.granted` row.
+#[test]
+fn an_approval_is_not_granted_once_its_attempt_is_revoked() {
+    let (_d, daemon) = daemon();
+    let s = audit::SessionId::new().to_string();
+    let policy = Arc::new(EgressPolicy::default());
+    daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    let mut b = binding("local:alice");
+    b.exec = Some(("ws".into(), "wl".into(), "a1".into()));
+    daemon.approvals.bind(&s, b);
+    let k = vec!["github pr.create github.com/acme/web".to_string()];
+    let a = daemon.approvals.request(&s, &s, "req-1", Reason::RuleOfTwo, k.clone(), None).unwrap();
+    let scope = crate::revocation::Scope::Workload {
+        workspace_id: "ws".into(),
+        workload_id: "wl".into(),
+        attempt_id: Some("a1".into()),
+    };
+    crate::revocation::revoke(
+        &daemon.dirs,
+        daemon.recorder.as_ref(),
+        scope,
+        None,
+        "local:test",
+        60,
+        crate::exec::now(),
+    )
+    .unwrap();
+    let e = grant_json(&daemon, &serde_json::json!({"approval": a})).unwrap_err();
+    assert!(e.contains("revoked"), "{e}");
+    assert_eq!(granted_rows(&daemon), 0);
+    assert!(!policy.approvals().is_approved(&k[0]));
+}
+
+/// ADR-063, from the model's A2: a session that ends between a grant's
+/// row and the grant (forced here by a hook at that point) never leaves an
+/// `approval.granted` row whose grant did not take effect.
+#[test]
+fn a_grant_row_always_has_its_grant_even_as_the_session_ends() {
+    let (_d, daemon) = daemon();
+    let s = audit::SessionId::new().to_string();
+    let policy = Arc::new(EgressPolicy::default());
+    daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    daemon.approvals.bind(&s, binding("local:alice"));
+    let k = vec!["github pr.create github.com/acme/web".to_string()];
+    let a = daemon.approvals.request(&s, &s, "req-1", Reason::RuleOfTwo, k.clone(), None).unwrap();
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (d, s, ended) = (daemon.clone(), s.clone(), ended.clone());
+        *daemon.approvals.after_grant_row.lock().unwrap() = Some(Box::new(move || {
+            let (d, s, ended) = (d.clone(), s.clone(), ended.clone());
+            let end = std::thread::spawn(move || {
+                d.approvals.unregister(&s);
+                ended.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            // Give the session's end every chance to land before the grant.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::mem::forget(end);
+        }));
+    }
+    let ok = grant_json(&daemon, &serde_json::json!({"approval": a, "scope": "session"})).is_ok();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !ended.load(std::sync::atomic::Ordering::SeqCst) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(ended.load(std::sync::atomic::Ordering::SeqCst), "the session never ended");
+    assert_eq!(granted_rows(&daemon), 1);
+    assert!(ok, "the row is written but the grant failed: the session ended between them");
+    assert!(policy.approvals().is_approved(&k[0]));
 }
 
 fn daemon() -> (tempfile::TempDir, Arc<crate::session::Daemon>) {

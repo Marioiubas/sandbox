@@ -139,6 +139,8 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
                 .unwrap_or(FailureReason::LaunchRefused);
             return Ok(ExecutionResult::refused(&ids, reason, err.message, brokerd::exec::now()));
         }
+        let session_id: Option<String> =
+            resp.result.as_ref().and_then(|r| r.get("session_id")).and_then(|v| v.as_str()).map(str::to_string);
         let mut cancelled = false;
         let mut result: Option<ExecutionResult> = None;
         loop {
@@ -157,7 +159,9 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
                         }
                         false
                     }
-                    None => anyhow::bail!("lost the connection to brokerd; the session was stopped"),
+                    // Stop what is left of the session before reporting
+                    // (ADR-063), and say only what the sweep found.
+                    None => anyhow::bail!("{}", brokerd::leftovers::lost_connection(&dirs, session_id.as_deref())),
                 },
                 _ = s_int.recv(), if !cancelled => true,
                 _ = s_term.recv(), if !cancelled => true,
