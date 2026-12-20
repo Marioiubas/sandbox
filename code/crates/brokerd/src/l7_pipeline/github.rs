@@ -29,6 +29,22 @@ const NODE_QUERY: &str = "query($id: ID!) { node(id: $id) { __typename \
 type Node = (String, RepoId, Visibility);
 
 impl Conn {
+    /// A GraphQL request must say it is JSON (the adapter reads it as such).
+    pub(super) fn graphql_content_type(
+        &self,
+        rid: &RequestId,
+        headers: &http::HeaderMap,
+        method: &str,
+        path: &str,
+    ) -> Option<Response<RespBody>> {
+        if l7::github::graphql_content_type_ok(headers) {
+            return None;
+        }
+        let ct = headers.get(http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let verb = format!("http {method} {path}");
+        Some(self.deny(rid, Reason::GithubGraphqlInvalid, vec![], &[verb], Some(("content_type", ct.into())), None))
+    }
+
     /// GraphQL mutations name repositories by node ID: resolve them with the
     /// credential of the grant admitting this host and fill each verb's
     /// repository. Returns the credential the lookups used (the final

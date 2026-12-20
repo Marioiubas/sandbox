@@ -76,14 +76,33 @@ impl EgressPolicy {
     /// per action, all must allow; then `credential.use` for the credential
     /// of the grant that allowed every action (if any).
     pub fn authorize_l7(&self, adm: &Admission, actions: &[Action]) -> L7Decision {
-        self.authorize_l7_approving(adm, actions, &[])
+        self.authorize_l7_approving(adm, actions, &[], None)
+    }
+
+    /// As [`authorize_l7`](Self::authorize_l7) for a request whose body
+    /// digest is known: approvals of its HTTP actions are matched with the
+    /// body bound in (ADR-057).
+    pub fn authorize_l7_body(&self, adm: &Admission, actions: &[Action], body: Option<&str>) -> L7Decision {
+        self.authorize_l7_approving(adm, actions, &[], body)
     }
 
     /// If `dec` denied these actions only for want of a human approval, the
     /// approval keys that would allow the request (checked by deciding again
     /// as if they were approved); `None` when approval would not help.
     pub fn approvable(&self, adm: &Admission, actions: &[Action], dec: &L7Decision) -> Option<Vec<String>> {
-        use crate::approvals::{approval_key, is_approval_reason};
+        self.approvable_body(adm, actions, dec, None)
+    }
+
+    /// As [`approvable`](Self::approvable), with the body digest bound into
+    /// HTTP actions' keys.
+    pub fn approvable_body(
+        &self,
+        adm: &Admission,
+        actions: &[Action],
+        dec: &L7Decision,
+        body: Option<&str>,
+    ) -> Option<Vec<String>> {
+        use crate::approvals::{bound_key, is_approval_reason};
         if !dec.result.is_err_and(is_approval_reason) {
             return None;
         }
@@ -92,17 +111,23 @@ impl EgressPolicy {
             .iter()
             .zip(actions)
             .filter(|((_, r), _)| r.is_err_and(is_approval_reason))
-            .map(|(_, a)| approval_key(&adm.host, adm.port, a))
+            .map(|(_, a)| bound_key(&adm.host, adm.port, a, body))
             .collect();
         if keys.is_empty() {
             return None;
         }
-        self.authorize_l7_approving(adm, actions, &keys).result.is_ok().then_some(keys)
+        self.authorize_l7_approving(adm, actions, &keys, body).result.is_ok().then_some(keys)
     }
 
     /// As [`authorize_l7`](Self::authorize_l7), also treating `extra` keys
     /// as approved (the "would approval help" check).
-    fn authorize_l7_approving(&self, adm: &Admission, actions: &[Action], extra: &[String]) -> L7Decision {
+    fn authorize_l7_approving(
+        &self,
+        adm: &Admission,
+        actions: &[Action],
+        extra: &[String],
+        body: Option<&str>,
+    ) -> L7Decision {
         let explained = l7::explain(self.admitted(adm).map(|g| (g.id.as_str(), g.l7.as_deref())), actions);
         if actions.is_empty() {
             return L7Decision { would_deny: None, ..explained };
@@ -116,7 +141,7 @@ impl EgressPolicy {
         let mut relied = Vec::new();
         let adapted = actions.iter().any(|a| matches!(a, Action::GitHub { .. } | Action::S3 { .. }));
         for (k, a) in actions.iter().enumerate() {
-            let key = crate::approvals::approval_key(&adm.host, adm.port, a);
+            let key = crate::approvals::bound_key(&adm.host, adm.port, a, body);
             let held = self.approvals().is_approved(&key);
             let approved = extra.contains(&key) || held;
             if held {

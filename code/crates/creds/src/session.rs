@@ -263,6 +263,7 @@ mod tests {
             refname: refname.into(),
             force: false,
             update: "t",
+            to: "1".repeat(40),
         };
         p.authorize_l7(&adm, &[a]).binding
     }

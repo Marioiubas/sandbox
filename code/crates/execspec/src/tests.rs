@@ -138,7 +138,12 @@ const PLAN: &str = include_str!("../../../docs/contracts/execution-v1/plan.json"
 #[test]
 fn effective_policy_fixtures_agree() {
     let r = req();
-    let layers = Layers { policy_digest: &r.policy_digest, restrictions_digest: None, repository_policy: None };
+    let layers = Layers {
+        policy_digest: &r.policy_digest,
+        restrictions_digest: None,
+        repository_policy: None,
+        capability: None,
+    };
     let mine = EffectivePolicy::of(&r, &layers, &LimitSupport::this_host());
     let fixture: EffectivePolicy = serde_json::from_str(EFFECTIVE).unwrap();
     assert_eq!(mine, fixture);
@@ -190,7 +195,12 @@ fn aggregate_limits_in_capabilities_and_requests() {
     );
     // The identity names how each limit is enforced.
     let req = with(|r| r["limits"]["session_memory_bytes"] = serde_json::json!(64 << 20)).unwrap();
-    let layers = Layers { policy_digest: &req.policy_digest, restrictions_digest: None, repository_policy: None };
+    let layers = Layers {
+        policy_digest: &req.policy_digest,
+        restrictions_digest: None,
+        repository_policy: None,
+        capability: None,
+    };
     let eff = EffectivePolicy::of(&req, &layers, &linux.limits);
     let l = eff.limits.iter().find(|l| l.name == "session_memory_bytes").unwrap();
     assert_eq!((l.value, l.enforcement), (64 << 20, Enforcement::Aggregate));

@@ -241,6 +241,7 @@ fn the_org_option_denies_public_sinks_after_untrusted_input() {
             refname: "refs/heads/agent/x".into(),
             force: false,
             update: "t",
+            to: "1".repeat(40),
         };
         e.authorize_l7(&adm, &[a]).result
     };
@@ -352,4 +353,38 @@ methods = ["POST"]
     assert!(EgressPolicy::compile_with([("user", bad.egress.as_slice())], &env()).is_err());
     let repo = parse_policy_str("version = 1\n[[egress]]\nhost = \"api.anthropic.com\"\nmodel_api = true\n").unwrap();
     assert!(policy(toml).with_repo_layer(&repo.egress, None, &env()).is_err());
+}
+
+/// ADR-057: an approval of an HTTP write names the body it lets through,
+/// and an approval of a push names the commit; neither covers other content.
+#[test]
+fn an_approval_names_the_exact_body_and_commit() {
+    use crate::approvals::Scope;
+    let p = policy("version = 1\n[[egress]]\nid = \"paste\"\nhost = \"paste.example\"\nmethods = [\"POST\"]\n");
+    let mut adm = p.admit_host(&canon_host(b"paste.example").unwrap(), 443).unwrap();
+    p.admit_addrs(&mut adm, &["140.82.112.5".parse().unwrap()]).unwrap();
+    let post = vec![Action::Http { method: "POST".into(), path: "/v1".into() }];
+    p.labels().raise(Label::UntrustedInput);
+    p.labels().raise(Label::SensitiveRead);
+    let (a, b) = (format!("sha256:{}", "a".repeat(64)), format!("sha256:{}", "b".repeat(64)));
+    let dec = p.authorize_l7_body(&adm, &post, Some(&a));
+    assert_eq!(dec.result, Err(Reason::RuleOfTwo));
+    let keys = p.approvable_body(&adm, &post, &dec, Some(&a)).expect("approval would help");
+    assert_eq!(keys, vec![format!("http POST paste.example/v1 body={a}")]);
+    p.approvals().grant(keys[0].clone(), Scope::Session);
+    assert_eq!(p.authorize_l7_body(&adm, &post, Some(&a)).result, Ok(()));
+    assert_eq!(p.authorize_l7_body(&adm, &post, Some(&b)).result, Err(Reason::RuleOfTwo), "another body");
+    assert_eq!(p.authorize_l7(&adm, &post).result, Err(Reason::RuleOfTwo), "an unread body");
+
+    let gh = canon_host(b"github.com").unwrap();
+    let push = |to: &str| Action::GitPush {
+        repo: RepoId::parse("github.com/acme/web").unwrap(),
+        refname: "refs/heads/agent/x".into(),
+        force: false,
+        update: "fast-forward",
+        to: to.into(),
+    };
+    let one = crate::approvals::approval_key(&gh, 443, &push(&"1".repeat(40)));
+    assert_ne!(one, crate::approvals::approval_key(&gh, 443, &push(&"2".repeat(40))));
+    assert!(one.ends_with(&format!(" to={}", "1".repeat(40))));
 }

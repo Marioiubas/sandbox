@@ -16,6 +16,24 @@ use std::sync::{Arc, Mutex};
 pub const TTL_SECS: i64 = 30 * 60;
 /// Most pending approvals per session (later ones deny without one).
 pub const MAX_PENDING_PER_SESSION: usize = 32;
+/// How long a granted approval lasts unless the approver says otherwise,
+/// and the longest it may (ADR-057).
+pub const DEFAULT_GRANT_SECS: i64 = 10 * 60;
+pub const MAX_GRANT_SECS: i64 = 24 * 3600;
+
+/// What an approval is bound to besides its exact action (ADR-057): who
+/// holds the session, under which policy identity, until when at most.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Binding {
+    /// The capability's principal, else the session's end user.
+    pub principal: String,
+    /// The capability ID, when the session runs under one.
+    pub capability: Option<String>,
+    /// The effective-policy digest (`broker exec`), else the host policy's.
+    pub policy_digest: String,
+    /// The session's own end (its capability's or request's `not_after`).
+    pub not_after: Option<i64>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
@@ -34,6 +52,8 @@ pub struct Pending {
     /// tool call's arguments (the key names their digest).
     pub subject: Option<serde_json::Value>,
     pub created: i64,
+    /// The session's binding when the approval was asked for.
+    pub binding: Option<Binding>,
 }
 
 #[derive(Default)]
@@ -41,6 +61,7 @@ pub struct Registry {
     /// Running sessions: the policy approvals are granted into, and the
     /// attribution their `approval.granted` rows carry (I9).
     sessions: Mutex<HashMap<String, (Arc<EgressPolicy>, audit::AuditEvent)>>,
+    bindings: Mutex<HashMap<String, Binding>>,
     pending: Mutex<HashMap<String, Pending>>,
     /// Held from the check to the grant in `grant_json`, so two concurrent
     /// grants of one approval write one `approval.granted` row, not two.
@@ -70,8 +91,18 @@ impl Registry {
         self.sessions.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(_, a)| a.clone())
     }
 
+    /// What the session's approvals are bound to; set once it runs.
+    pub fn bind(&self, session: &str, b: Binding) {
+        self.bindings.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), b);
+    }
+
+    pub fn binding(&self, session: &str) -> Option<Binding> {
+        self.bindings.lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
+    }
+
     /// The session ended: its pending approvals go with it.
     pub fn unregister(&self, session: &str) {
+        self.bindings.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
         self.sessions.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
         self.pending.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, p| p.session != session);
     }
@@ -107,6 +138,7 @@ impl Registry {
             keys,
             subject,
             created: t,
+            binding: self.binding(session),
         };
         pending.insert(id.clone(), p);
         Some(id)
@@ -131,8 +163,12 @@ impl Registry {
         self.list().into_iter().find(|p| p.id == id)
     }
 
-    /// Grant a pending approval into its session's policy.
+    /// Grant a pending approval into its session's policy until `not_after`.
     pub fn grant(&self, id: &str, scope: Scope) -> Result<Pending, String> {
+        self.grant_until(id, scope, None)
+    }
+
+    pub fn grant_until(&self, id: &str, scope: Scope, not_after: Option<i64>) -> Result<Pending, String> {
         let p =
             self.get(id).ok_or_else(|| format!("no pending approval {id} (expired, granted, or its session ended)"))?;
         let policy = self
@@ -143,7 +179,7 @@ impl Registry {
             .map(|(policy, _)| policy.clone())
             .ok_or_else(|| format!("the session of {id} is no longer running"))?;
         for k in &p.keys {
-            policy.approvals().grant(k.clone(), scope);
+            policy.approvals().grant_until(k.clone(), scope, not_after);
         }
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         Ok(p)
@@ -194,6 +230,7 @@ pub fn list_json(d: &crate::session::Daemon) -> serde_json::Value {
                 "why": p.reason.explain(),
                 "authority_diff": p.keys.iter().map(|k| format!("+ {k}")).collect::<Vec<_>>(),
                 "subject": p.subject,
+                "binding": p.binding,
                 "provenance": provenance,
                 "age_secs": t - p.created,
                 "expires_in_secs": TTL_SECS - (t - p.created),
@@ -212,11 +249,27 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
         "session" => Scope::Session,
         other => return Err(format!("scope must be once or session, not {other:?}")),
     };
+    let ttl = params.get("ttl_secs").and_then(|v| v.as_i64()).unwrap_or(DEFAULT_GRANT_SECS);
+    if !(1..=MAX_GRANT_SECS).contains(&ttl) {
+        return Err(format!("ttl_secs is 1 to {MAX_GRANT_SECS}"));
+    }
     let _one_at_a_time = d.approvals.granting.lock().unwrap_or_else(|p| p.into_inner());
     let p = d
         .approvals
         .get(id)
         .ok_or_else(|| format!("no pending approval {id} (expired, granted, or its session ended)"))?;
+    // Bound to the principal, session and policy identity it was asked
+    // under (ADR-057): if any changed, it approves nothing.
+    let binding = d.approvals.binding(&p.session).ok_or("the session is not running")?;
+    if p.binding.as_ref() != Some(&binding) {
+        return Err(format!("{id} was asked for under another principal or policy; it cannot be granted"));
+    }
+    if let Some(cap) = &binding.capability
+        && crate::delegation::any_revoked(&d.dirs, std::slice::from_ref(cap))
+    {
+        return Err(format!("the session's capability {cap} was revoked"));
+    }
+    let not_after = binding.not_after.map_or(now() + ttl, |end| end.min(now() + ttl));
     let session = audit::SessionId::try_from(p.session.clone()).map_err(|e| e.to_string())?;
     let approver = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
     // On record first (I9): no row, no approval.
@@ -229,13 +282,19 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
         .detail("approval", p.id.as_str())
         .detail("scope", scope.as_str())
         .detail("approver", approver.as_str())
-        .detail("authority_diff", p.keys.iter().map(|k| format!("+ {k}")).collect::<Vec<_>>());
+        .detail("authority_diff", p.keys.iter().map(|k| format!("+ {k}")).collect::<Vec<_>>())
+        .detail("principal", binding.principal.as_str())
+        .detail("capability", binding.capability.clone())
+        .detail("policy_digest", binding.policy_digest.as_str())
+        .detail("subject", p.subject.clone())
+        .detail("not_after", not_after);
     if let Ok(r) = audit::RequestId::try_from(p.request_id.clone()) {
         ev = ev.request(&r);
     }
     audit::Recorder::append(d.recorder.as_ref(), &ev).map_err(|e| format!("audit log unavailable: {e:#}"))?;
-    let p = d.approvals.grant(id, scope)?;
-    Ok(serde_json::json!({ "approval": p.id, "scope": scope.as_str(), "keys": p.keys }))
+    let p = d.approvals.grant_until(id, scope, Some(not_after))?;
+    Ok(serde_json::json!({ "approval": p.id, "scope": scope.as_str(), "keys": p.keys, "not_after": not_after,
+                           "principal": binding.principal, "policy_digest": binding.policy_digest }))
 }
 
 #[cfg(test)]
@@ -273,6 +332,7 @@ mod tests {
         let s = audit::SessionId::new().to_string();
         let policy = Arc::new(EgressPolicy::default());
         daemon.approvals.register(&s, policy, audit::AuditEvent::new(audit::EventKind::SessionStart));
+        daemon.approvals.bind(&s, binding("local:alice"));
         let k = vec!["github pr.create github.com/acme/web".to_string()];
         let a = daemon.approvals.request(&s, &s, "req-1", Reason::RuleOfTwo, k, None).unwrap();
         let start = Arc::new(std::sync::Barrier::new(8));
@@ -292,6 +352,69 @@ mod tests {
             .count();
         let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 20, ..Default::default() };
         assert_eq!((granted, rec.query_filtered(&q).unwrap().len()), (1, 1), "one grant took effect, one row");
+    }
+
+    fn binding(principal: &str) -> Binding {
+        Binding {
+            principal: principal.into(),
+            capability: None,
+            policy_digest: format!("sha256:{}", "1".repeat(64)),
+            not_after: None,
+        }
+    }
+
+    fn daemon() -> (tempfile::TempDir, Arc<crate::session::Daemon>) {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = crate::dirs::BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = Arc::new(audit::SqliteRecorder::open(&dirs.audit_db()).unwrap());
+        let daemon = crate::session::Daemon::new(
+            dirs,
+            rec,
+            Arc::new(NoBackend),
+            Arc::new(netguard::resolver::SystemResolver::new()),
+            "/nonexistent/broker-sandbox-shim".into(),
+        );
+        (d, Arc::new(daemon))
+    }
+
+    /// ADR-057: an approval is bound to the principal, session and policy
+    /// identity it was asked under, and lasts only as long as granted.
+    #[test]
+    fn approvals_are_bound_and_expire() {
+        let (_d, daemon) = daemon();
+        let policy = Arc::new(EgressPolicy::default());
+        let s = audit::SessionId::new().to_string();
+        let k = vec!["git.push github.com/acme/web refs/heads/agent/x force=false".to_string()];
+        daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+        // Asked before the session was bound: never grantable.
+        let unbound = daemon.approvals.request(&s, &s, "r0", Reason::NeedsApproval, vec!["x".into()], None).unwrap();
+        daemon.approvals.bind(&s, binding("agent:coder"));
+        assert!(grant_json(&daemon, &serde_json::json!({"approval": unbound})).is_err());
+        let a = daemon.approvals.request(&s, &s, "r1", Reason::NeedsApproval, k.clone(), None).unwrap();
+        // The session's binding changed since: refused.
+        daemon.approvals.bind(&s, binding("agent:other"));
+        assert!(grant_json(&daemon, &serde_json::json!({"approval": a})).is_err());
+        daemon.approvals.bind(&s, binding("agent:coder"));
+        for ttl in [0, MAX_GRANT_SECS + 1] {
+            assert!(grant_json(&daemon, &serde_json::json!({"approval": a, "ttl_secs": ttl})).is_err());
+        }
+        let g = grant_json(&daemon, &serde_json::json!({"approval": a, "ttl_secs": 60, "scope": "session"})).unwrap();
+        assert_eq!(g["principal"], "agent:coder");
+        let until = g["not_after"].as_i64().unwrap();
+        assert!((now() + 59..=now() + 60).contains(&until));
+        assert!(policy.approvals().is_approved(&k[0]));
+        let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 5, ..Default::default() };
+        let row = &daemon.recorder.query_filtered(&q).unwrap()[0].event;
+        assert_eq!(row.detail["principal"], "agent:coder");
+        assert_eq!(row.detail["not_after"], until);
+        // The session's own end caps an approval.
+        let mut ending = binding("agent:coder");
+        ending.not_after = Some(now() - 1);
+        daemon.approvals.bind(&s, ending.clone());
+        let b = daemon.approvals.request(&s, &s, "r2", Reason::NeedsApproval, vec!["y".into()], None).unwrap();
+        grant_json(&daemon, &serde_json::json!({"approval": b})).unwrap();
+        assert!(!policy.approvals().is_approved("y"), "expired with its session");
     }
 
     #[test]

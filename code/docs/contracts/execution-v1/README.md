@@ -100,6 +100,24 @@ identity reported is the one enforced.
 The fields are optional, and a request without them behaves exactly as
 before. `policy_digest` keeps its meaning.
 
+## Aggregate limits (ADR-056)
+
+`limits.processes`, `limits.session_memory_bytes` and `limits.cpu_millicores` bind the whole session together. On Linux they are enforced by a delegated cgroup v2. Elsewhere they are reported `unsupported` and refused. The per-process limits (`cpu_secs`, `file_size_bytes`, `open_files`, `memory_bytes`) are unchanged. `capabilities.limits` says how each limit is enforced (`session`, `per_process`, `aggregate` or `unsupported`), and `capabilities.aggregate_limits` says why one is missing. A session killed at its memory limit ends with `memory_limit`, and the result carries `usage`.
+
+## Delegated capabilities (ADR-057, feature `capability/v1`)
+
+A request may name a capability: `"capability": "cap-…"`. The host user issues capabilities with `broker capability issue`, and holders hand on narrower ones with `broker capability delegate`. A request that names one is admitted only if all of the following hold:
+- the capability is valid;
+- it is not revoked, and no ancestor is;
+- it was issued under the policy named by `policy_digest`;
+- it ends no earlier than the request (`not_after`);
+- it holds every grant and tier the request names;
+- the request sets every limit the capability caps, within the cap.
+
+The refusal reasons are `capability_invalid` and `capability_exceeded`. Revoking a capability, or any ancestor, ends the sessions running under it with `revoked`. The effective-policy identity names the capability, its principal and its chain.
+
+A capability is a record in `brokerd`, not a token: give a workload its ID, never anything it could present itself.
+
 ## Limits of what this gives you
 
 - The process sandbox shares the host kernel. It is not a boundary for

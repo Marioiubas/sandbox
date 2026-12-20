@@ -70,7 +70,7 @@ fn h(s: &str) -> netguard::CanonicalHost {
 }
 
 fn push(r: &str, refname: &str, force: bool) -> Action {
-    Action::GitPush { repo: RepoId::parse(r).unwrap(), refname: refname.into(), force, update: "t" }
+    Action::GitPush { repo: RepoId::parse(r).unwrap(), refname: refname.into(), force, update: "t", to: "1".repeat(40) }
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn arb_action() -> impl Strategy<Value = (bool, Action)> {
                 match kind {
                     0 => Action::GitFetch { repo, pull_refs: false },
                     1 => Action::GitPushAdvertise { repo },
-                    _ => Action::GitPush { repo, refname: refname.into(), force, update: "t" },
+                    _ => Action::GitPush { repo, refname: refname.into(), force, update: "t", to: "1".repeat(40) },
                 },
             )
         });

@@ -64,6 +64,7 @@ fn push(refname: &str, force: bool) -> policy::Action {
         refname: refname.into(),
         force,
         update: "t",
+        to: "1".repeat(40),
     }
 }
 

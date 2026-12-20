@@ -225,3 +225,10 @@ path = "fuzz_targets/restrictions.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "capability"
+path = "fuzz_targets/capability.rs"
+test = false
+doc = false
+bench = false

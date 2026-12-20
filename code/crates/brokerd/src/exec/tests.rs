@@ -65,6 +65,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         cancellation: Default::default(),
         restrictions_digest: None,
         effective_policy_digest: None,
+        capability: None,
     }
 }
 
@@ -159,8 +160,15 @@ fn results_follow_the_ending() {
     let f = fx(POLICY);
     let mut r = req(&f);
     r.outputs = vec![OutputSpec { path: "in.txt".into() }];
-    let end =
-        |code, signal, ended_by| Ending { session_id: "s".into(), started_at: 1, code, signal, ended_by, usage: None };
+    let end = |code, signal, ended_by| Ending {
+        session_id: "s".into(),
+        started_at: 1,
+        code,
+        signal,
+        ended_by,
+        revoked: false,
+        usage: None,
+    };
     let ok = result(&r, &end(Some(0), None, None), None);
     assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
     assert_eq!(result(&r, &end(Some(3), None, None), None).state, State::Failed);
@@ -268,8 +276,15 @@ fn the_result_names_the_identity() {
     let f = fx(POLICY);
     let r = req(&f);
     let eff = admit(&f.dirs, &r, &f.ws, now()).unwrap().effective;
-    let end =
-        Ending { session_id: "s".into(), started_at: 1, code: Some(0), signal: None, ended_by: None, usage: None };
+    let end = Ending {
+        session_id: "s".into(),
+        started_at: 1,
+        code: Some(0),
+        signal: None,
+        ended_by: None,
+        revoked: false,
+        usage: None,
+    };
     let res = result(&r, &end, Some(&eff));
     assert_eq!(res.effective_policy_digest, Some(eff.digest()));
     assert_eq!(res.effective_policy.as_ref(), Some(&eff));
@@ -296,6 +311,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         code: None,
         signal: Some(9),
         ended_by: None,
+        revoked: false,
         usage: Some(usage),
     };
     let res = result(&r, &end, None);

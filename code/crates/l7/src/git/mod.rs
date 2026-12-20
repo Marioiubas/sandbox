@@ -149,6 +149,7 @@ pub fn actions(route: &Route, body: Option<&[u8]>) -> Result<(Vec<Action>, Optio
                     refname: c.refname.clone(),
                     force: kind.is_force(),
                     update: kind.as_str(),
+                    to: c.new.clone(),
                 });
             }
             let info = PushInfo {
@@ -213,9 +214,16 @@ mod tests {
                     repo: repo.clone(),
                     refname: "refs/heads/agent/x".into(),
                     force: false,
-                    update: "create"
+                    update: "create",
+                    to: a.clone()
                 },
-                Action::GitPush { repo: repo.clone(), refname: "refs/heads/old".into(), force: true, update: "delete" },
+                Action::GitPush {
+                    repo: repo.clone(),
+                    refname: "refs/heads/old".into(),
+                    force: true,
+                    update: "delete",
+                    to: z.clone()
+                },
             ]
         );
         assert_eq!(info.unwrap().refs.len(), 2);

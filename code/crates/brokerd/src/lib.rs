@@ -6,6 +6,7 @@
 
 pub mod approvals;
 pub mod audit_query;
+pub mod delegation;
 pub mod dirs;
 pub mod exec;
 pub mod fetch;

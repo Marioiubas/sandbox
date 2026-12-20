@@ -89,7 +89,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         aggregate_limits: Some(launcher::cgroup::support().detail),
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
-        features: vec![execspec::features::EFFECTIVE_POLICY.into()],
+        features: vec![execspec::features::EFFECTIVE_POLICY.into(), execspec::features::CAPABILITY.into()],
     }
 }
 
@@ -115,6 +115,21 @@ fn regular_file_in(ws: &Path, rel: &str) -> Result<PathBuf, String> {
 }
 
 /// Admit `req` to run in `cwd` (already canonical) at time `now`.
+/// The host policy's bytes and parsed form (an absent file is version 1
+/// with nothing granted).
+pub fn host_policy(dirs: &BrokerDirs) -> Result<(Vec<u8>, PolicyFile), Refusal> {
+    let bytes = policy_bytes(dirs).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
+    let policy = if bytes.is_empty() {
+        PolicyFile { version: 1, ..Default::default() }
+    } else {
+        let text =
+            std::str::from_utf8(&bytes).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
+        policy::config::parse_policy_str(text)
+            .map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, format!("broker.toml: {e:#}")))?
+    };
+    Ok((bytes, policy))
+}
+
 pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) -> Result<Admitted, Refusal> {
     execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
     if req.isolation != Isolation::Broker {
@@ -127,7 +142,7 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
         let reason = if l == "gpus" { FailureReason::GpuIsolationUnsupported } else { FailureReason::LimitUnsupported };
         return Err(Refusal::new(reason, format!("limit {l} cannot be enforced on this host")));
     }
-    let bytes = policy_bytes(dirs).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
+    let (bytes, full_policy) = host_policy(dirs)?;
     let digest = execspec::policy_digest(&bytes);
     if digest != req.policy_digest {
         return Err(Refusal::new(
@@ -135,13 +150,15 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
             format!("the request was authorised against {}, this host's policy is {digest}", req.policy_digest),
         ));
     }
-    let full_policy = if bytes.is_empty() {
-        PolicyFile { version: 1, ..Default::default() }
-    } else {
-        let text =
-            std::str::from_utf8(&bytes).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
-        policy::config::parse_policy_str(text)
-            .map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, format!("broker.toml: {e:#}")))?
+    // Within a delegated capability, when the request names one (ADR-057).
+    let capability = match &req.capability {
+        Some(id) => {
+            let c = crate::delegation::lookup(dirs, id, now)
+                .map_err(|m| Refusal::new(FailureReason::CapabilityInvalid, m))?;
+            c.covers(req, now).map_err(|(reason, m)| Refusal::new(reason, m))?;
+            Some(c)
+        }
+        None => None,
     };
 
     // The workspace: the working directory, an existing directory of this
@@ -238,6 +255,7 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
         policy_digest: &digest,
         restrictions_digest: restrictions.as_deref(),
         repository_policy: repository.as_deref(),
+        capability: capability.as_ref(),
     };
     let effective = EffectivePolicy::of(req, &layers, &limit_support());
     if let Some(want) = &req.effective_policy_digest {
@@ -324,6 +342,8 @@ pub struct Ending {
     pub signal: Option<i32>,
     /// Set when the broker ended it (deadline, expiry, cancellation).
     pub ended_by: Option<State>,
+    /// Its capability (or an ancestor) was revoked while it ran (ADR-057).
+    pub revoked: bool,
     /// What its cgroup recorded, when it had aggregate limits (ADR-056).
     pub usage: Option<launcher::cgroup::Usage>,
 }
@@ -333,6 +353,9 @@ pub struct Ending {
 pub fn result(req: &ExecutionRequest, end: &Ending, effective: Option<&EffectivePolicy>) -> ExecutionResult {
     let failure = |reason, message: String| Some(Failure { reason, message });
     let (mut state, mut fail) = match end.ended_by {
+        Some(State::Cancelled) if end.revoked => {
+            (State::Cancelled, failure(FailureReason::Revoked, "its capability was revoked".into()))
+        }
         Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
         Some(s @ (State::TimedOut | State::Expired)) => {
             (s, failure(FailureReason::Deadline, "the deadline passed".into()))

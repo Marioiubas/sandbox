@@ -204,17 +204,8 @@ impl Conn {
             return self.deny(&rid, r, vec![], &[format!("http {method} {}", path.path())], None, None);
         }
         let graphql = matches!(plan, l7::classify::Plan::GitHubGraphql(_, Ok(_)));
-        if graphql && !l7::github::graphql_content_type_ok(&parts.headers) {
-            let ct = parts.headers.get(http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
-            let verb = format!("http {method} {}", path.path());
-            return self.deny(
-                &rid,
-                Reason::GithubGraphqlInvalid,
-                vec![],
-                &[verb],
-                Some(("content_type", ct.into())),
-                None,
-            );
+        if graphql && let Some(denied) = self.graphql_content_type(&rid, &parts.headers, &method, path.path()) {
+            return denied;
         }
 
         // 5a. Client credentials: sentinels for this host only (I7).
@@ -275,6 +266,10 @@ impl Conn {
 
         // 4. Authorize: every action must be allowed.
         let mut dec = self.ctx.policy.authorize_l7(&self.adm, &actions);
+        let bound = match self.bind_body(&parts.headers, &actions, &mut dec, &mut body, &mut buffered).await {
+            Ok(b) => b,
+            Err(r) => return self.deny(&rid, r, vec![], &verbs, None, None),
+        };
         let shadow = self.shadow_note(&actions, dec.result.is_ok());
         if let Err(reason) = dec.result {
             let per: Vec<String> = dec
@@ -284,7 +279,7 @@ impl Conn {
                 .collect();
             let mut extra = vec![("actions", actions_json.into())];
             extra.extend(shadow.map(|s| ("shadow", s)));
-            extra.extend(self.pending_approval(&rid, &actions, &dec));
+            extra.extend(self.pending_approval(&rid, &actions, &dec, bound.as_ref()));
             return self.deny_with(&rid, reason, dec.policy_ids, &per, extra, push.as_ref());
         }
 
@@ -312,12 +307,12 @@ impl Conn {
         if !unknown.is_empty() {
             self.resolve_visibility(&unknown, issued.as_ref().map(|(i, _, spec, _)| (i.as_ref(), spec))).await;
             self.fill_visibility(&mut actions);
-            let again = self.ctx.policy.authorize_l7(&self.adm, &actions);
+            let again = self.ctx.policy.authorize_l7_body(&self.adm, &actions, bound.as_ref().map(|b| b.digest()));
             let cred = |d: &policy::L7Decision| d.binding.as_ref().map(|b| b.credential().id.clone());
             if let Err(reason) = again.result {
                 let json: Vec<serde_json::Value> = actions.iter().map(|a| a.to_json()).collect();
                 let mut extra = vec![("actions", json.into())];
-                extra.extend(self.pending_approval(&rid, &actions, &again));
+                extra.extend(self.pending_approval(&rid, &actions, &again, bound.as_ref()));
                 return self.deny_with(&rid, reason, again.policy_ids, &verbs, extra, push.as_ref());
             }
             if cred(&again) != cred(&dec) {

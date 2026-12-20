@@ -1,6 +1,7 @@
 pub mod approve;
 pub mod audit;
 pub mod audit_stats;
+pub mod capability;
 pub mod ctl;
 pub mod daemon;
 pub mod doctor;

@@ -37,7 +37,7 @@ fn repo(s: &str) -> RepoId {
 }
 
 fn push(r: &str, refname: &str, force: bool) -> Action {
-    Action::GitPush { repo: repo(r), refname: refname.into(), force, update: "test" }
+    Action::GitPush { repo: repo(r), refname: refname.into(), force, update: "test", to: "1".repeat(40) }
 }
 
 #[test]
