@@ -117,7 +117,7 @@ So no obligated request runs. That holds N-4 and the owner's instruction to keep
 
 | Item | Resolution |
 |---|---|
-| 1. Draft PR in `IntelligenceOS/contracts/` | Prepared as a draft PR with the specification, schemas, reference encoding, vectors and fixtures. Not merged; no acceptance pins changed. |
+| 1. Draft PR in `IntelligenceOS/contracts/` | Draft PR https://github.com/Marioiubas/intelligenceos/pull/15 (`contracts/sandbox/restrictive-composition/1/`, with SHA256SUMS pins and a pin test). Not merged; no acceptance pins changed. |
 | 2. Decision-format identifier | `aegisq.data-decision/1-experimental` proposed, pending AegisQ's confirmation. Formats a host does not list are refused. |
 | 3. Part identity | Immutable request-scoped ids in an ordered payload manifest. Indices map to manifest positions. The manifest digest changes on reorder, replacement or modification, and evidence bound to the old manifest is refused. |
 | 4. Digest encoding | `noetform.digest/v1`: an explicit length-prefixed encoding with domain separation and a version. A Python reference implementation, written apart from the Rust one, produces cross-language test vectors that the Rust tests reproduce and CI checks. Serde output is not the standard. |
