@@ -690,3 +690,4 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - New conformance tests: `m8_lifecycle::chronos_*` (8).
   - Existing suites still pass: brokerd, launcher, broker-cli, and m5_exec, m5_exec_binding, m6_console, m3_approvals, m4_teardown and invariants. Clippy is clean.
 - **Open questions:** what a dead daemon leaves under a container or microVM tier; owner acceptance of Chronos ADR-0055; attempt fencing (H1, H3).
+- **2026-12-20, ADR-062 built:** CI green on every job of PR 8 at `ee6ab8b`.
