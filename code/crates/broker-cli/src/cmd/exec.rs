@@ -110,11 +110,20 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
         identity_token: None,
         execution: Some(req),
     };
+    // Catch SIGINT/SIGTERM before anything can start: a scheduler may cancel
+    // as soon as the workload is visible, and the default action would kill
+    // this process before it writes the result. A signal that arrives early
+    // is queued and handled once brokerd has answered.
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let (mut s_int, mut s_term) = {
+        use tokio::signal::unix::{SignalKind, signal};
+        let _g = rt.enter();
+        (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?)
+    };
     let sock = ctl::connect_or_start(&dirs)?;
     let line = proto::to_line(&Request::new(Some(1), "session.start", serde_json::to_value(&params)?));
     proto::send_with_fds(&sock, &line, &[0, 1, 2])?;
     sock.set_nonblocking(true)?;
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     rt.block_on(async move {
         let stream = tokio::net::UnixStream::from_std(sock)?;
         let (rd, mut wr) = stream.into_split();
@@ -130,9 +139,6 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
                 .unwrap_or(FailureReason::LaunchRefused);
             return Ok(ExecutionResult::refused(&ids, reason, err.message, brokerd::exec::now()));
         }
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut s_int = signal(SignalKind::interrupt())?;
-        let mut s_term = signal(SignalKind::terminate())?;
         let mut cancelled = false;
         let mut result: Option<ExecutionResult> = None;
         loop {
