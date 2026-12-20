@@ -28,10 +28,10 @@ use std::path::PathBuf;
 /// creates it.
 fn session_tmp(session_id: &str) -> PathBuf {
     #[cfg(target_os = "macos")]
-    let base = crate::session_util::darwin_user_temp_dir();
+    let base = crate::session_util::darwin_user_temp_dir().unwrap_or_else(std::env::temp_dir);
     #[cfg(not(target_os = "macos"))]
-    let base: Option<PathBuf> = None;
-    base.unwrap_or_else(std::env::temp_dir).join(format!("broker-{session_id}"))
+    let base = std::env::temp_dir();
+    base.join(format!("broker-{session_id}"))
 }
 
 /// Stop every process left of `session_id` and return how many were killed.
