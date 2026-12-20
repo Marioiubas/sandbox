@@ -164,7 +164,15 @@ impl Daemon {
         .with_mcp(&user_policy.mcp)?;
         // An external restriction overlay (AegisQ, ADR-052): forbids only.
         let overlay = crate::restrictions::load(&self.dirs).map_err(|e| format!("restriction overlay: {e}"))?;
-        if let Some(o) = &overlay {
+        // Restrictions a `broker exec` request carries (ADR-058), conjoined
+        // with the host's: both only narrow, in any order.
+        let task = match params.execution.as_ref().and_then(|r| r.restrictions.as_ref()) {
+            Some(v) => Some(crate::restrictions::task(v).map_err(|e| format!("task restrictions: {e}"))?),
+            None => None,
+        };
+        let tier = params.execution.as_ref().map_or("broker", |r| r.isolation.as_str());
+        crate::restrictions::check_tier(overlay.iter().chain(task.iter()), tier)?;
+        for o in overlay.iter().chain(task.iter()) {
             egress = egress.with_restrictions(o).map_err(|e| format!("restriction overlay: {e}"))?;
         }
         // Repository policy: read here on the host, used only if its exact
@@ -199,9 +207,8 @@ impl Daemon {
                 }
                 _ => Ok(p),
             })
-            .and_then(|p| match &overlay {
-                Some(o) => p.with_restrictions(o).map_err(|e| e.to_string()),
-                None => Ok(p),
+            .and_then(|p| {
+                overlay.iter().chain(task.iter()).try_fold(p, |p, o| p.with_restrictions(o).map_err(|e| e.to_string()))
             })
             // One session, one set of labels: the candidate sees what the policy sees.
             .map(|p| p.with_labels(egress.labels().clone()));
@@ -218,6 +225,16 @@ impl Daemon {
                 r.allow.len(),
                 o.digest,
                 r.source_digest
+            ));
+        }
+        if let Some(o) = &task {
+            let r = &o.restrictions;
+            grants.push(format!(
+                "task restrictions: {}/{} ({} destinations, {})",
+                r.issuer,
+                r.id,
+                r.allow.len(),
+                o.digest
             ));
         }
         if repo_status != crate::repo_policy::Status::Absent {

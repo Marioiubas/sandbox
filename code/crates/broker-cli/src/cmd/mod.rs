@@ -12,6 +12,7 @@ pub mod login;
 pub mod mcp;
 mod mcp_view;
 pub mod policy;
+pub mod restrictions;
 pub mod run;
 pub mod shadow;
 pub mod suggest;

@@ -66,6 +66,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         restrictions_digest: None,
         effective_policy_digest: None,
         capability: None,
+        restrictions: None,
     }
 }
 

@@ -118,6 +118,17 @@ The refusal reasons are `capability_invalid` and `capability_exceeded`. Revoking
 
 A capability is a record in `brokerd`, not a token: give a workload its ID, never anything it could present itself.
 
+## Restrictions carried by a request (ADR-058, feature `restrictions/v2`)
+
+A request may carry `"restrictions": { … }`: a `broker.restrictions/v2` overlay. The broker conjoins it with its own policy and with the host's overlay, so each layer only removes destinations. Because the overlay travels with the workload, its protections hold on whichever host runs a retry or a relocated attempt, including a host with no overlay of its own.
+
+What a v2 overlay contains:
+- `persistent.allow`: the only destinations any request may reach.
+- `persistent.min_isolation`: the weakest tier the workload may run at. A request below it is refused with `isolation_unavailable`; it never falls back to a weaker tier.
+- `destinations`: destinations closed until their data-policy obligations (transforms, or classification or transformation evidence) can be met. The broker applies no transforms, so these are denied with `transform_required`.
+
+Only `stage: "static"` and `data: "synthetic"` are accepted for now. A v1 overlay in a request is refused with `invalid_request`. The effective-policy identity names the carried overlay's digest (`task_restrictions_digest`).
+
 ## Limits of what this gives you
 
 - The process sandbox shares the host kernel. It is not a boundary for

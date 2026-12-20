@@ -158,6 +158,10 @@ pub enum Reason {
     /// example issued from AegisQ data policy) does not permit the
     /// destination; it only narrows (ADR-052).
     ExternalRestriction,
+    /// The external restriction overlay binds a data-policy obligation (a
+    /// transform, or classification or transformation evidence) to this
+    /// destination, and the broker cannot discharge it: deny (ADR-058).
+    TransformRequired,
     /// The request could not be evaluated (schema-invalid or an error): deny.
     PolicyError,
     /// The task's grants have expired.
@@ -269,6 +273,7 @@ impl Reason {
         Reason::PolicyDenied,
         Reason::RepoPolicyDenied,
         Reason::ExternalRestriction,
+        Reason::TransformRequired,
         Reason::PolicyError,
         Reason::TaskExpired,
         Reason::CredentialHostCeiling,
@@ -357,6 +362,7 @@ impl Reason {
             Reason::PolicyDenied => "policy_denied",
             Reason::RepoPolicyDenied => "repo_policy_denied",
             Reason::ExternalRestriction => "external_restriction",
+            Reason::TransformRequired => "transform_required",
             Reason::PolicyError => "policy_error",
             Reason::TaskExpired => "task_expired",
             Reason::CredentialHostCeiling => "credential_host_ceiling",
@@ -425,6 +431,7 @@ impl Reason {
             PolicyDenied
             | RepoPolicyDenied
             | ExternalRestriction
+            | TransformRequired
             | PolicyError
             | TaskExpired
             | CredentialHostCeiling

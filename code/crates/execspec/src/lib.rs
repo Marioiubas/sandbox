@@ -41,6 +41,9 @@ pub mod features {
     /// `capability` on a request: admission within a delegated capability
     /// (ADR-057).
     pub const CAPABILITY: &str = "capability/v1";
+    /// `restrictions` on a request and `broker.restrictions/v2` overlays
+    /// (ADR-058).
+    pub const RESTRICTIONS_V2: &str = "restrictions/v2";
 }
 
 /// The only contract version this crate reads and writes.
@@ -219,6 +222,11 @@ pub struct ExecutionRequest {
     /// one, the host user's own policy bounds it as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability: Option<String>,
+    /// Restrictions carried with the workload (a `broker.restrictions/v2`
+    /// overlay, ADR-058): conjoined with the host's policy and overlay on
+    /// whichever host runs it, so they survive relocation. Only narrows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restrictions: Option<serde_json::Value>,
 }
 
 impl ExecutionRequest {

@@ -25,8 +25,8 @@ impl EgressPolicy {
     /// Conjoin a restriction overlay (ADR-052): its forbid joins the base
     /// set now and every later rebuild of it (`options`).
     pub fn with_restrictions(mut self, o: &crate::restrictions::Overlay) -> Result<Self, CompileError> {
-        self.engine = self.engine.with_forbids(std::slice::from_ref(&o.policy)).map_err(CompileError::Cedar)?;
-        self.options.push(o.policy.clone());
+        self.engine = self.engine.with_forbids(&o.policies).map_err(CompileError::Cedar)?;
+        self.options.extend(o.policies.iter().cloned());
         Ok(self)
     }
 

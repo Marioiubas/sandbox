@@ -152,6 +152,11 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
     {
         return Err(Invalid::new("capability must be cap-<26 of [a-z0-9]>"));
     }
+    if let Some(v) = &r.restrictions
+        && (!v.is_object() || serde_json::to_vec(v).map_or(true, |b| b.len() > 1 << 20))
+    {
+        return Err(Invalid::new("restrictions must be a broker.restrictions/v2 object of at most 1 MiB"));
+    }
     if let Some(d) = &r.effective_policy_digest
         && !digest_ok(d)
     {

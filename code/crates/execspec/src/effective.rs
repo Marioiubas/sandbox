@@ -60,6 +60,10 @@ pub struct EffectivePolicy {
     /// The capability it was admitted within (ADR-057); absent without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability: Option<CapabilityRef>,
+    /// `sha256:` of the restrictions the request carried (ADR-058); absent
+    /// without any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_restrictions_digest: Option<String>,
 }
 
 /// Which capability, held by whom, delegated through which ancestors.
@@ -85,6 +89,7 @@ pub struct Layers<'a> {
     pub restrictions_digest: Option<&'a str>,
     pub repository_policy: Option<&'a str>,
     pub capability: Option<&'a crate::Capability>,
+    pub task_restrictions_digest: Option<&'a str>,
 }
 
 impl EffectivePolicy {
@@ -123,6 +128,7 @@ impl EffectivePolicy {
                 chain: c.chain.clone(),
                 not_after: c.not_after,
             }),
+            task_restrictions_digest: layers.task_restrictions_digest.map(Into::into),
         }
     }
 

@@ -143,6 +143,7 @@ fn effective_policy_fixtures_agree() {
         restrictions_digest: None,
         repository_policy: None,
         capability: None,
+        task_restrictions_digest: None,
     };
     let mine = EffectivePolicy::of(&r, &layers, &LimitSupport::this_host());
     let fixture: EffectivePolicy = serde_json::from_str(EFFECTIVE).unwrap();
@@ -200,6 +201,7 @@ fn aggregate_limits_in_capabilities_and_requests() {
         restrictions_digest: None,
         repository_policy: None,
         capability: None,
+        task_restrictions_digest: None,
     };
     let eff = EffectivePolicy::of(&req, &layers, &linux.limits);
     let l = eff.limits.iter().find(|l| l.name == "session_memory_bytes").unwrap();

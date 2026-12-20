@@ -572,3 +572,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Content binding:** HTTP approvals name the body digest (the body is read when a request is held; the approve view shows it; unshowable bodies get no approval); git push approvals name the target commit.
 - **Not yet:** principals other than the host user are named, not authenticated, until a remote mode exists (ADR-044).
 - **Tests:** see ADR-057; workspace 506 passed on macOS; fuzz target `capability`.
+
+### 2026-12-20: Noetform Boundary Phase 4 (restrictive composition, Sandbox side)
+
+- **Built:** [[ADR-058 Restrictive Policy Composition]] (proposal until CI passes): `broker.restrictions/v2` as a versioned successor (v1 unchanged); persistent restrictions (destinations, isolation floor) vs destination-bound obligations (closed: `transform_required`, the broker applies no transforms); restrictions carried by `broker exec` requests so they survive relocation (`task_restrictions_digest` in the effective identity); host v2 overlays need `broker restrictions approve`; only `stage: static` over `data: synthetic` until AegisQ's gates pass.
+- **AegisQ:** read only (dev/2.x). "Option B" and "I-24" do not appear there; mapped to per-part coverage (W1-19e) and class-travels-with-data/`declassifies_to`-per-destination, pending confirmation. AegisQ emits no per-part obligations or transformation evidence yet; its proposed gateway's egress claim needs an owner decision.
+- **Tests:** `policy::restrictions::v2::tests::*`, `m5_composition::*`; fuzz target `restrictions` extended.

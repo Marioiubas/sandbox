@@ -5024,5 +5024,28 @@
       "delegated capabilities"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-058 Restrictive Policy Composition.md",
+    "title": "ADR-058 Restrictive Policy Composition",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "broker.restrictions/v2: persistent restrictions (destinations, isolation floor) bind every request, reroute, fallback and relocation; destination-bound data-policy obligations close their destination (transform_required); restrictions travel with broker exec requests; host v2 overlays need digest approval; static synthetic only until AegisQ's gates; all layers compose by intersection.",
+    "links_to": [
+      "ADR-052 External Restriction Overlay",
+      "ADR-055 Effective-Policy Identity in the Execution Contract",
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "I3 Probabilistic Components Only Narrow",
+      "I4 Repo Policy Only Narrows",
+      "I5 Config Outside Writable Mounts",
+      "I6 Single Canonicaliser",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 4 (owner-authorized 2026-12-20); AegisQ dev/2.x data-policy design read-only; tests listed in the ADR.",
+    "aliases": [
+      "ADR-058",
+      "broker.restrictions/v2"
+    ],
+    "sources": []
   }
 ]
