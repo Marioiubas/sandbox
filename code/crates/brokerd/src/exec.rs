@@ -81,7 +81,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         contract_versions: vec![VERSION.into()],
         broker_version: env!("CARGO_PKG_VERSION").into(),
         backend: backend.name().into(),
-        isolation: if usable { vec![Isolation::Broker] } else { vec![] },
+        isolation: if usable { tier_of(backend).into_iter().collect() } else { vec![] },
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         layers,
@@ -137,7 +137,31 @@ pub fn host_policy(dirs: &BrokerDirs) -> Result<(Vec<u8>, PolicyFile), Refusal> 
     Ok((bytes, policy))
 }
 
+/// The contract tier a backend provides (ADR-062); `native` never.
+pub fn tier_of(backend: &dyn launcher::SandboxBackend) -> Option<Isolation> {
+    backend.tier().map(|t| match t {
+        launcher::Tier::Broker => Isolation::Broker,
+        launcher::Tier::Container => Isolation::Container,
+        launcher::Tier::Microvm => Isolation::Microvm,
+    })
+}
+
+/// Admission on a host whose backend is the broker tier (tests, `plan`).
 pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) -> Result<Admitted, Refusal> {
+    admit_on(dirs, req, cwd, now, Some(Isolation::Broker))
+}
+
+/// Admission on a host whose backend provides `tier`. The request runs in
+/// exactly the tier it names or not at all: a stronger tier is a required
+/// capability, so it is never satisfied by a weaker one, and a weaker one is
+/// never upgraded either (the evidence would name a tier that did not run).
+pub fn admit_on(
+    dirs: &BrokerDirs,
+    req: &ExecutionRequest,
+    cwd: &Path,
+    now: i64,
+    tier: Option<Isolation>,
+) -> Result<Admitted, Refusal> {
     execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
     // A revoked workload or attempt does not start again (ADR-061): a
     // stale lease retrying it is refused.
@@ -148,10 +172,11 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
     if crate::revocation::is_revoked(dirs, &subject, now) {
         return Err(Refusal::new(FailureReason::Revoked, "this workload or attempt was revoked"));
     }
-    if req.isolation != Isolation::Broker {
+    if tier != Some(req.isolation) {
+        let host = tier.map_or("no", |t| t.as_str());
         return Err(Refusal::new(
             FailureReason::IsolationUnavailable,
-            format!("this host runs broker isolation only, not {}", req.isolation.as_str()),
+            format!("this host runs {host} isolation only, not {}; no other tier stands in", req.isolation.as_str()),
         ));
     }
     if let Some(l) = limit_support().first_unsupported(&req.limits) {
@@ -309,11 +334,11 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
 
 /// `broker exec --plan` (ADR-055): admit `req` as a launch would, in its
 /// own workspace, and report the identity; nothing runs.
-pub fn plan(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> execspec::ExecutionPlan {
+pub fn plan(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64, tier: Option<Isolation>) -> execspec::ExecutionPlan {
     let admitted = Path::new(&req.workspace)
         .canonicalize()
         .map_err(|e| Refusal::new(FailureReason::WorkspaceInvalid, format!("workspace: {e}")))
-        .and_then(|cwd| admit(dirs, req, &cwd, now));
+        .and_then(|cwd| admit_on(dirs, req, &cwd, now, tier));
     let (ok, failure, effective) = match admitted {
         Ok(a) => (true, None, Some(a.effective)),
         Err(r) => (false, Some(Failure { reason: r.reason, message: r.message }), None),

@@ -1,0 +1,83 @@
+name: isolation-bench
+
+# Phase 7 / ADR-062: compare isolation tiers on the same CPU workloads.
+# Measured and reported, never gating. Runs on demand and when the bench
+# itself changes. Downloads gVisor and Firecracker release artifacts only.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - code/eval/isolation/**
+      - .github/workflows/isolation-bench.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: code
+
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            tiers: native broker gvisor firecracker
+          - os: macos-15
+            tiers: native broker
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux prerequisites (bubblewrap, C toolchain, squashfs)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap build-essential cmake squashfs-tools e2fsprogs
+          gate=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -f "$gate" ] && [ "$(cat "$gate")" = "1" ]; then
+            sudo install -m 0644 packaging/apparmor/broker-bwrap /etc/apparmor.d/broker-bwrap
+            sudo apparmor_parser -r /etc/apparmor.d/broker-bwrap || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: gVisor (runsc, checksum-verified)
+        if: runner.os == 'Linux'
+        run: |
+          url=https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$url/runsc" -fsSLO "$url/runsc.sha512"
+          sha512sum -c runsc.sha512
+          sudo install -m 0755 runsc /usr/local/bin/runsc
+          runsc --version | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: KVM and Firecracker
+        id: fc
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          ls -l /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          eval/isolation/firecracker-setup.sh "$RUNNER_TEMP/fc" | tee "$RUNNER_TEMP/fc.env"
+          cat "$RUNNER_TEMP/fc.env" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/fc" >> "$GITHUB_PATH"
+          { echo; echo "Firecracker:"; echo '```'; cat "$RUNNER_TEMP/fc.env"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build (release)
+        run: cargo build --release --workspace --bins --locked
+      - name: Measure
+        run: |
+          export PATH="$PWD/target/release:$PATH"
+          nproc 2>/dev/null || sysctl -n hw.ncpu
+          eval/isolation/bench.sh "$RUNNER_TEMP/bench" ${{ matrix.tiers }}
+          { echo; echo "### ${{ matrix.os }}"; cat "$RUNNER_TEMP/bench/report.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Firecracker console (first run, for diagnosis)
+        if: always() && runner.os == 'Linux'
+        run: head -c 6000 "$RUNNER_TEMP/bench/fc/1/console.log" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolation-bench-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/bench/results.jsonl
+            ${{ runner.temp }}/bench/report.md

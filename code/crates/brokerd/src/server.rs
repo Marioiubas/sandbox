@@ -141,7 +141,10 @@ impl Server {
             }
             "daemon.capabilities" => proto::ok(id, crate::exec::capabilities(&d.dirs, d.backend.as_ref())),
             "exec.plan" => match req.params.get("request").cloned().map(serde_json::from_value) {
-                Some(Ok(r)) => proto::ok(id, crate::exec::plan(&d.dirs, &r, crate::exec::now())),
+                Some(Ok(r)) => proto::ok(
+                    id,
+                    crate::exec::plan(&d.dirs, &r, crate::exec::now(), crate::exec::tier_of(d.backend.as_ref())),
+                ),
                 _ => proto::err(id, codes::INVALID_PARAMS, "exec.plan needs a broker.exec/v1 request", None),
             },
             "doctor" => match d.backend.probe() {

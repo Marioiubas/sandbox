@@ -233,6 +233,9 @@ mod review_tests {
         fn name(&self) -> &'static str {
             "test"
         }
+        fn tier(&self) -> Option<launcher::Tier> {
+            Some(launcher::Tier::Broker)
+        }
         fn probe(&self) -> anyhow::Result<launcher::BackendReport> {
             Ok(Default::default())
         }

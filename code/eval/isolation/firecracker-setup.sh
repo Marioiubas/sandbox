@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Fetch Firecracker, a guest kernel and an Ubuntu rootfs for bench.sh (x86_64
+# or aarch64 Linux with /dev/kvm). Follows Firecracker's getting-started guide:
+# the kernel and rootfs are Firecracker's own CI artifacts for the release.
+#
+#   eval/isolation/firecracker-setup.sh DIR   # prints FC_KERNEL=… FC_ROOTFS=… FC_VERSION=…
+set -euo pipefail
+DIR=${1:?usage: firecracker-setup.sh DIR}
+mkdir -p "$DIR"
+cd "$DIR"
+ARCH=$(uname -m)
+REL=https://github.com/firecracker-microvm/firecracker/releases
+VERSION=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REL/latest")")
+curl -fsSL "$REL/download/$VERSION/firecracker-$VERSION-$ARCH.tgz" | tar -xz
+install -m 0755 "release-$VERSION-$ARCH/firecracker-$VERSION-$ARCH" ./firecracker
+CI=${VERSION%.*}
+BUCKET=https://s3.amazonaws.com/spec.ccfc.min
+LIST="http://spec.ccfc.min.s3.amazonaws.com/?prefix=firecracker-ci/$CI/$ARCH"
+KEY=$(curl -fsSL "$LIST/vmlinux-&list-type=2" | grep -oP "(?<=<Key>)(firecracker-ci/$CI/$ARCH/vmlinux-[0-9]+\.[0-9]+\.[0-9]{1,3})(?=</Key>)" | sort -V | tail -1)
+curl -fsSL -o vmlinux "$BUCKET/$KEY"
+UKEY=$(curl -fsSL "$LIST/ubuntu-&list-type=2" | grep -oP "(?<=<Key>)(firecracker-ci/$CI/$ARCH/ubuntu-[0-9]+\.[0-9]+\.squashfs)(?=</Key>)" | sort -V | tail -1)
+curl -fsSL -o rootfs.squashfs "$BUCKET/$UKEY"
+sudo rm -rf root && sudo unsquashfs -q -d root rootfs.squashfs > /dev/null
+# The guest's init: run the workload, report its status on the console, then
+# reset (reboot=k makes Firecracker exit). The root drive is read-only and
+# shared; each run's script comes on a small second drive (/dev/vdb). No
+# network device is configured.
+sudo tee root/bench-init > /dev/null <<'EOF'
+#!/bin/bash
+mount -t proc proc /proc
+mount -t tmpfs tmpfs /tmp
+mkdir -p /tmp/job && mount -o ro /dev/vdb /tmp/job
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp
+bash /tmp/job/script
+echo "BENCH_RC=$?"
+echo b > /proc/sysrq-trigger
+EOF
+sudo chmod 0755 root/bench-init
+truncate -s 2G rootfs.ext4
+sudo mkfs.ext4 -q -d root -F rootfs.ext4
+sudo rm -rf root rootfs.squashfs
+echo "FC_VERSION=$VERSION"
+echo "FC_KERNEL=$PWD/vmlinux"
+echo "FC_ROOTFS=$PWD/rootfs.ext4"
+echo "FC_KERNEL_KEY=$KEY"
+echo "FC_ROOTFS_KEY=$UKEY"

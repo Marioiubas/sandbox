@@ -321,3 +321,65 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
     let u = res.usage.unwrap();
     assert_eq!((u.oom_kills, u.memory_peak_bytes), (1, Some(64 << 20)));
 }
+
+/// ADR-062: a request runs in exactly the tier it names, or is refused.
+/// Nothing is downgraded (a microVM request on a broker host) or upgraded
+/// (the evidence would then name a tier that did not run), `native` is never
+/// run, and a host without a tier (an unsupported OS) runs nothing.
+#[test]
+fn a_request_runs_only_in_the_tier_it_names() {
+    let f = fx(POLICY);
+    let tiers = [Isolation::Native, Isolation::Broker, Isolation::Container, Isolation::Microvm];
+    for host in [None, Some(Isolation::Broker), Some(Isolation::Container), Some(Isolation::Microvm)] {
+        for asked in tiers {
+            let mut r = req(&f);
+            r.isolation = asked;
+            let got = admit_on(&f.dirs, &r, &f.ws, now(), host);
+            if host == Some(asked) {
+                let a = got.unwrap_or_else(|e| panic!("{host:?} {asked:?}: {}", e.message));
+                assert_eq!(a.effective.isolation, asked, "the identity names the tier that runs");
+            } else {
+                let e = got.err().unwrap_or_else(|| panic!("{asked:?} admitted on a {host:?} host"));
+                assert_eq!(e.reason, FailureReason::IsolationUnavailable, "{host:?} {asked:?}");
+            }
+        }
+    }
+    let p = plan(
+        &f.dirs,
+        &{
+            let mut r = req(&f);
+            r.isolation = Isolation::Container;
+            r
+        },
+        now(),
+        Some(Isolation::Broker),
+    );
+    assert!(!p.admitted, "plan answers for the host's tier too");
+}
+
+/// The backend for an OS without one (Windows among them) offers no tier,
+/// so capabilities list none and every request is refused.
+#[test]
+fn an_unsupported_host_offers_no_tier() {
+    let f = fx(POLICY);
+    let b = launcher::backends::unsupported::Unsupported;
+    assert_eq!(tier_of(&b), None);
+    assert!(capabilities(&f.dirs, &b).isolation.is_empty());
+    for t in [Isolation::Broker, Isolation::Container, Isolation::Microvm] {
+        let mut r = req(&f);
+        r.isolation = t;
+        assert_eq!(
+            admit_on(&f.dirs, &r, &f.ws, now(), tier_of(&b)).err().unwrap().reason,
+            FailureReason::IsolationUnavailable
+        );
+    }
+    // The reserved container and microVM backends report their tier but no
+    // usable layer, so a host with them offers nothing either.
+    for b in [
+        Box::new(launcher::backends::container::ContainerBackend) as Box<dyn launcher::SandboxBackend>,
+        Box::new(launcher::backends::vm::VmBackend),
+    ] {
+        assert!(tier_of(b.as_ref()).is_some());
+        assert!(capabilities(&f.dirs, b.as_ref()).isolation.is_empty(), "{}", b.name());
+    }
+}
