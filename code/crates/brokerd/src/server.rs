@@ -140,6 +140,10 @@ impl Server {
                 }
             }
             "daemon.capabilities" => proto::ok(id, crate::exec::capabilities(&d.dirs, d.backend.as_ref())),
+            "exec.plan" => match req.params.get("request").cloned().map(serde_json::from_value) {
+                Some(Ok(r)) => proto::ok(id, crate::exec::plan(&d.dirs, &r, crate::exec::now())),
+                _ => proto::err(id, codes::INVALID_PARAMS, "exec.plan needs a broker.exec/v1 request", None),
+            },
             "doctor" => match d.backend.probe() {
                 Ok(r) => proto::ok(id, r),
                 Err(e) => proto::err(id, codes::LAUNCH_REFUSED, format!("{e:#}"), None),
@@ -314,11 +318,12 @@ impl Server {
                 signal: exited.signal,
                 ended_by,
             };
-            crate::exec::result(r, &end)
+            crate::exec::result(r, &end, running.effective.as_ref())
         });
         if let Some(res) = &result {
             running.stop_detail = Some(json!({
                 "state": res.state, "failure": res.failure, "outputs": res.outputs,
+                "effective_policy": res.effective_policy_digest,
             }));
         }
         // Tear down and flush `session.stop` before reporting the exit, so the

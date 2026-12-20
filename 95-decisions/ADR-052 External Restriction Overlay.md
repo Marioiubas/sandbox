@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/integration, invariant/i4, invariant/i
 status: built
 confidence: medium
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-20
 summary: "Another authority (AegisQ, after its review gates) can restrict the destinations every session may reach with `restrictions.json` (`broker.restrictions/v1`) in the broker's config directory. It compiles to Cedar forbids on `net.resolve`/`net.connect`, so it only narrows and never grants. An overlay that does not parse refuses every session, and its issuer, id and digest are on every session's record."
 related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[I4 Repo Policy Only Narrows]]", "[[I5 Config Outside Writable Mounts]]", "[[I6 Single Canonicaliser]]", "[[Broker CLI and Daemon]]", "[[MOC Decisions]]"]
 sources: []
@@ -48,3 +48,4 @@ AegisQ owns data classification, provider policy and cryptographic policy. Sandb
 ## Build log
 
 - 2026-12-14: built (`code/crates/policy/src/restrictions.rs`, `code/crates/brokerd/src/restrictions.rs`).
+- 2026-12-20: the overlay is now read once at admission and bound into the effective-policy identity, and a change between admission and launch refuses the launch ([[ADR-055 Effective-Policy Identity in the Execution Contract]]). New fuzz target `restrictions`.

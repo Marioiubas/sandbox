@@ -63,6 +63,8 @@ fn req(f: &Fx) -> ExecutionRequest {
         policy_digest: execspec::policy_digest(std::fs::read(f.dirs.config_file()).unwrap().as_slice()),
         not_after: now() + 600,
         cancellation: Default::default(),
+        restrictions_digest: None,
+        effective_policy_digest: None,
     }
 }
 
@@ -158,14 +160,14 @@ fn results_follow_the_ending() {
     let mut r = req(&f);
     r.outputs = vec![OutputSpec { path: "in.txt".into() }];
     let end = |code, signal, ended_by| Ending { session_id: "s".into(), started_at: 1, code, signal, ended_by };
-    let ok = result(&r, &end(Some(0), None, None));
+    let ok = result(&r, &end(Some(0), None, None), None);
     assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
-    assert_eq!(result(&r, &end(Some(3), None, None)).state, State::Failed);
-    assert_eq!(result(&r, &end(None, Some(9), None)).failure.unwrap().reason, FailureReason::Signalled);
-    assert_eq!(result(&r, &end(None, Some(9), Some(State::Cancelled))).state, State::Cancelled);
-    assert_eq!(result(&r, &end(None, Some(9), Some(State::TimedOut))).state, State::TimedOut);
+    assert_eq!(result(&r, &end(Some(3), None, None), None).state, State::Failed);
+    assert_eq!(result(&r, &end(None, Some(9), None), None).failure.unwrap().reason, FailureReason::Signalled);
+    assert_eq!(result(&r, &end(None, Some(9), Some(State::Cancelled)), None).state, State::Cancelled);
+    assert_eq!(result(&r, &end(None, Some(9), Some(State::TimedOut)), None).state, State::TimedOut);
     r.outputs = vec![OutputSpec { path: "absent".into() }];
-    let missing = result(&r, &end(Some(0), None, None));
+    let missing = result(&r, &end(Some(0), None, None), None);
     assert_eq!((missing.state, missing.failure.unwrap().reason), (State::Failed, FailureReason::OutputInvalid));
 }
 
@@ -179,4 +181,94 @@ fn the_deadline_is_the_earlier_of_wall_clock_and_expiry() {
     assert_eq!(deadline(&r, 995), (1000, State::Expired));
     r.limits.wall_secs = None;
     assert_eq!(deadline(&r, 100), (1000, State::Expired));
+}
+
+fn overlay(f: &Fx, hosts: &[&str]) -> String {
+    let allow: Vec<_> = hosts.iter().map(|h| serde_json::json!({ "host": h })).collect();
+    let body = serde_json::json!({
+        "version": "broker.restrictions/v1", "issuer": "aegisq", "id": "t1",
+        "source_digest": format!("sha256:{}", "a".repeat(64)), "allow": allow,
+    });
+    let bytes = serde_json::to_vec(&body).unwrap();
+    std::fs::write(f.dirs.config_dir.join(crate::restrictions::FILE), &bytes).unwrap();
+    execspec::policy_digest(&bytes)
+}
+
+/// ADR-055: the identity names every layer, and a request bound to one is
+/// refused when the host's differs; the overlay can be bound on its own.
+#[test]
+fn the_effective_policy_is_bound_at_admission() {
+    let f = fx(POLICY);
+    let plain = admit(&f.dirs, &req(&f), &f.ws, now()).unwrap().effective;
+    assert_eq!(plain.restrictions_digest, None);
+    assert_eq!(plain.repository_policy, None);
+    assert_eq!(plain.network, vec!["pypi"]);
+    assert_eq!(plain.policy_digest, req(&f).policy_digest);
+
+    // Bound to "no overlay": admitted now, refused once one is in force.
+    let mut r = req(&f);
+    r.restrictions_digest = Some(execspec::NO_RESTRICTIONS.into());
+    r.effective_policy_digest = Some(plain.digest());
+    admit(&f.dirs, &r, &f.ws, now()).unwrap();
+    let od = overlay(&f, &["pypi.org"]);
+    assert_eq!(refused(&f, &r), FailureReason::RestrictionsMismatch);
+    // Bound to the identity only: the overlay changes it.
+    r.restrictions_digest = None;
+    assert_eq!(refused(&f, &r), FailureReason::EffectivePolicyMismatch);
+    // Re-planned against the overlay in force: admitted.
+    let with = admit(&f.dirs, &req(&f), &f.ws, now()).unwrap().effective;
+    assert_eq!(with.restrictions_digest.as_deref(), Some(od.as_str()));
+    r.restrictions_digest = Some(od);
+    r.effective_policy_digest = Some(with.digest());
+    admit(&f.dirs, &r, &f.ws, now()).unwrap();
+    // A different overlay, however small the change, refuses it.
+    overlay(&f, &["pypi.org", "files.pythonhosted.org"]);
+    assert_eq!(refused(&f, &r), FailureReason::RestrictionsMismatch);
+}
+
+/// The digest depends on authority only, in canonical order: the same
+/// grants in another order give the same identity; another grant, limit
+/// or tier changes it.
+#[test]
+fn the_identity_is_canonical() {
+    let f = fx(POLICY);
+    let mut a = req(&f);
+    a.network = vec!["pypi".into(), "gh".into()];
+    a.credentials = vec!["gh-token".into()];
+    let mut b = a.clone();
+    b.network.reverse();
+    b.argv = vec!["other".into()];
+    b.attempt_id = "lease-2".into();
+    let ia = admit(&f.dirs, &a, &f.ws, now()).unwrap().effective;
+    let ib = admit(&f.dirs, &b, &f.ws, now()).unwrap().effective;
+    assert_eq!(ia.digest(), ib.digest(), "order, argv and attempt are not authority");
+    let mut c = a.clone();
+    c.limits.cpu_secs = Some(60);
+    let ic = admit(&f.dirs, &c, &f.ws, now()).unwrap().effective;
+    assert_ne!(ia.digest(), ic.digest(), "a limit is part of the identity");
+    assert_eq!(ic.limits[0].name, "cpu_secs");
+    assert_eq!(ic.limits[0].enforcement, execspec::Enforcement::PerProcess);
+    let mut d = a.clone();
+    d.network = vec!["gh".into()];
+    let id = admit(&f.dirs, &d, &f.ws, now()).unwrap().effective;
+    assert_ne!(ia.digest(), id.digest(), "fewer grants, another identity");
+    // A malformed binding is an invalid request, not a mismatch.
+    let mut e = req(&f);
+    e.effective_policy_digest = Some("sha256:XYZ".into());
+    assert_eq!(refused(&f, &e), FailureReason::InvalidRequest);
+    e.effective_policy_digest = None;
+    e.restrictions_digest = Some("nothing".into());
+    assert_eq!(refused(&f, &e), FailureReason::InvalidRequest);
+}
+
+/// The result carries the identity the session enforced.
+#[test]
+fn the_result_names_the_identity() {
+    let f = fx(POLICY);
+    let r = req(&f);
+    let eff = admit(&f.dirs, &r, &f.ws, now()).unwrap().effective;
+    let end = Ending { session_id: "s".into(), started_at: 1, code: Some(0), signal: None, ended_by: None };
+    let res = result(&r, &end, Some(&eff));
+    assert_eq!(res.effective_policy_digest, Some(eff.digest()));
+    assert_eq!(res.effective_policy.as_ref(), Some(&eff));
 }

@@ -195,6 +195,33 @@ mod tests {
         assert_eq!(s.find_any(b"nothing here"), None);
     }
 
+    /// A sentinel whose hex ends in `b` overlaps itself by one byte. The
+    /// swap consumes left to right: the first copy is replaced, the
+    /// overlapped one loses its first byte, and no sentinel survives
+    /// (fuzz finding, nightly 2026-12-15).
+    #[test]
+    fn self_overlapping_sentinel_leaves_none() {
+        let s = Sentinels {
+            entries: vec![Entry {
+                value: format!("{PREFIX}{}b", "0".repeat(47)),
+                credential_id: "a".into(),
+                env: None,
+                hosts: vec![HostPattern::parse("api.example.com").unwrap()],
+                companion: None,
+                header: None,
+            }],
+        };
+        let v = s.value_for("a").unwrap().to_string();
+        let body = format!("x{v}{}", &v[1..]);
+        assert_eq!(body.matches(v.as_str()).count(), 1, "str::matches does not overlap either");
+        let windows = body.as_bytes().windows(v.len()).filter(|w| *w == v.as_bytes()).count();
+        assert_eq!(windows, 2, "two overlapping occurrences");
+        let (out, n) = s.swap_in_body(body.as_bytes(), "a", b"SECRET");
+        assert_eq!(n, 1);
+        assert_eq!(out, format!("xSECRET{}", &v[1..]).as_bytes());
+        assert!(s.find_any(&out).is_none());
+    }
+
     proptest::proptest! {
         /// Splicing the sentinel between arbitrary fragments: every
         /// occurrence is counted and none survives the swap; arbitrary

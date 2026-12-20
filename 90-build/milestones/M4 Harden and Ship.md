@@ -7,7 +7,7 @@ tags: [sandbox/build, milestone, milestone/m4, topic/evaluation, topic/supply-ch
 status: proposal
 confidence: medium
 created: 2026-09-24
-updated: 2026-10-13
+updated: 2026-12-20
 summary: "Weeks 9-10: >=24 h fuzzing per target with no crashes, threat-model document, notarised Homebrew, deb and rpm, cosign and SBOM, first L2/L3 runs, 3-5 design partners; done when latency and utility thresholds are met or documented and an external pentest closes with no open high findings."
 related: ["[[L1 Conformance Suite]]", "[[Tech Stack]]", "[[Red-Team Plan]]", "[[L2 Injection Benchmarks]]", "[[L3 Real-Work Utility]]", "[[L4 Product Metrics]]", "[[Threat Model Overview]]", "[[Threat Model Non-Goals]]", "[[Risk Register]]", "[[SandboxEscapeBench]]", "[[ADR-041 Kernel Denials on the Audit Record]]", "[[M3 CI Identity and MCP]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[MVP Plan]]", "[[ADR-042 Release Packaging as Built]]"]
 sources: ["https://www.penligent.ai/hackinglabs/claude-code-sandbox-bypass/", "https://bytecodealliance.org/articles/wasmtime-security-advisories", "https://www.swebench.com/SWE-bench/reference/harness/", "https://arxiv.org/abs/2405.17737", "https://dev.to/skwuwu/controlling-ai-agent-outbound-traffic-at-the-kernel-level14ms-overhead-2p8o", "https://www.anthropic.com/engineering/how-we-contain-claude"]
@@ -186,3 +186,4 @@ All six layers of the [[Evaluation Harness]]: L1 (hard gate), L2 and L3 (first r
   - `kernel_report`, `sentinel` and `shim_spec` (added 2026-10-01) have 22 h and reach 24 h with the 2026-10-13 run.
 
   The cached running totals understated this. On targets with large corpora (for example `canon`, 122,730 inputs), `actions/cache/save` failed with "Maximum call stack size exceeded", so those nights' corpora and totals were not kept. `fuzz-nightly.yml` now caches each target's corpus and total as one tar file and prints the total in the job log.
+- 2026-12-20: gate evidence consolidated in [[M4 Release-Gate Evidence Matrix]]. M4 is not met: E6 and E7 have not started; E2 lacks category 12 and probe rows for the five surfaces added since (ADR-050 to ADR-055); E9 lacks notarisation and a published release. E1: the 2026-12-15 `sentinel` crash was an oracle defect (fixed, product unchanged, unit test added); `exec_request` (changed by ADR-055) and the new `restrictions` target restart their hours.

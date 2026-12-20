@@ -541,3 +541,18 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **CodeProof** (Marioiubas/codeproof#35): rebased onto CodeProof 0.34.0 and released as 0.35.0, because the new `ExecutionMode::Brokered` variant fails CodeProof's API compatibility gate without a minor bump. CodeProof suite 492 passed; the 3 tests against this broker pass with the audit chain verified. All CI green; merged as `583817f`.
 - **IntelligenceOS** (Marioiubas/intelligenceos#7): rebased onto its integration branch, whose CI runs on the owner's self-hosted runner. Fixed in the same PR: the Rust cache step hung on every `pull_request` run until the 45-minute limit, so it now runs only on hosted runners. fmt, clippy and 89 tests pass in CI; merged as `a348084` into `claude/sharp-ritchie-udj99b`, not `main`.
 - [[ADR-050 Execution Contract for Schedulers]] integration table updated. The NeuralSurgeon example is still not exercised against a running NeuralSurgeon server.
+
+### 2026-12-20: Noetform Boundary Phases 0 and 1
+
+- **Phase 1, effective-policy binding** ([[ADR-055 Effective-Policy Identity in the Execution Contract]]).
+  - `broker.exec/v1` gains optional `restrictions_digest` and `effective_policy_digest` fields and `broker exec --plan`.
+  - One identity (`broker.effective-policy/v1`) covers host policy, overlay, repository layer, grants, tier and limits with how each is enforced.
+  - Admission reads the overlay and repository layer once, and assembly refuses a launch if either changed in between.
+  - The result, the session's audit rows and `broker evidence` name the identity enforced. `policy_digest` is unchanged.
+  - Tests: `m5_exec_binding`, `brokerd::exec::tests`, `execspec::tests::effective_policy_fixtures_agree`, and the I8 flag list. The full workspace suite passes (486 tests, 0 failed).
+- **E1.** The 2026-12-15 nightly `sentinel` crash was an oracle defect: the target counted overlapping sentinels. The oracle is fixed, the product is unchanged, and the unit test `self_overlapping_sentinel_leaves_none` pins the behaviour. New fuzz target `restrictions` for the overlay parser. `exec_request` now also checks the new bindings, so its hours restart.
+- **Phase 0, evidence.**
+  - [[M4 Release-Gate Evidence Matrix]] records E1-E9 with sources and gaps. M4 is not met.
+  - `code/docs/reviewer/alpha-001.md` and `code/scripts/reviewer-evidence.sh` form the reviewer package, which records evidence and gives no verdict. A trial run on macOS 26: plan admitted, bound run succeeded, an overlay change refused the bound request (`restrictions_mismatch`), audit chain OK.
+  - The first trial put the throwaway `BROKER_HOME` under `$TMPDIR`, and the broker refused to launch, as I5 requires. The script now uses `/tmp`.
+- **Docs.** `code/docs/threat-model.md` said processes that leave the process group survive on macOS. That has been out of date since [[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]] (tested by `m4_teardown`), and the doc is now corrected.

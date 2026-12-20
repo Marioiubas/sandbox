@@ -11,8 +11,8 @@
 
 use crate::dirs::BrokerDirs;
 use execspec::{
-    Capabilities, ExecutionRequest, ExecutionResult, Failure, FailureReason, Isolation, LayerReport, LimitSupport,
-    OutputDigest, State, VERSION,
+    Capabilities, EffectivePolicy, ExecutionRequest, ExecutionResult, Failure, FailureReason, Isolation, LayerReport,
+    Layers, LimitSupport, NO_RESTRICTIONS, OutputDigest, State, VERSION,
 };
 use launcher::shim::{Rlimit, RlimitResource};
 use policy::PolicyFile;
@@ -27,17 +27,30 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(reason: FailureReason, message: impl Into<String>) -> Self {
+    pub fn new(reason: FailureReason, message: impl Into<String>) -> Self {
         Refusal { reason, message: message.into() }
     }
 }
 
 /// An admitted request: the policy as read (for identity) and as narrowed
-/// (what the session enforces), from the same bytes the digest names.
+/// (what the session enforces), from the same bytes the digest names, and
+/// the effective-policy identity it was admitted under (ADR-055).
 #[derive(Debug)]
 pub struct Admitted {
     pub full_policy: PolicyFile,
     pub narrowed: PolicyFile,
+    pub effective: EffectivePolicy,
+}
+
+/// The repository layer as the identity names it: the approved content's
+/// digest, or none (absent, or present but unapproved and so ignored).
+pub fn repository_layer(st: &crate::repo_policy::Status) -> Option<String> {
+    match st {
+        crate::repo_policy::Status::Approved { sha256, .. } => {
+            Some(if sha256.starts_with("sha256:") { sha256.clone() } else { format!("sha256:{sha256}") })
+        }
+        _ => None,
+    }
 }
 
 pub fn now() -> i64 {
@@ -75,6 +88,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         limits: LimitSupport::this_host(),
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
+        features: vec![execspec::features::EFFECTIVE_POLICY.into()],
     }
 }
 
@@ -201,7 +215,64 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
     }
     // Writes: the workspace (the session's root) and its own TMPDIR only.
     narrowed.filesystem.write.clear();
-    Ok(Admitted { full_policy, narrowed })
+
+    // The layers beyond broker.toml, read once here; the session checks it
+    // enforces these same ones (ADR-055).
+    let overlay = crate::restrictions::load(dirs)
+        .map_err(|e| Refusal::new(FailureReason::LaunchRefused, format!("restriction overlay: {e}")))?;
+    let restrictions = overlay.map(|o| o.digest);
+    if let Some(want) = &req.restrictions_digest {
+        let have = restrictions.as_deref().unwrap_or(NO_RESTRICTIONS);
+        if want != have {
+            return Err(Refusal::new(
+                FailureReason::RestrictionsMismatch,
+                format!("the request was planned against restrictions {want}, this host enforces {have}"),
+            ));
+        }
+    }
+    let repo = crate::repo_policy::status(dirs, &crate::session_util::repo_root(&ws))
+        .map_err(|e| Refusal::new(FailureReason::LaunchRefused, format!("repository policy: {e:#}")))?;
+    let repository = repository_layer(&repo);
+    let layers = Layers {
+        policy_digest: &digest,
+        restrictions_digest: restrictions.as_deref(),
+        repository_policy: repository.as_deref(),
+    };
+    let effective = EffectivePolicy::of(req, &layers, &LimitSupport::this_host());
+    if let Some(want) = &req.effective_policy_digest {
+        let have = effective.digest();
+        if *want != have {
+            return Err(Refusal::new(
+                FailureReason::EffectivePolicyMismatch,
+                format!("the request was planned against effective policy {want}, this host's is {have}"),
+            ));
+        }
+    }
+    Ok(Admitted { full_policy, narrowed, effective })
+}
+
+/// `broker exec --plan` (ADR-055): admit `req` as a launch would, in its
+/// own workspace, and report the identity; nothing runs.
+pub fn plan(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> execspec::ExecutionPlan {
+    let admitted = Path::new(&req.workspace)
+        .canonicalize()
+        .map_err(|e| Refusal::new(FailureReason::WorkspaceInvalid, format!("workspace: {e}")))
+        .and_then(|cwd| admit(dirs, req, &cwd, now));
+    let (ok, failure, effective) = match admitted {
+        Ok(a) => (true, None, Some(a.effective)),
+        Err(r) => (false, Some(Failure { reason: r.reason, message: r.message }), None),
+    };
+    execspec::ExecutionPlan {
+        version: execspec::PLAN_VERSION.into(),
+        workspace_id: req.workspace_id.clone(),
+        workload_id: req.workload_id.clone(),
+        attempt_id: req.attempt_id.clone(),
+        admitted: ok,
+        failure,
+        effective_policy_digest: effective.as_ref().map(EffectivePolicy::digest),
+        effective_policy: effective,
+        planned_at: now,
+    }
 }
 
 /// The per-process limits for the shim.
@@ -239,7 +310,7 @@ pub struct Ending {
 
 /// The result: state from how it ended, and the declared outputs' digests
 /// (a missing, linked or non-regular output fails a run that exited 0).
-pub fn result(req: &ExecutionRequest, end: &Ending) -> ExecutionResult {
+pub fn result(req: &ExecutionRequest, end: &Ending, effective: Option<&EffectivePolicy>) -> ExecutionResult {
     let failure = |reason, message: String| Some(Failure { reason, message });
     let (mut state, mut fail) = match end.ended_by {
         Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
@@ -281,6 +352,8 @@ pub fn result(req: &ExecutionRequest, end: &Ending) -> ExecutionResult {
         outputs,
         started_at: end.started_at,
         ended_at: now(),
+        effective_policy_digest: effective.map(EffectivePolicy::digest),
+        effective_policy: effective.cloned(),
     }
 }
 

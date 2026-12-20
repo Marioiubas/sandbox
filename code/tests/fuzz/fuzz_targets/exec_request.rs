@@ -1,6 +1,7 @@
 //! `broker.exec/v1` requests (ADR-050): parsing never panics; whatever
 //! parses re-serialises to an equal request; whatever validates names only
-//! paths inside its workspace.
+//! paths inside its workspace; the effective-policy identity of a valid
+//! request does not depend on the order of its grants (ADR-055).
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
@@ -12,5 +13,21 @@ fuzz_target!(|data: &[u8]| {
         for p in r.inputs.iter().map(|a| &a.path).chain(r.outputs.iter().map(|o| &o.path)) {
             assert!(!p.starts_with('/') && p.split('/').all(|s| !s.is_empty() && s != "." && s != ".."), "{p}");
         }
+        // ADR-055 bindings, when present, are digests (or `none`), and the
+        // identity of a valid request is deterministic and order-free.
+        let digest = |d: &str| d.len() == 71 && d.starts_with("sha256:");
+        assert!(r.restrictions_digest.as_deref().is_none_or(|d| d == execspec::NO_RESTRICTIONS || digest(d)));
+        assert!(r.effective_policy_digest.as_deref().is_none_or(digest));
+        let layers =
+            execspec::Layers { policy_digest: &r.policy_digest, restrictions_digest: None, repository_policy: None };
+        let support = execspec::LimitSupport::this_host();
+        let mut shuffled = r.clone();
+        shuffled.network.reverse();
+        shuffled.credentials.reverse();
+        shuffled.mcp_servers.reverse();
+        assert_eq!(
+            execspec::EffectivePolicy::of(&r, &layers, &support).digest(),
+            execspec::EffectivePolicy::of(&shuffled, &layers, &support).digest()
+        );
     }
 });

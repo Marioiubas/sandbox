@@ -123,6 +123,8 @@ pub struct Running {
     _launch_thread: running::LaunchThread,
     /// `broker exec`: the execution result, recorded on `session.stop`.
     pub stop_detail: Option<serde_json::Value>,
+    /// `broker exec`: the effective-policy identity admitted (ADR-055).
+    pub effective: Option<execspec::EffectivePolicy>,
 }
 
 impl Daemon {
@@ -198,7 +200,7 @@ impl Daemon {
                     return Err("broker exec runs in the default profile, in enforce mode".into());
                 }
                 let a = crate::exec::admit(&self.dirs, req, &cwd, crate::exec::now())?;
-                (a.full_policy, Some(a.narrowed))
+                (a.full_policy, Some((a.narrowed, a.effective)))
             }
             None => (load_user_policy(&self.dirs)?, None),
         };
@@ -214,8 +216,11 @@ impl Daemon {
                 Some(id)
             }
         };
+        let effective = narrowed.as_ref().map(|(_, e)| e.clone());
         let assembled = self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed)?;
-        self.start_assembled(id, params, cwd, &home, &user.name, assembled, stdio).await
+        let mut running = self.start_assembled(id, params, cwd, &home, &user.name, assembled, stdio).await?;
+        running.effective = effective;
+        Ok(running)
     }
 
     /// Launch a session whose policy layers are already assembled.
@@ -240,6 +245,8 @@ impl Daemon {
             identity,
             labels_session,
             labels_attribution,
+            restrictions_digest: _,
+            repository_policy: _,
         } = assembled;
 
         // Session directories.

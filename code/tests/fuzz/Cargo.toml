@@ -23,6 +23,8 @@ launcher = { path = "../../crates/launcher" }
 execspec = { path = "../../crates/execspec" }
 http = "1"
 serde_json = "1"
+sha2 = "0.10"
+hex = "0.4.3"
 
 # Not part of the main workspace: built with `cargo +nightly fuzz`.
 [workspace]
@@ -213,6 +215,13 @@ bench = false
 [[bin]]
 name = "exec_request"
 path = "fuzz_targets/exec_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "restrictions"
+path = "fuzz_targets/restrictions.rs"
 test = false
 doc = false
 bench = false

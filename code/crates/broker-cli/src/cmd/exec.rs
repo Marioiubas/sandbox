@@ -32,7 +32,7 @@ fn exit_code(r: &ExecutionResult) -> i32 {
 }
 
 /// Write the result: to `path` atomically (mode 0600), else to stderr.
-fn emit(r: &ExecutionResult, path: Option<&Path>) -> anyhow::Result<()> {
+fn emit<T: serde::Serialize>(r: &T, path: Option<&Path>) -> anyhow::Result<()> {
     let mut json = serde_json::to_vec(r)?;
     json.push(b'\n');
     match path {
@@ -164,6 +164,61 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
             }
         }
     })
+}
+
+/// `broker exec --plan`: admission only (ADR-055). brokerd checks the
+/// request exactly as for a launch and reports the effective-policy
+/// identity it would run under; nothing starts. Exit 0 when admitted, else
+/// the refusal code. The plan goes to `--result`, else stdout.
+pub fn plan(request: PathBuf, result: Option<PathBuf>) -> i32 {
+    let now = brokerd::exec::now();
+    let bytes = match std::fs::read(&request) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("broker: cannot read {}: {e}", request.display());
+            return EXIT_REFUSED;
+        }
+    };
+    let ids = ids_of(&bytes);
+    let mut plan = execspec::ExecutionPlan {
+        version: execspec::PLAN_VERSION.into(),
+        workspace_id: ids.workspace_id.clone(),
+        workload_id: ids.workload_id.clone(),
+        attempt_id: ids.attempt_id.clone(),
+        admitted: false,
+        failure: None,
+        effective_policy: None,
+        effective_policy_digest: None,
+        planned_at: now,
+    };
+    let fail = |reason, message| Some(execspec::Failure { reason, message });
+    match ExecutionRequest::parse(&bytes).and_then(|r| execspec::validate(&r, now).map(|()| r)) {
+        Err(e) => plan.failure = fail(e.reason, e.message),
+        Ok(req) => {
+            let ask = || -> anyhow::Result<execspec::ExecutionPlan> {
+                let dirs = ctl::dirs()?;
+                ctl::connect_or_start(&dirs)?;
+                let resp = ctl::call(&dirs, "exec.plan", serde_json::json!({ "request": req }))?;
+                if let Some(e) = resp.error {
+                    anyhow::bail!("{}", e.message);
+                }
+                Ok(serde_json::from_value(resp.result.unwrap_or_default())?)
+            };
+            match ask() {
+                Ok(p) => plan = p,
+                Err(e) => plan.failure = fail(FailureReason::BrokerUnavailable, format!("{e:#}")),
+            }
+        }
+    }
+    let out = match &result {
+        Some(p) => emit(&plan, Some(p)),
+        None => serde_json::to_string(&plan).map(|j| println!("{j}")).map_err(Into::into),
+    };
+    if let Err(e) = out {
+        eprintln!("broker: cannot write the plan: {e:#}");
+        return EXIT_REFUSED;
+    }
+    if plan.admitted { 0 } else { EXIT_REFUSED }
 }
 
 /// `broker capabilities [--json]`.

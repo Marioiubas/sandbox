@@ -31,9 +31,22 @@ fuzz_target!(|data: &[u8]| {
     let frags: Vec<&[u8]> = data.split(|b| *b == 0xFF).collect();
     let body = frags.join(sentinel);
     let (out, n) = s.swap_in_body(&body, "a", b"SECRET");
-    // A sentinel (`brk_s_` + hex) cannot overlap itself, so its occurrences
-    // are unambiguous; the fragments may contain some too.
-    let occurrences = body.windows(sentinel.len()).filter(|w| *w == sentinel).count();
+    // A sentinel (`brk_s_` + hex) overlaps itself by one byte when its hex
+    // ends in `b` (`…b` + `rk_s_…`), so occurrences are counted left to
+    // right without overlap, as the swap consumes them; the overlapped copy
+    // loses its first byte and is no sentinel. The fragments may contain
+    // some too. (Nightly 2026-12-15 found the overlap: 170 swapped, 171
+    // counted with overlap.)
+    let mut occurrences = 0;
+    let mut i = 0;
+    while i + sentinel.len() <= body.len() {
+        if &body[i..i + sentinel.len()] == sentinel {
+            occurrences += 1;
+            i += sentinel.len();
+        } else {
+            i += 1;
+        }
+    }
     assert!(n >= frags.len() - 1);
     assert_eq!(n, occurrences, "every occurrence counted");
     assert!(s.find_any(&out).is_none(), "no sentinel survives the swap");

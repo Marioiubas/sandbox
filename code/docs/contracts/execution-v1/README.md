@@ -7,6 +7,7 @@ examples. Consumers check their encoders and parsers against them; the
 
 ```sh
 broker capabilities --json              # what this host runs, and its policy digest
+broker exec --request req.json --plan --result plan.json   # admit only; run nothing
 broker exec --request req.json --result res.json
 ```
 
@@ -33,6 +34,9 @@ result goes to `--result` (or stderr).
 | `not_after` | Unix seconds. The request is not started after it, and a running workload ends at it. |
 | `cancellation.grace_secs` | After SIGTERM to `broker exec`: how long the workload gets before every process of the session is killed (default 5, at most 300). |
 
+| `restrictions_digest` | Optional. The restriction overlay you planned against: `sha256:<hex>` of its bytes (`broker capabilities` reports it), or `"none"`. Any other overlay refuses the request (`restrictions_mismatch`). |
+| `effective_policy_digest` | Optional. The effective-policy identity from `broker exec --plan`. A different identity at launch refuses the request (`effective_policy_mismatch`). |
+
 A request **only narrows** the host's policy. It never carries a secret:
 credentials stay in the broker and reach the workload as sentinels.
 
@@ -56,10 +60,45 @@ credentials stay in the broker and reach the workload as sentinels.
 `unknown_mcp_server`, `unknown_credential`, `credential_not_referenced`,
 `secret_environment`, `workspace_invalid`, `workspace_in_repository`,
 `input_missing`, `input_mismatch`, `output_invalid`, `launch_refused`,
-`nonzero_exit`, `signalled`, `deadline`, `cancelled`, `broker_unavailable`.
+`restrictions_mismatch`, `effective_policy_mismatch`, `nonzero_exit`,
+`signalled`, `deadline`, `cancelled`, `broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
 a deadline, 130 when cancelled, and 125 when refused or on error.
+
+## Binding the effective policy (ADR-055)
+
+`policy_digest` names only the bytes of the host's `broker.toml`. What a
+session enforces also depends on the restriction overlay, an approved
+repository layer, the grants you select, the tier, and each limit with how
+the host enforces it. The **effective-policy identity**
+(`broker.effective-policy/v1`, see `effective-policy.json`) covers all of
+them. Its digest is `sha256:` of its compact JSON in field order (sets
+sorted, absent layers `null`). The workload itself (argv, env, workspace,
+inputs) is not part of it.
+
+1. Check that `broker capabilities --json` lists `effective_policy/v1` in
+   `features`. A broker without it refuses the new fields (unknown field),
+   so binding fails closed on an older broker.
+2. Plan: `broker exec --request R --plan --result P` runs admission only.
+   It writes `broker.exec-plan/v1` (`plan.json`) with `admitted`, any
+   `failure`, the identity and its digest. It exits 0 when admitted, 125
+   when not. Nothing runs.
+3. Launch with `effective_policy_digest` set to the plan's digest (and
+   `restrictions_digest`, to tell an overlay change from any other).
+   `request-bound.json` is the example. If anything in the identity
+   changed, the launch is refused and nothing runs.
+4. The result's `effective_policy` and `effective_policy_digest` name the
+   identity the session enforced. The same digest is on the session's
+   `session.start` grants (`effective policy: sha256:…`) and its
+   `session.stop` row, and `broker evidence` exports it.
+
+The broker reads the overlay and repository layer once at admission and
+refuses the launch if the ones the session then assembles differ, so the
+identity reported is the one enforced.
+
+The fields are optional, and a request without them behaves exactly as
+before. `policy_digest` keeps its meaning.
 
 ## Limits of what this gives you
 

@@ -1,0 +1,35 @@
+{
+  "version": "broker.effective-policy/v1",
+  "contract": "broker.exec/v1",
+  "policy_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "restrictions_digest": null,
+  "repository_policy": null,
+  "isolation": "broker",
+  "network": [
+    "pypi"
+  ],
+  "mcp_servers": [],
+  "credentials": [],
+  "limits": [
+    {
+      "name": "cpu_secs",
+      "value": 300,
+      "enforcement": "per_process"
+    },
+    {
+      "name": "file_size_bytes",
+      "value": 1073741824,
+      "enforcement": "per_process"
+    },
+    {
+      "name": "open_files",
+      "value": 1024,
+      "enforcement": "per_process"
+    },
+    {
+      "name": "wall_secs",
+      "value": 600,
+      "enforcement": "session"
+    }
+  ]
+}

@@ -47,6 +47,10 @@ pub enum Command {
         /// Where to write the result (default: stderr).
         #[arg(long)]
         result: Option<std::path::PathBuf>,
+        /// Admit only: write a `broker.exec-plan/v1` naming the
+        /// effective-policy identity, run nothing (ADR-055).
+        #[arg(long)]
+        plan: bool,
     },
     /// The broker's evidence for a product console (`broker.evidence/v1`):
     /// per session, ids, policy and overlay digests, decision counts by
@@ -286,7 +290,8 @@ fn main() {
     let code = match cli.command {
         Command::Run { profile, command } => cmd::run::run(profile, command),
         Command::Learn { profile, command } => cmd::run::learn(profile, command),
-        Command::Exec { request, result } => cmd::exec::exec(request, result),
+        Command::Exec { request, result, plan: false } => cmd::exec::exec(request, result),
+        Command::Exec { request, result, plan: true } => cmd::exec::plan(request, result),
         Command::Capabilities { json } => cmd::exec::capabilities(json),
         Command::Evidence { limit } => cmd::evidence::evidence(limit),
         Command::Suggest { min_runs, out } => cmd::suggest::suggest(min_runs, out),
@@ -388,7 +393,11 @@ mod tests {
         assert_eq!(longs, vec!["profile"], "learn accepts exactly one option; review any addition against I8");
         let exec = Cli::command().find_subcommand("exec").unwrap().clone();
         let longs: Vec<_> = exec.get_arguments().filter_map(|a| a.get_long()).collect();
-        assert_eq!(longs, vec!["request", "result"], "exec takes a request and a result path only (I8, ADR-050)");
+        assert_eq!(
+            longs,
+            vec!["request", "result", "plan"],
+            "exec takes a request, a result path and --plan (admission only, runs nothing) (I8, ADR-050, ADR-055)"
+        );
     }
 
     #[test]

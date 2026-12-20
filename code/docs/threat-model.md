@@ -109,9 +109,14 @@ inside the sandbox. They never change the sandbox, the proxy or the audit.
   processes connect to, and on Linux with Landlock ABI 4 or newer it can only
   connect to the bridge port, so test suites that start local servers may
   fail inside the sandbox.
-- **Processes that leave the agent's process group** are killed on Linux with
-  the PID namespace; on macOS they keep running after the session, still
-  sandboxed and without any network route.
+- **Processes that leave the agent's process group** are killed at teardown.
+  On Linux the PID namespace ends them. On macOS the broker finds them by
+  their session's Seatbelt profile, which a process cannot leave (after
+  `setsid()`, a double fork or reparenting), stops them and kills them
+  (ADR-049; tested by `m4_teardown` and `launcher::reap`). The macOS check
+  uses `sandbox_check`, which is not in Apple's public SDK; if its behaviour
+  changed, teardown would fall back to the process group and its
+  descendants, and the macOS tests would fail.
 - **Placeholders** (Linux): protected names missing from the repository get
   empty read-only placeholder directories during a session. They are removed
   at teardown; a crash can leave them behind.

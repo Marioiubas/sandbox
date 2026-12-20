@@ -17,8 +17,21 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod effective;
 mod validate;
+pub use effective::{
+    EFFECTIVE_VERSION, EffectivePolicy, ExecutionPlan, Layers, LimitIdentity, NO_RESTRICTIONS, PLAN_VERSION,
+};
 pub use validate::{Invalid, policy_digest, validate};
+
+/// Capability flags a host reports in [`Capabilities::features`]: additions
+/// to `broker.exec/v1` a scheduler may rely on only when listed. A broker
+/// without them refuses a request that uses them (unknown fields).
+pub mod features {
+    /// `restrictions_digest` and `effective_policy_digest` on a request,
+    /// the identity on the result, and `broker exec --plan` (ADR-055).
+    pub const EFFECTIVE_POLICY: &str = "effective_policy/v1";
+}
 
 /// The only contract version this crate reads and writes.
 pub const VERSION: &str = "broker.exec/v1";
@@ -168,6 +181,16 @@ pub struct ExecutionRequest {
     pub not_after: i64,
     #[serde(default)]
     pub cancellation: Cancellation,
+    /// Optional (ADR-055): the restriction overlay the request was planned
+    /// against, `sha256:<hex>` of its bytes or `none`. Any other overlay
+    /// in force refuses it (`restrictions_mismatch`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restrictions_digest: Option<String>,
+    /// Optional (ADR-055): the [`EffectivePolicy`] digest the request was
+    /// planned against (`broker exec --plan`). A different identity at
+    /// launch refuses it (`effective_policy_mismatch`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_policy_digest: Option<String>,
 }
 
 impl ExecutionRequest {
@@ -223,6 +246,10 @@ pub enum FailureReason {
     InputMismatch,
     OutputInvalid,
     LaunchRefused,
+    /// The overlay in force is not the one the request names (ADR-055).
+    RestrictionsMismatch,
+    /// The effective-policy identity is not the one the request names.
+    EffectivePolicyMismatch,
     NonzeroExit,
     Signalled,
     Deadline,
@@ -267,6 +294,12 @@ pub struct ExecutionResult {
     pub outputs: Vec<OutputDigest>,
     pub started_at: i64,
     pub ended_at: i64,
+    /// The identity the session enforced (ADR-055); absent on a refusal
+    /// before admission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_policy: Option<EffectivePolicy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_policy_digest: Option<String>,
 }
 
 impl ExecutionResult {
@@ -285,6 +318,8 @@ impl ExecutionResult {
             outputs: vec![],
             started_at: now,
             ended_at: now,
+            effective_policy: None,
+            effective_policy_digest: None,
         }
     }
 }
@@ -391,6 +426,9 @@ pub struct Capabilities {
     /// which narrows every request further (ADR-052).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restrictions_digest: Option<String>,
+    /// Additions to the contract this host supports ([`features`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 #[cfg(test)]

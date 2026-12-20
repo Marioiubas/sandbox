@@ -127,6 +127,18 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
     if !(r.policy_digest.starts_with("sha256:") && hex64(&r.policy_digest[7..])) {
         return Err(Invalid::new("policy_digest must be sha256:<64 lowercase hex>"));
     }
+    let digest_ok = |d: &str| d.starts_with("sha256:") && hex64(&d[7..]);
+    if let Some(d) = &r.restrictions_digest
+        && d != crate::NO_RESTRICTIONS
+        && !digest_ok(d)
+    {
+        return Err(Invalid::new("restrictions_digest must be sha256:<64 lowercase hex> or none"));
+    }
+    if let Some(d) = &r.effective_policy_digest
+        && !digest_ok(d)
+    {
+        return Err(Invalid::new("effective_policy_digest must be sha256:<64 lowercase hex>"));
+    }
     if r.not_after <= now {
         return Err(Invalid::with(
             FailureReason::Expired,

@@ -348,6 +348,7 @@ impl Daemon {
             nested_git,
             _launch_thread: launch_thread,
             stop_detail: None,
+            effective: None,
         })
     }
 }

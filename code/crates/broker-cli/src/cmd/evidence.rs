@@ -111,6 +111,8 @@ fn execution(start: &AuditEvent, stop: Option<&AuditEvent>) -> Value {
         out["state"] = r.get("state").cloned().unwrap_or(Value::Null);
         out["failure_reason"] = r.pointer("/failure/reason").cloned().unwrap_or(Value::Null);
         out["outputs"] = r.get("outputs").cloned().unwrap_or(Value::Null);
+        // The effective-policy identity the session enforced (ADR-055).
+        out["effective_policy"] = r.get("effective_policy").cloned().unwrap_or(Value::Null);
     }
     out
 }

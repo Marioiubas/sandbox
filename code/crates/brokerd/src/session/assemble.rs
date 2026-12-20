@@ -25,6 +25,10 @@ pub(super) struct Assembled {
     pub labels_session: SessionId,
     /// That session's attribution, when it is another session.
     pub labels_attribution: Option<audit::AuditEvent>,
+    /// The overlay and repository layer this session enforces, as the
+    /// effective-policy identity names them (ADR-055).
+    pub restrictions_digest: Option<String>,
+    pub repository_policy: Option<String>,
 }
 
 /// Whose session is assembled.
@@ -47,7 +51,7 @@ impl Daemon {
         cwd: &Path,
         username: &str,
         identity: Option<grant::oidc::Identity>,
-        narrowed: Option<PolicyFile>,
+        narrowed: Option<(PolicyFile, execspec::EffectivePolicy)>,
     ) -> Result<Assembled, StartFailure> {
         // `broker exec` never takes an agent profile from its argv.
         let profile = match (&params.profile, &params.execution) {
@@ -55,9 +59,9 @@ impl Daemon {
             (Some(p), None) => profiles::by_name(p)?,
             (None, None) => profiles::detect(&params.argv[0])?,
         };
-        let user_policy = match narrowed {
-            Some(p) => p,
-            None => load_user_policy(&self.dirs)?,
+        let (user_policy, effective) = match narrowed {
+            Some((p, e)) => (p, Some(e)),
+            None => (load_user_policy(&self.dirs)?, None),
         };
         let mut a = self.assemble_layers(
             id,
@@ -70,6 +74,25 @@ impl Daemon {
             identity.as_ref(),
         )?;
         a.identity = identity;
+        // `broker exec`: the layers just read must be those admission read,
+        // or the session would enforce an identity nobody admitted.
+        if let Some(e) = &effective {
+            if a.restrictions_digest != e.restrictions_digest {
+                return Err(crate::exec::Refusal::new(
+                    execspec::FailureReason::RestrictionsMismatch,
+                    "the restriction overlay changed between admission and launch",
+                )
+                .into());
+            }
+            if a.repository_policy != e.repository_policy {
+                return Err(crate::exec::Refusal::new(
+                    execspec::FailureReason::EffectivePolicyMismatch,
+                    "the repository policy changed between admission and launch",
+                )
+                .into());
+            }
+            a.grants.push(format!("effective policy: {}", e.digest()));
+        }
         Ok(a)
     }
 
@@ -233,6 +256,8 @@ impl Daemon {
             identity: None,
             labels_session,
             labels_attribution,
+            restrictions_digest: overlay.as_ref().map(|o| o.digest.clone()),
+            repository_policy: crate::exec::repository_layer(&repo_status),
         })
     }
 }

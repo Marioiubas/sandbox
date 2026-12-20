@@ -125,3 +125,35 @@ proptest::proptest! {
         }
     }
 }
+
+const BOUND: &str = include_str!("../../../docs/contracts/execution-v1/request-bound.json");
+const EFFECTIVE: &str = include_str!("../../../docs/contracts/execution-v1/effective-policy.json");
+const PLAN: &str = include_str!("../../../docs/contracts/execution-v1/plan.json");
+
+/// ADR-055 fixtures: the identity of `request.json` on a host with no
+/// overlay and no repository layer is `effective-policy.json`, its digest
+/// is the one `plan.json` and `request-bound.json` name, and the digest is
+/// over compact JSON in field order (consumers may recompute it).
+#[test]
+fn effective_policy_fixtures_agree() {
+    let r = req();
+    let layers = Layers { policy_digest: &r.policy_digest, restrictions_digest: None, repository_policy: None };
+    let mine = EffectivePolicy::of(&r, &layers, &LimitSupport::this_host());
+    let fixture: EffectivePolicy = serde_json::from_str(EFFECTIVE).unwrap();
+    assert_eq!(mine, fixture);
+    let plan: ExecutionPlan = serde_json::from_str(PLAN).unwrap();
+    assert!(plan.admitted);
+    assert_eq!(plan.effective_policy.as_ref(), Some(&fixture));
+    assert_eq!(plan.effective_policy_digest, Some(fixture.digest()));
+    assert_eq!(fixture.digest(), "sha256:1634eacee10f27d7e3e72e4b5592af1b7455330d9cdf271879edc02f3832b47c");
+    // The fixture's strings hold no whitespace, so dropping it gives the
+    // compact form in the fixture's (field) order.
+    let compact: String = EFFECTIVE.chars().filter(|c| !c.is_whitespace()).collect();
+    assert_eq!(fixture.canonical_bytes(), compact.as_bytes(), "canonical bytes are the fixture's compact JSON");
+    let bound = ExecutionRequest::parse(BOUND.as_bytes()).unwrap();
+    validate(&bound, NOW).unwrap();
+    assert_eq!(bound.restrictions_digest.as_deref(), Some(NO_RESTRICTIONS));
+    assert_eq!(bound.effective_policy_digest, Some(fixture.digest()));
+    // A v1 request without the new fields is unchanged (compatible addition).
+    assert_eq!(serde_json::to_value(&r).unwrap().get("effective_policy_digest"), None);
+}

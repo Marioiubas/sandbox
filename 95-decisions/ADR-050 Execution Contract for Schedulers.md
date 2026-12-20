@@ -136,3 +136,4 @@ Upholds I1 (names, not secrets; sentinels only), I4 (a request only narrows), I8
   - Code: `code/crates/execspec/`, `code/crates/brokerd/src/exec.rs`, `code/crates/broker-cli/src/cmd/exec.rs`, `code/crates/launcher/src/shim.rs` (`rlimits`), `code/crates/brokerd/src/server.rs` (deadline, cancellation, `execution.result`, `daemon.capabilities`).
   - Fixtures: `code/docs/contracts/execution-v1/`.
   - Tests: as above. macOS 26 locally; Linux via CI.
+- 2026-12-20: extended by [[ADR-055 Effective-Policy Identity in the Execution Contract]]: optional `restrictions_digest` and `effective_policy_digest`, `broker exec --plan`, and the enforced identity on the result. `policy_digest` is unchanged.

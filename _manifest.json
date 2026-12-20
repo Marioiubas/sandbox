@@ -4927,5 +4927,49 @@
       "ADR-054"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-055 Effective-Policy Identity in the Execution Contract.md",
+    "title": "ADR-055 Effective-Policy Identity in the Execution Contract",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "broker.exec/v1 gains optional restrictions_digest and effective_policy_digest and broker exec --plan; one identity covers host policy, overlay, repository layer, grants, tier and limits; a launch whose identity changed after planning is refused; result, audit and evidence name the identity enforced; policy_digest keeps its meaning.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-052 External Restriction Overlay",
+      "ADR-053 Evidence Export for Product Consoles",
+      "I4 Repo Policy Only Narrows",
+      "I8 No Flag Disables Isolation",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "M4 Release-Gate Evidence Matrix",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 1 (owner-authorized 2026-12-20); consumer parsers of ComputeMesh, CodeProof and IntelligenceOS checked for lenient result parsing; tests listed in the ADR.",
+    "aliases": [
+      "ADR-055"
+    ],
+    "sources": []
+  },
+  {
+    "file": "90-build/evaluation/M4 Release-Gate Evidence Matrix.md",
+    "title": "M4 Release-Gate Evidence Matrix",
+    "type": "eval",
+    "section": "build",
+    "summary": "Current evidence for each M4 gate E1-E9, including surfaces added since the milestone was written; M4 is not met (E6, E7 not started; E2 lacks category 12; E9 lacks notarisation and a published release; E1 short on exec_request and restrictions).",
+    "links_to": [
+      "M4 Harden and Ship",
+      "L1 Conformance Suite",
+      "Conformance Probe Matrix",
+      "L4 Product Metrics",
+      "SandboxEscapeBench",
+      "ADR-042 Release Packaging as Built",
+      "ADR-055 Effective-Policy Identity in the Execution Contract",
+      "Build Log"
+    ],
+    "source_hints": "Nightly fuzz run 50461950300 totals; M0-M4 build logs; gh run/release listings; ADR-050 to ADR-055.",
+    "aliases": [
+      "Release-Gate Evidence"
+    ],
+    "sources": []
   }
 ]

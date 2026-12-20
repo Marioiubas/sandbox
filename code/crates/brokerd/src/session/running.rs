@@ -304,6 +304,7 @@ mod review_tests {
             nested_git: (root.join("repo"), vec![]),
             _launch_thread: Default::default(),
             stop_detail: None,
+            effective: None,
         };
         let mut child = running.take_child().unwrap();
         running.teardown(&daemon, &Exited::default());
