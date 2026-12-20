@@ -1,0 +1,55 @@
+# Sandbox master roadmap (Noetform Boundary)
+
+The status of each phase of the Noetform Boundary roadmap, with where its evidence lives. Status as of 2026-12-20.
+
+- **"Built"** means the ADR is `built`: implemented, tested, and passing CI.
+- **"Proposal"** means implemented and tested locally, on a draft PR that has not been merged.
+
+**Nothing here is a release or an acceptance verdict.**
+- Release gates are in the vault's *M4 Release-Gate Evidence Matrix*.
+- Alpha 001 acceptance belongs to IntelligenceOS and Noetform Assurance.
+
+## Phases
+
+| Phase | What | Decision | Status | Where |
+|---|---|---|---|---|
+| 0 | Close existing acceptance requirements; M4 gate matrix | — | done (evidence matrix) | vault *M4 Release-Gate Evidence Matrix*, [reviewer/alpha-001.md](reviewer/alpha-001.md) |
+| 1 | Execution-contract hardening, effective-policy identity | ADR-050, ADR-055 | built | [contracts/execution-v1](contracts/execution-v1/README.md) |
+| 2 | Aggregate resource enforcement (Linux cgroup v2) | ADR-056 | built (merged, PR 3) | execution-v1 README, "Aggregate limits" |
+| 3 | Delegated authority | ADR-057 | built (merged, PR 4) | execution-v1 README, "Delegated capabilities" |
+| 4 | AegisQ restrictive composition | ADR-058 | proposal (draft PR 5, kept in draft for joint review) | [contracts/restrictions-v2](contracts/restrictions-v2/) |
+| 5 | NeuralSurgeon and CodeProof, execution evidence | ADR-059, ADR-060 | built (draft PR 6, stacked) | execution-v1 README, "Execution evidence" |
+| 6 | IntelligenceOS console | ADR-061 | built (draft PR 7, stacked) | [contracts/console-v1](contracts/console-v1/) |
+| 7 | Hard isolation tiers | ADR-062 | built (draft PR 8, stacked); no hard-tier backend shipped | vault *Isolation Tier Measurements* |
+| 8 | Chronos reliability laboratory | ADR-063 | proposal (draft PR 9) | vault *Chronos Lifecycle Model*, `tests/conformance/chronos/` |
+| 9 | Evidence and continuous assurance | ADR-064 | proposal (draft PR 10) | [contracts/receipt-v1](contracts/receipt-v1/README.md), [eval/campaigns](../eval/campaigns/README.md) |
+| 10 | Constellation research: accelerators | ADR-065 | proposal (draft PR 11) | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
+
+## Roadmap deliverables
+
+| Deliverable | Where |
+|---|---|
+| Master roadmap | this file |
+| Boundary architecture | [NOETFORM_BOUNDARY_ARCHITECTURE.md](NOETFORM_BOUNDARY_ARCHITECTURE.md) |
+| Current M4 release-gate evidence matrix | vault: *M4 Release-Gate Evidence Matrix* |
+| Alpha 001 reviewer execution package | [reviewer/alpha-001.md](reviewer/alpha-001.md), `scripts/reviewer-evidence.sh` |
+| Versioned execution-security contract | [contracts/execution-v1](contracts/execution-v1/README.md) |
+| Linux aggregate resource-enforcement design and tests | ADR-056; `m5_aggregate` |
+| Delegated-authority specification | ADR-057; `m5_delegation` |
+| AegisQ policy-composition contract | [contracts/restrictions-v2](contracts/restrictions-v2/), ADR-058 (proposal) |
+| NeuralSurgeon and CodeProof integration evidence | ADR-059, ADR-060; `m5_neuralsurgeon`, `m5_training` |
+| Chronos lifecycle model and regression fixtures | ADR-063; `m8_lifecycle`, `tests/conformance/chronos/` |
+| Hard-isolation feasibility report | ADR-062; vault *Isolation Tier Measurements* |
+| Signed-evidence design and review packet | ADR-064, [contracts/receipt-v1](contracts/receipt-v1/README.md), vault *External Security Review Package*. Design only: signing waits for G-CRYPTO. |
+| Supported-platform and security-guarantee matrix | [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
+
+## What remains open
+
+These items are owned by others or need the owner's decision. None is done here:
+- **G-CRYPTO:** the signature scheme, key custody and trust anchors for evidence, receipts and checkpoints.
+- **The external security review (M4 E7).** Not engaged.
+- **Model-driven evaluations** (E4, E5, E6). These need a paid budget.
+- **Release signing and notarisation (E9).** These need the owner's credentials and approval.
+- **A hard isolation tier backend** (microVM or gVisor). Investigated; not shipped.
+- **Accelerator access for sessions.** None today. Any design would need physical validation on the owner's hardware and an independent review first.
+- **Sustained fuzzing to at least 24 h** on the targets that are new or changed. The owner runs it on ComputeMesh.

@@ -246,3 +246,10 @@ path = "fuzz_targets/receipt.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "accelerators"
+path = "fuzz_targets/accelerators.rs"
+test = false
+doc = false
+bench = false

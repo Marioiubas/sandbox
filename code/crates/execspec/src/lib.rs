@@ -21,6 +21,7 @@ mod capability;
 pub use capability::{
     Attenuation, CAPABILITY_VERSION, Capability, MAX_DELEGATION, MAX_ROOT_SECS, limit_values as capability_limit_values,
 };
+pub mod accelerators;
 pub mod data_policy;
 mod effective;
 pub mod evidence;
@@ -34,31 +35,7 @@ pub use effective::{
 };
 pub use validate::{Invalid, policy_digest, validate};
 
-/// Capability flags a host reports in [`Capabilities::features`]: additions
-/// to `broker.exec/v1` a scheduler may rely on only when listed. A broker
-/// without them refuses a request that uses them (unknown fields).
-pub mod features {
-    /// `restrictions_digest` and `effective_policy_digest` on a request,
-    /// the identity on the result, and `broker exec --plan` (ADR-055).
-    pub const EFFECTIVE_POLICY: &str = "effective_policy/v1";
-    /// `capability` on a request: admission within a delegated capability
-    /// (ADR-057).
-    pub const CAPABILITY: &str = "capability/v1";
-    /// `restrictions` on a request and `broker.restrictions/v2` overlays
-    /// (ADR-058).
-    pub const RESTRICTIONS_V2: &str = "restrictions/v2";
-    /// `data_policy` on a request (ADR-058): checked; obligations refused.
-    pub const DATA_POLICY: &str = "data_policy/v1";
-    /// Results carry the executable identity and an evidence digest (ADR-060).
-    pub const EXEC_EVIDENCE: &str = "exec_evidence/v1";
-    /// The console interfaces (ADR-061): `broker events` (`broker.events/v1`),
-    /// operator approve and deny, and scoped session revocation, which a
-    /// stale lease cannot outrun (a revoked attempt is refused `revoked`).
-    pub const CONSOLE: &str = "console/v1";
-    /// `challenge` on a request, `broker exec --receipt` and `broker.receipt/v1`;
-    /// witnessed audit checkpoints `broker.checkpoint/v1` (ADR-064).
-    pub const EXEC_RECEIPT: &str = "exec_receipt/v1";
-}
+pub mod features;
 
 /// The only contract version this crate reads and writes.
 pub const VERSION: &str = "broker.exec/v1";
@@ -485,6 +462,9 @@ pub struct Capabilities {
     /// Additions to the contract this host supports ([`features`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    /// Host accelerators and what each tier exposes (none), ADR-065.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accelerators: Option<accelerators::Report>,
 }
 
 #[cfg(test)]
