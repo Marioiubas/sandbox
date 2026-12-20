@@ -79,7 +79,7 @@ The roadmap also asks for isolated training and evaluation with restricted check
 
 ## Consequences
 
-- CodeProof's side is draft PR https://github.com/Marioiubas/codeproof/pull/50 (unmerged). A `failed` result counts as a failing test only for a `workload` reason, so `memory_limit` becomes an error. It records `evidence_digest` as `broker_evidence`.
+- CodeProof's side is merged as https://github.com/Marioiubas/codeproof/pull/50 (4ef6394, unreleased). A `failed` result counts as a failing test only for a `workload` reason, so `memory_limit` becomes an error. CodeProof reads and checks `evidence_digest`, but does not yet write it to its report: a new public report field is a breaking library-API change and waits for CodeProof's next breaking release.
 - CodeProof sends `argv = ["sh", "-c", <command>]`. The executable identity and `executable_missing` therefore cover `sh`, not the test tool. A tool missing inside the command still exits 127 and is reported as a `workload` failure. Only a request whose `argv[0]` is the tool itself gets the full distinction.
 - A file the workload can write (in its workspace) may change after it is hashed. The result cannot show that. Executables outside the workspace are read-only to the sandbox.
 - An interpreter's own imports, such as Python modules, are not hashed. Name the files that matter as `inputs`.
@@ -103,3 +103,4 @@ The roadmap also asks for isolated training and evaluation with restricted check
   - tests: `exec::identity::tests::resolves_hashes_and_refuses_what_is_missing`, `every_failure_reason_is_classified`, `the_digest_encoding_matches_the_cross_language_vectors`, and `m5_training`'s two tests (`exec_evidence_binds_what_ran_and_failures_are_classified`, and `a_training_workload_reads_only_its_checkpoint_and_exports_only_declared_outputs` in CI job `neuralsurgeon`), which pass on macOS 26.
 - 2026-12-20: built; CI green on Linux and macOS at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357).
 - 2026-12-20: CodeProof coordination opened as draft https://github.com/Marioiubas/codeproof/pull/50 (unmerged). Its brokered tests pass against this branch's broker (3 passed). The `sh -c` limit is recorded under Consequences.
+- 2026-12-20: codeproof#50 merged (4ef6394) with CI green. The report field was dropped to keep CodeProof's public API unchanged; evidence is checked, not yet reported.
