@@ -170,6 +170,9 @@ impl Daemon {
             Some(v) => Some(crate::restrictions::task(v).map_err(|e| format!("task restrictions: {e}"))?),
             None => None,
         };
+        // A reroute or fallback keeps its original destination's protections:
+        // obligations bound to it by either overlay oblige the request.
+        let task = task.map(|t| t.carry_reroutes(overlay.iter()));
         let tier = params.execution.as_ref().map_or("broker", |r| r.isolation.as_str());
         crate::restrictions::check_tier(overlay.iter().chain(task.iter()), tier)?;
         for o in overlay.iter().chain(task.iter()) {
@@ -236,6 +239,17 @@ impl Daemon {
                 r.allow.len(),
                 o.digest
             ));
+            if let Some(c) = o.composition.as_ref() {
+                if c.request.as_ref().is_some_and(|q| !q.obligations.is_empty() || !q.evidence.is_empty()) {
+                    grants.push("request obligations: every destination denied (transform_required)".into());
+                }
+                if !c.carried_from.is_empty() {
+                    grants.push(format!(
+                        "rerouted from {}: its protections stay, every destination denied (transform_required)",
+                        c.carried_from.join(", ")
+                    ));
+                }
+            }
         }
         if repo_status != crate::repo_policy::Status::Absent {
             grants.push(format!("repo policy: {}", repo_status.describe()));

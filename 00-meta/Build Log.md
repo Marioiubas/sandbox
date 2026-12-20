@@ -578,3 +578,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Built:** [[ADR-058 Restrictive Policy Composition]] (proposal until CI passes): `broker.restrictions/v2` as a versioned successor (v1 unchanged); persistent restrictions (destinations, isolation floor) vs destination-bound obligations (closed: `transform_required`, the broker applies no transforms); restrictions carried by `broker exec` requests so they survive relocation (`task_restrictions_digest` in the effective identity); host v2 overlays need `broker restrictions approve`; only `stage: static` over `data: synthetic` until AegisQ's gates pass.
 - **AegisQ:** read only (dev/2.x). "Option B" and "I-24" do not appear there; mapped to per-part coverage (W1-19e) and class-travels-with-data/`declassifies_to`-per-destination, pending confirmation. AegisQ emits no per-part obligations or transformation evidence yet; its proposed gateway's egress claim needs an owner decision.
 - **Tests:** `policy::restrictions::v2::tests::*`, `m5_composition::*`; fuzz target `restrictions` extended.
+- **Corrected (2026-12-20, owner decisions):**
+  - A reroute or fallback keeps its original destination's protections. Obligations accumulate by union: `request.rerouted_from` with `Overlay::carry_reroutes` denies every destination when an original one was obligated.
+  - Request-specific obligations (`request`, request-carried only) are distinct from workload-persistent restrictions.
+  - Ownership is recorded: Sandbox owns egress and credentials; AegisQ owns classification, decisions, transformation semantics and crypto policy; keys are with AegisQ or an external KMS; IntelligenceOS orchestrates.
+  - Shared interfaces are proposed under `IntelligenceOS/contracts/`.
+  - Tests: four new v2 unit tests (reroute, fallback, missing evidence, mismatched payloads) and `m5_composition::a_rerouted_request_keeps_its_protections_on_any_host`.

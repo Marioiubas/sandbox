@@ -120,3 +120,38 @@ fn restrictions_carried_by_a_request_survive_relocation() {
     assert_eq!(exec(&h, "v1", &request(v1)).failure.unwrap().reason, FailureReason::InvalidRequest);
     assert!(!ws.join("ran").exists(), "a refused request runs nothing");
 }
+
+/// Negative fixture "relocation": a rerouted request relocated to a host
+/// with no overlay of its own keeps its original destination's protections,
+/// which it carries in its own restrictions; and a host overlay may not hold
+/// request obligations, which belong to one request, not to the host.
+#[test]
+fn a_rerouted_request_keeps_its_protections_on_any_host() {
+    let h = Harness::new("version = 1\n[[egress]]\nid = \"a\"\nhost = \"a.example\"\n");
+    let ws = tempfile::Builder::new().prefix("ws.").tempdir_in("/tmp").unwrap();
+    let ws = ws.path().canonicalize().unwrap();
+    let policy = std::fs::read(h.config_dir().join("broker.toml")).unwrap();
+    let mut carried = v2(
+        &["a.example", "b.example"],
+        json!([{ "host": "b.example", "obligations": [{ "kind": "redact", "categories": ["pii.email"] }] }]),
+        None,
+    );
+    carried["request"] = json!({ "rerouted_from": ["b.example"] });
+    let req = json!({
+        "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "j", "attempt_id": "relocated-3",
+        "argv": ["sh", "-c", "true"], "workspace": ws.display().to_string(), "isolation": "broker",
+        "network": ["a"], "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 120,
+        "restrictions": carried,
+    });
+    let r = exec(&h, "rerouted", &req);
+    assert_eq!(r.state, State::Succeeded, "{r:?}");
+    let start = h.events().into_iter().find(|e| e.kind == audit::EventKind::SessionStart).unwrap();
+    assert!(start.detail["grants"].to_string().contains("rerouted from b.example: its protections stay"), "{start:?}");
+
+    let mut on_host = v2(&["a.example"], json!([]), None);
+    on_host["request"] = json!({ "obligations": [{ "kind": "redact" }] });
+    std::fs::write(h.config_dir().join("restrictions.json"), on_host.to_string()).unwrap();
+    let shown = h.broker(&["restrictions", "show"]);
+    assert_ne!(shown.code, 0, "a host overlay with request obligations is refused: {shown:?}");
+    assert!(shown.stderr.contains("request obligations"), "{shown:?}");
+}

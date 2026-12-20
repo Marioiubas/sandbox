@@ -387,7 +387,25 @@ everywhere from what binds one destination:
 `persistent` restrictions apply to every request, so a redirect, a retry
 or a fallback cannot shed them. A destination listed under `destinations`
 is closed (`transform_required`), because the broker applies no transforms
-and checks no evidence. Only `stage: "static"` and `data: "synthetic"` are
+and checks no evidence.
+
+Restrictions a `broker exec` request carries may also have a `request`
+part, for obligations that bind that request's data wherever it goes:
+
+```json
+"request": {"obligations": [{"kind": "redact", "parts": [0]}],
+            "evidence": ["transformation"],
+            "rerouted_from": ["api.anthropic.com"]}
+```
+
+`obligations` or `evidence` close every destination (`transform_required`).
+`rerouted_from` names the destinations a rerouted or fallen-back request
+was first bound for. A reroute never removes their protections: if the
+host's overlay or the request's own restrictions bind obligations or
+evidence to one of them, every destination is closed for the request. A
+host's `restrictions.json` may not have a `request` part. No field
+presents evidence that an obligation was met; a file that tries is
+refused. Only `stage: "static"` and `data: "synthetic"` are
 accepted for now. A v2 file takes effect only after you review it with
 `broker restrictions show` and approve its exact digest with
 `broker restrictions approve`. Until then every session is refused, and

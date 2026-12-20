@@ -15,7 +15,15 @@ const APPROVED: &str = "restrictions.approved";
 /// The overlay as it is on disk, whether or not it is approved.
 pub fn read(dirs: &BrokerDirs) -> Result<Option<Overlay>, String> {
     match std::fs::read(dirs.config_dir.join(FILE)) {
-        Ok(b) => Overlay::parse(&b).map(Some),
+        Ok(b) => {
+            let o = Overlay::parse(&b)?;
+            // Request-specific obligations bind one request's data; the host
+            // overlay holds only workload-persistent restrictions (ADR-058).
+            if o.composition.as_ref().is_some_and(|c| c.request.is_some()) {
+                return Err("a host overlay may not hold request obligations: a request carries its own (`broker exec` restrictions)".into());
+            }
+            Ok(Some(o))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     }

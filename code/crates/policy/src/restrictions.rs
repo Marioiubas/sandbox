@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const VERSION: &str = "broker.restrictions/v1";
-pub use v2::{Composition, VERSION_V2};
+pub use v2::{Composition, RequestScope, VERSION_V2};
 const MAX_ENTRIES: usize = 1024;
 const MAX_TEXT: usize = 256;
 
