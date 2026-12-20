@@ -38,7 +38,7 @@ What AegisQ provides, read at `dev/2.x` `16260a7` (read-only, through the GitHub
 
 ## Correction
 
-The first version of this ADR said "a reroute away from [a destination] gets only the new destination's own decision, never the first destination's obligations", and it put obligations in the overlay, bound to a destination. Both were wrong. Under I-24 the original destination's applicable obligations survive a reroute and a kill-switch fallback, and are merged with the target's. A destination-bound obligation in a static overlay would be shed by exactly that reroute. So obligations moved out of the overlay and onto the request, and the `transform_required` reason it introduced was removed before release.
+The first version of this ADR said "a reroute away from [a destination] gets only the new destination's own decision, never the first destination's obligations", and it put obligations in the overlay, bound to a destination. Both were wrong. Under I-24 the original destination's applicable obligations survive a reroute and a kill-switch fallback, and are merged with the target's. A destination-bound obligation in a static overlay would be shed by exactly that reroute. So obligations moved out of the overlay and onto the request, and the `transform_required` reason it introduced was removed before release. A parallel draft of this correction (commit 812a933) kept request obligations inside the overlay, as a `request` section with `rerouted_from` that closed every destination (`transform_required`). It was superseded when the branches were merged: obligations in AegisQ's Option B shape, carried per decision on the route, let the broker check the route's completeness and the evidence binding, which an overlay section cannot.
 
 ## Decision
 
