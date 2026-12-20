@@ -62,7 +62,7 @@ fn the_digest_encoding_matches_the_cross_language_vectors() {
             .unwrap();
     assert_eq!(file["scheme"], digest::SCHEME);
     let vectors = file["vectors"].as_array().unwrap();
-    assert!(vectors.len() >= 10);
+    assert!(vectors.len() >= 12);
     for v in vectors {
         let got = match v["kind"].as_str().unwrap() {
             "manifest" => digest::manifest(&serde_json::from_value::<Vec<Part>>(v["input"].clone()).unwrap()),
@@ -72,6 +72,23 @@ fn the_digest_encoding_matches_the_cross_language_vectors() {
             "history" => {
                 let ds: Vec<Decision> = serde_json::from_value(v["input"].clone()).unwrap();
                 digest::history(&ds.iter().collect::<Vec<_>>())
+            }
+            // ADR-060: the same encoding, domain `exec-evidence`.
+            "exec-evidence" => {
+                let mut r: Value =
+                    serde_json::from_str(include_str!("../../../../docs/contracts/execution-v1/request.json")).unwrap();
+                r["argv"] = v["input"]["request"]["argv"].clone();
+                r["inputs"] = v["input"]["request"]["inputs"].clone();
+                let req: ExecutionRequest = serde_json::from_value(r).unwrap();
+                let mut res = v["input"]["result"].clone();
+                res["version"] = crate::VERSION.into();
+                res["started_at"] = 0.into();
+                res["ended_at"] = 0.into();
+                if res["signal"].is_null() {
+                    res.as_object_mut().unwrap().remove("signal");
+                }
+                let res: crate::ExecutionResult = serde_json::from_value(res).unwrap();
+                crate::evidence::digest(&req, &res)
             }
             k => panic!("unknown vector kind {k}"),
         };
@@ -262,4 +279,52 @@ fn malformed_data_policy_is_invalid() {
         vec![Obligation { part: 0, kind: "encrypt".into(), categories: None, flows: vec!["f".into()] }]));
     assert!(bad(&|d| d.decisions[0].obligations =
         vec![Obligation { part: 0, kind: "redact".into(), categories: None, flows: vec![] }]));
+}
+
+/// ADR-060: every failure reason has a class, and only the workload class
+/// (with success) is a verdict about the workload.
+#[test]
+fn every_failure_reason_is_classified() {
+    use crate::evidence::FailureClass;
+    let all: Vec<FailureReason> = serde_json::from_value(json!([
+        "unsupported_version",
+        "invalid_request",
+        "expired",
+        "policy_mismatch",
+        "isolation_unavailable",
+        "gpu_isolation_unsupported",
+        "limit_unsupported",
+        "unknown_network_grant",
+        "unknown_mcp_server",
+        "unknown_credential",
+        "credential_not_referenced",
+        "secret_environment",
+        "workspace_invalid",
+        "workspace_in_repository",
+        "input_missing",
+        "input_mismatch",
+        "output_invalid",
+        "launch_refused",
+        "restrictions_mismatch",
+        "effective_policy_mismatch",
+        "memory_limit",
+        "capability_invalid",
+        "capability_exceeded",
+        "obligation_unverified",
+        "data_policy_missing",
+        "data_policy_rejected",
+        "executable_missing",
+        "revoked",
+        "nonzero_exit",
+        "signalled",
+        "deadline",
+        "cancelled",
+        "broker_unavailable"
+    ]))
+    .unwrap();
+    let verdicts: Vec<FailureReason> = all.iter().copied().filter(|r| r.class() == FailureClass::Workload).collect();
+    assert_eq!(verdicts, [FailureReason::OutputInvalid, FailureReason::NonzeroExit, FailureReason::Signalled]);
+    assert_eq!(FailureReason::ExecutableMissing.class(), FailureClass::Request, "not found is never a failing test");
+    assert_eq!(FailureReason::MemoryLimit.class(), FailureClass::Limit);
+    assert_eq!(FailureReason::BrokerUnavailable.class(), FailureClass::Host);
 }

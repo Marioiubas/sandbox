@@ -227,6 +227,81 @@
         }
       ],
       "digest": "sha256:a68c987769bc01de0e6d7dd760711170d3cb995a56d48f644e4fdbf107d1d2b7"
+    },
+    {
+      "name": "exec-evidence-succeeded",
+      "kind": "exec-evidence",
+      "input": {
+        "request": {
+          "argv": [
+            "python3",
+            "-I",
+            "train.py"
+          ],
+          "inputs": [
+            {
+              "path": "base.ckpt",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "result": {
+          "workspace_id": "w",
+          "workload_id": "job-1",
+          "attempt_id": "attempt-1",
+          "session_id": "s-1",
+          "executable": {
+            "path": "/usr/bin/python3",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "effective_policy_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "state": "succeeded",
+          "exit_code": 0,
+          "signal": null,
+          "outputs": [
+            {
+              "path": "model.ckpt",
+              "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "size": 1234
+            }
+          ]
+        }
+      },
+      "digest": "sha256:26a437e77619472343f8a714ef574c179379b380f995bc335cab61481714877b"
+    },
+    {
+      "name": "exec-evidence-failed-script",
+      "kind": "exec-evidence",
+      "input": {
+        "request": {
+          "argv": [
+            "python3",
+            "-I",
+            "train.py"
+          ],
+          "inputs": []
+        },
+        "result": {
+          "workspace_id": "w",
+          "workload_id": "job-1",
+          "attempt_id": "attempt-1",
+          "session_id": "s-1",
+          "executable": {
+            "path": "/w/check.sh",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "interpreter": {
+              "path": "/bin/sh",
+              "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            }
+          },
+          "effective_policy_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "state": "failed",
+          "exit_code": -1,
+          "signal": null,
+          "outputs": []
+        }
+      },
+      "digest": "sha256:efc0dbd9eddd2df6966c822a0de85d70ba52957b109d404d6f0934a68352e651"
     }
   ]
 }

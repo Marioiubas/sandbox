@@ -129,6 +129,8 @@ pub struct Running {
     pub stop_detail: Option<serde_json::Value>,
     /// `broker exec`: the effective-policy identity admitted (ADR-055).
     pub effective: Option<execspec::EffectivePolicy>,
+    /// `broker exec`: what `argv[0]` was right before the start (ADR-060).
+    pub executable: Option<execspec::evidence::Executable>,
     /// The session's cgroup when it has aggregate limits (ADR-056);
     /// dropping it kills what is left and removes it.
     pub cgroup: Option<launcher::cgroup::SessionCgroup>,
@@ -201,12 +203,17 @@ impl Daemon {
         // a login and none is held).
         // `broker exec`: admitted against the policy's exact bytes; the
         // session then enforces the narrowed copy of those bytes (ADR-050).
+        let mut executable = None;
         let (user_policy, narrowed) = match &params.execution {
             Some(req) => {
                 if params.profile.as_deref().is_some_and(|p| p != "default") || params.mode.is_some() {
                     return Err("broker exec runs in the default profile, in enforce mode".into());
                 }
                 let a = crate::exec::admit(&self.dirs, req, &cwd, crate::exec::now())?;
+                // As the session will resolve it (ADR-060).
+                let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
+                executable =
+                    Some(crate::exec::identity::executable(argv0, params.env.get("PATH").map(String::as_str), &cwd)?);
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }
             None => (load_user_policy(&self.dirs)?, None),
@@ -250,6 +257,7 @@ impl Daemon {
         };
         let mut running = started.inspect_err(|_| self.approvals.unregister(id.as_str()))?;
         running.effective = effective;
+        running.executable = executable;
         Ok(running)
     }
 

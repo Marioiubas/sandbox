@@ -216,6 +216,44 @@ jobs:
         if: env.HAS_KEY == 'true'
         run: sh tests/e2e/github_app_real/run.sh Marioiubas/sandboxpublictest Marioiubas/sandboxprivatetest agent/ci "$RUNNER_TEMP/work"
 
+  neuralsurgeon:
+    # Phase 5 (ADR-059): the real NeuralSurgeon MCP server, at a pinned
+    # revision with CPU-only PyTorch, behind the broker on a live synthetic
+    # training run: read-only diagnostics, exact surgery approvals, expiry
+    # and the server's own intervention policy.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    env:
+      NEURALSURGEON_REV: 6f4e202382d7b98fb6249fb90953b52b5bff42d5471436ad369a3bf9d4aab941
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap build-essential cmake
+          gate=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -f "$gate" ] && [ "$(cat "$gate")" = "1" ]; then
+            sudo install -m 0644 packaging/apparmor/broker-bwrap /etc/apparmor.d/broker-bwrap
+            sudo apparmor_parser -r /etc/apparmor.d/broker-bwrap || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: NeuralSurgeon (pinned) with CPU-only torch, outside the workspace
+        run: |
+          python -m venv "$RUNNER_TEMP/ns"
+          "$RUNNER_TEMP/ns/bin/pip" install -q --index-url https://download.pytorch.org/whl/cpu torch
+          "$RUNNER_TEMP/ns/bin/pip" install -q "git+https://github.com/Marioiubas/NeuralSurgeon@$NEURALSURGEON_REV"
+          echo "NEURALSURGEON_BIN=$RUNNER_TEMP/ns/bin/neuralsurgeon" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --workspace --bins --locked
+      - name: m5_neuralsurgeon
+        run: cargo test -p conformance --test m5_neuralsurgeon --test m5_training --locked -- --test-threads=1
+
   real-mcp:
     # M3 D3 against the real GitHub MCP server on Linux (Go honours
     # SSL_CERT_FILE there; on macOS Go cannot use HTTPS in a session). Pushes

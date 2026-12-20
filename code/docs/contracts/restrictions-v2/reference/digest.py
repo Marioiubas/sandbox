@@ -82,6 +82,32 @@ def history(chain):
     return digest("decision-history", L(items))
 
 
+def opt_s(x):
+    return O(x is not None, S(x) if x is not None else b"")
+
+
+def exec_evidence(req, res):
+    """ADR-060: the evidence digest of a `broker.exec/v1` result and its
+    request (domain `exec-evidence`)."""
+    b = b"".join(S(res[k]) for k in ("workspace_id", "workload_id", "attempt_id"))
+    b += opt_s(res.get("session_id"))
+    b += L([S(a) for a in req["argv"]])
+    e = res.get("executable")
+    if e is None:
+        b += b"\x00"
+    else:
+        i = e.get("interpreter")
+        b += b"\x01" + S(e["path"]) + S(e["sha256"])
+        b += O(i is not None, S(i["path"]) + S(i["sha256"]) if i is not None else b"")
+    b += L([S(x["path"]) + S(x["sha256"]) for x in req.get("inputs", [])])
+    b += opt_s(res.get("effective_policy_digest"))
+    b += S(res["state"])
+    b += opt_s(None if res.get("exit_code") is None else str(res["exit_code"]))
+    b += opt_s(None if res.get("signal") is None else str(res["signal"]))
+    b += L([S(o["path"]) + S(o["sha256"]) + S(str(o["size"])) for o in res.get("outputs", [])])
+    return digest("exec-evidence", b)
+
+
 def vectors():
     h = lambda c: "sha256:" + c * 64
     p0, p1 = {"id": "part-a", "digest": h("2")}, {"id": "part-b", "digest": h("3")}
@@ -108,6 +134,20 @@ def vectors():
               "digest": obligations_digest([red, whole])})
     v.append({"name": "history-direct", "kind": "history", "input": [d0], "digest": history([d0])})
     v.append({"name": "history-reroute", "kind": "history", "input": [d0, d1], "digest": history([d0, d1])})
+    x = lambda c: c * 64
+    req = {"argv": ["python3", "-I", "train.py"], "inputs": [{"path": "base.ckpt", "sha256": x("a")}]}
+    res = {"workspace_id": "w", "workload_id": "job-1", "attempt_id": "attempt-1", "session_id": "s-1",
+           "executable": {"path": "/usr/bin/python3", "sha256": x("b")}, "effective_policy_digest": h("c"),
+           "state": "succeeded", "exit_code": 0, "signal": None,
+           "outputs": [{"path": "model.ckpt", "sha256": x("d"), "size": 1234}]}
+    v.append({"name": "exec-evidence-succeeded", "kind": "exec-evidence", "input": {"request": req, "result": res},
+              "digest": exec_evidence(req, res)})
+    failed = dict(res, state="failed", exit_code=-1, outputs=[],
+                  executable={"path": "/w/check.sh", "sha256": x("e"),
+                              "interpreter": {"path": "/bin/sh", "sha256": x("f")}})
+    v.append({"name": "exec-evidence-failed-script", "kind": "exec-evidence",
+              "input": {"request": dict(req, inputs=[]), "result": failed},
+              "digest": exec_evidence(dict(req, inputs=[]), failed)})
     return v
 
 

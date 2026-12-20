@@ -350,6 +350,7 @@ impl Daemon {
             _launch_thread: launch_thread,
             stop_detail: None,
             effective: None,
+            executable: None,
             cgroup: handle.cgroup,
         })
     }

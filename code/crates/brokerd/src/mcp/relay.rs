@@ -334,7 +334,22 @@ impl Relay<'_> {
         match m.as_str() {
             "initialize" => (Some(json!({"jsonrpc": "2.0", "id": id, "result": self.init})), None),
             "ping" => (Some(json!({"jsonrpc": "2.0", "id": id, "result": {}})), None),
-            "tools/list" => (Some(json!({"jsonrpc": "2.0", "id": id, "result": {"tools": manifest.tools}})), None),
+            // Only the tools the policy can permit (ADR-051, ADR-059): a
+            // tool outside `tools.allow` or in `tools.deny` is never shown,
+            // so its description never reaches the agent.
+            "tools/list" => {
+                let t = &self.cfg.tools;
+                let tools: Vec<&Value> = manifest
+                    .tools
+                    .iter()
+                    .filter(|tool| {
+                        let name = tool.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                        t.allow.as_ref().is_none_or(|a| a.iter().any(|x| x == name))
+                            && !t.deny.iter().any(|x| x == name)
+                    })
+                    .collect();
+                (Some(json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools}})), None)
+            }
             "tools/call" => self.call(id, v, &manifest),
             other => {
                 (self.deny(Some(id), Reason::McpMethodNotAllowed, format!("mcp.{other} {}", self.name), vec![]), None)

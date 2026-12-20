@@ -286,7 +286,7 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
         .detail("principal", binding.principal.as_str())
         .detail("capability", binding.capability.clone())
         .detail("policy_digest", binding.policy_digest.as_str())
-        .detail("subject", p.subject.clone())
+        .detail("subject", p.subject.as_ref().map(audit_subject))
         .detail("not_after", not_after);
     if let Ok(r) = audit::RequestId::try_from(p.request_id.clone()) {
         ev = ev.request(&r);
@@ -295,6 +295,28 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     let p = d.approvals.grant_until(id, scope, Some(not_after))?;
     Ok(serde_json::json!({ "approval": p.id, "scope": scope.as_str(), "keys": p.keys, "not_after": not_after,
                            "principal": binding.principal, "policy_digest": binding.policy_digest }))
+}
+
+/// The approved subject as the audit row records it. Audit events carry no
+/// floats (their canonical form must hash the same in every language), and
+/// tool arguments often do (a learning rate): those rows record the
+/// arguments as their exact JSON text instead (ADR-059). The approval key
+/// already binds the arguments' digest.
+fn audit_subject(subject: &serde_json::Value) -> serde_json::Value {
+    fn has_float(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::Number(n) => n.is_f64(),
+            serde_json::Value::Array(a) => a.iter().any(has_float),
+            serde_json::Value::Object(o) => o.values().any(has_float),
+            _ => false,
+        }
+    }
+    match subject.get("tool_arguments") {
+        Some(args) if has_float(args) => {
+            serde_json::json!({ "tool_arguments_json": serde_json::to_string(args).unwrap_or_default() })
+        }
+        _ => subject.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -415,6 +437,30 @@ mod tests {
         let b = daemon.approvals.request(&s, &s, "r2", Reason::NeedsApproval, vec!["y".into()], None).unwrap();
         grant_json(&daemon, &serde_json::json!({"approval": b})).unwrap();
         assert!(!policy.approvals().is_approved("y"), "expired with its session");
+    }
+
+    /// ADR-059: a tool call with a float argument (a learning rate) can be
+    /// approved; its audit row records the arguments as their JSON text.
+    #[test]
+    fn a_call_with_float_arguments_can_be_approved_and_is_recorded() {
+        let (_d, daemon) = daemon();
+        let policy = Arc::new(EgressPolicy::default());
+        let s = audit::SessionId::new().to_string();
+        daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+        daemon.approvals.bind(&s, binding("agent:coder"));
+        let args = serde_json::json!({"run": "live", "op": "lr_scale", "args": {"value": 0.5}});
+        let subject = serde_json::json!({ "tool_arguments": args });
+        let k = vec!["mcp.call_tool ns surgery args=sha256:x".to_string()];
+        let a = daemon.approvals.request(&s, &s, "r1", Reason::NeedsApproval, k.clone(), Some(subject)).unwrap();
+        grant_json(&daemon, &serde_json::json!({"approval": a})).expect("granted");
+        assert!(policy.approvals().is_approved(&k[0]));
+        let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 5, ..Default::default() };
+        let row = &daemon.recorder.query_filtered(&q).unwrap()[0].event;
+        let text = row.detail["subject"]["tool_arguments_json"].as_str().unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(text).unwrap(), args, "the exact arguments, as text");
+        // Without floats the arguments stay structured.
+        let ints = serde_json::json!({ "tool_arguments": {"n": 1} });
+        assert_eq!(audit_subject(&ints), ints);
     }
 
     #[test]

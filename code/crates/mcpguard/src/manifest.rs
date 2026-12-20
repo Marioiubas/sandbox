@@ -127,6 +127,7 @@ pub fn changes(old: &Manifest, new: &Manifest) -> Vec<String> {
                 out.push("~ command argv changed".to_string());
             }
             out.extend(keyed(&old.command["files"], &new.command["files"], "command file", "content changed"));
+            out.extend(keyed(&old.command["writable"], &new.command["writable"], "writable directory", "changed"));
         }
     }
     if old.server != new.server {
