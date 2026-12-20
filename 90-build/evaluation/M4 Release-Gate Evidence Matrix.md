@@ -43,9 +43,9 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | remote_url, foreign, http_head, fetch_url, repo_policy, sts_xml, app_token, git_route, shim_spec, kernel_report | 130-152 | yes | |
 | sentinel | 136 | yes, see below | the 2026-12-15 crash is resolved |
 | exec_request | 10 | **no** | the request grammar changed 2026-12-20 (ADR-055); hours count again from that change |
-| restrictions (new) | 0 | **no** | the overlay parser ([[ADR-052 External Restriction Overlay]]) had no target until 2026-12-20 |
-| accelerators (new) | 0 | **no** | accelerator report and sysfs parsers ([[ADR-065 Accelerator Reporting Without Device Exposure]]); 60 s local smoke clean (10.7M runs) |
-| receipt (new) | 0 | **no** | receipt and checkpoint parsers ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]); 60 s local smoke clean (5.75M runs) |
+| restrictions (new) | 0 | **no** | the overlay parser ([[ADR-052 External Restriction Overlay]]) had no target until 2026-12-20; 2026-12-20 local 15 min × 3 workers clean, no crash artifacts (does not count toward 24 h) |
+| accelerators (new) | 0 | **no** | accelerator report and sysfs parsers ([[ADR-065 Accelerator Reporting Without Device Exposure]]); 60 s local smoke clean (10.7M runs); 2026-12-20 local 15 min × 3 workers clean, no crash artifacts (does not count toward 24 h) |
+| receipt (new) | 0 | **no** | receipt and checkpoint parsers ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]); 60 s local smoke clean (5.75M runs); 2026-12-20 local 15 min × 3 workers clean, no crash artifacts (does not count toward 24 h) |
 
 **The 2026-12-15 `sentinel` finding** (run 49653632051) was a defect in the fuzz target's oracle, not in the product.
 - The oracle counted overlapping occurrences of the sentinel.
@@ -139,3 +139,4 @@ The code they describe is built and tested with fakes, as each note's build log 
 - 2026-12-20: created (Phase 0 of the Noetform Boundary roadmap). Sources: nightly run 50461950300 totals, the M0, M2, M3 and M4 build logs, `gh run list` and `gh release list` for E9, and ADR-050 to ADR-055.
 - 2026-12-20: Phase 9 — new `receipt` target (0 h); `exec_request` hours restart after the ADR-064 `challenge` field; E7 scope prepared in [[External Security Review Package]] (still not engaged); ComputeMesh campaign scripts added.
 - 2026-12-20: Phase 10 — new `accelerators` target (0 h).
+- 2026-12-20: local 15-minute, 3-worker runs of `restrictions`, `receipt` and `accelerators` (Apple M4): all clean, no crash artifacts. Per-target run counts were not kept, because the concurrent runs shared worker log names. These runs do not count toward the 24 h gate.
