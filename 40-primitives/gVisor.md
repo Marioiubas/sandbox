@@ -9,8 +9,8 @@ status: verified
 confidence: medium
 milestone: phase2
 created: 2026-09-24
-updated: 2026-09-24
-related: ["[[Firecracker]]", "[[Container Runtimes and Escape History]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Cursor and Gemini CLI]]", "[[Cloud Sandbox Runtimes]]", "[[Open Questions and Unverified Claims]]", "[[I6 Single Canonicaliser]]", "[[Sandbox Launcher]]", "[[M3 CI Identity and MCP]]", "[[SandboxEscapeBench]]"]
+updated: 2026-12-20
+related: ["[[Firecracker]]", "[[Container Runtimes and Escape History]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Cursor and Gemini CLI]]", "[[Cloud Sandbox Runtimes]]", "[[Open Questions and Unverified Claims]]", "[[I6 Single Canonicaliser]]", "[[Sandbox Launcher]]", "[[M3 CI Identity and MCP]]", "[[SandboxEscapeBench]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]"]
 ---
 
 # gVisor
@@ -96,9 +96,14 @@ Systrap is the reason gVisor matters here: GitHub-hosted runners and most cloud 
 
 ## Open questions
 
+- Measured 2026-12-20 ([[Isolation Tier Measurements]]): `runsc` release-20261214.0, Systrap, `--network=none`, on Linux 7.0 under nested virtualization. Startup p50 is 51 ms (p90 56 ms), 1 GiB sha256 throughput is 93% of native, the largest runsc process peaks at about 40 MiB, and the compatibility probes pass with no DNS or TCP. Release tarballs need the `gvisor-bin/` sidecars installed beside `runsc`.
 - No 2023–2026 Sentry escape CVE found; per-syscall Systrap latency in 2026 unknown ([[Open Questions and Unverified Claims]]).
 - Landlock and seccomp semantics *inside* gVisor are not covered by the record.
 
 ## Sources
 
 See `sources:` in the frontmatter; every URL is cited inline above.
+
+## Build log
+
+- 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.

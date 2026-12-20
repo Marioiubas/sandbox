@@ -9,7 +9,7 @@ confidence: high
 created: 2026-09-24
 updated: 2026-12-20
 summary: "No flag (--yolo, auto-approve, dangerously-skip-permissions) can disable isolation, egress or brokering; flags only relax in-sandbox prompts."
-related: ["[[Nx s1ngularity Supply-Chain Attack]]", "[[Copilot Auto-Approve Settings Write]]", "[[Adversary Classes]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[OpenClaw Exposure and Token Theft]]", "[[I2 Fail-Closed Launch]]", "[[I5 Config Outside Writable Mounts]]", "[[Threat Model Overview]]", "[[M0 Contained Run]]"]
+related: ["[[Nx s1ngularity Supply-Chain Attack]]", "[[Copilot Auto-Approve Settings Write]]", "[[Adversary Classes]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[OpenClaw Exposure and Token Theft]]", "[[I2 Fail-Closed Launch]]", "[[I5 Config Outside Writable Mounts]]", "[[Threat Model Overview]]", "[[M0 Contained Run]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]"]
 sources: ["https://www.wiz.io/blog/s1ngularity-supply-chain-attack", "https://metr.org/blog/2026-05-19-frontier-risk-report/", "https://embracethered.com/blog/posts/2025/github-copilot-remote-code-execution-via-prompt-injection/", "https://anthropic.com/engineering/claude-code-auto-mode", "https://genai.owasp.org/resource/agentic-ai-threats-and-mitigations/", "https://adversa.ai/blog/openclaw-security-101-vulnerabilities-hardening-2026/"]
 milestone: M0
 code: ["code/crates/broker-cli/src/main.rs", "code/tests/conformance/tests/invariants.rs"]
@@ -100,3 +100,4 @@ The report: "never let a prompt-disabling flag weaken isolation, egress or broke
 - 2026-09-30: status `built`: the minimum tests pass on macOS 15/26 and Ubuntu 22.04/24.04 in every CI run since 35999705456 (vault audit).
 - 2026-12-14: `broker exec` takes `--request` and `--result` only (pinned in `no_flag_disables_isolation`). A request cannot choose a profile or mode, and asking for any tier other than `broker` is refused, never downgraded ([[ADR-050 Execution Contract for Schedulers]]).
 - 2026-12-20: [[ADR-055 Effective-Policy Identity in the Execution Contract]]: `broker exec --plan` (admission only, runs nothing) is the one new flag; the flag-list test names it. Not weakened.
+- 2026-12-20: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]: no request field selects `native` (refused on every host), and a backend must name its tier explicitly (`SandboxBackend::tier` has no default).

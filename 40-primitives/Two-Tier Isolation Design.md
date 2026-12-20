@@ -9,8 +9,8 @@ status: proposal
 confidence: medium
 milestone: M0
 created: 2026-09-24
-updated: 2026-09-24
-related: ["[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Seatbelt]]", "[[bubblewrap]]", "[[Landlock]]", "[[Firecracker]]", "[[Apple Virtualization Framework]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[MCP Guard]]", "[[Wasmtime and WASI]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[seccomp-bpf]]", "[[Cloud Hypervisor]]", "[[Container Runtimes and Escape History]]", "[[Topology-Forced Egress]]", "[[Just-in-Time Credential Minting]]", "[[I1 No Secrets in the Sandbox]]", "[[I8 No Flag Disables Isolation]]", "[[I2 Fail-Closed Launch]]", "[[MVP Plan]]", "[[Core Trait Contracts]]", "[[SandboxEscapeBench]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]"]
+updated: 2026-12-20
+related: ["[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Seatbelt]]", "[[bubblewrap]]", "[[Landlock]]", "[[Firecracker]]", "[[Apple Virtualization Framework]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[MCP Guard]]", "[[Wasmtime and WASI]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[seccomp-bpf]]", "[[Cloud Hypervisor]]", "[[Container Runtimes and Escape History]]", "[[Topology-Forced Egress]]", "[[Just-in-Time Credential Minting]]", "[[I1 No Secrets in the Sandbox]]", "[[I8 No Flag Disables Isolation]]", "[[I2 Fail-Closed Launch]]", "[[MVP Plan]]", "[[Core Trait Contracts]]", "[[SandboxEscapeBench]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]"]
 ---
 
 # Two-Tier Isolation Design
@@ -72,6 +72,7 @@ Consequence: an escape from layer 1 or 2 yields a process that still has no secr
 - Hard tier on request (`--tier hard`) or by org policy (for example "CI jobs triggered by untrusted events run in the hard tier").
 - Tier is an isolation *strengthening* only: no flag selects "none" ([[I8 No Flag Disables Isolation]]); if the requested tier cannot start, launch fails rather than falling back to a weaker tier ([[I2 Fail-Closed Launch]]).
 - The chosen backend, versions and probe results are recorded in the session's audit event.
+- Built for `broker exec` ([[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]): the tier is exact. A request names one tier and runs there or is refused `isolation_unavailable`. A stronger tier is asked for explicitly (with `min_isolation` as the floor), never substituted. The backend names its tier, and an OS without a reviewed backend offers none.
 
 ## Windows
 
@@ -116,3 +117,7 @@ Out of scope for v1. srt's alpha approach (a dedicated `srt-sandbox` local user 
 ## Sources
 
 See `sources:` in the frontmatter; every URL is cited inline above.
+
+## Build log
+
+- 2026-12-20: tier selection for `broker exec` made exact and backend-driven ([[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]). Hard-tier candidates measured ([[Isolation Tier Measurements]]). Status stays `proposal`: the hard tier itself is not built.

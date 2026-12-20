@@ -652,3 +652,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - `revocation::tests::*`;
   - `approvals::tests::an_operator_can_deny_and_both_decisions_name_the_operator`.
 - **Docs:** `code/docs/contracts/console-v1/README.md`.
+
+### 2026-12-20: Phase 7, exact isolation tiers and the hard-tier investigation
+
+- **Milestone:** Noetform Boundary roadmap Phase 7 (Sandbox side). Phases 8 to 10 not started.
+- **Decision:** [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] (proposal until CI passes).
+- **Exact tiers:** a request runs in the tier it names, or is refused `isolation_unavailable` and runs nothing. There is no downgrade and no upgrade, and `native` is never run. `launcher::SandboxBackend::tier()` (no default) names the backend's tier; capabilities, admission (`exec::admit_on`) and `exec.plan` all take it from there. Seatbelt and Linux are `broker`. The reserved container and VM backends name their tier but offer no usable layer. `Unsupported` (Windows and any other OS without a reviewed backend) offers no tier and refuses everything.
+- **Investigation:** `code/eval/isolation/` and the non-gating `isolation-bench` workflow compare native, broker, gVisor (Systrap, no network) and Firecracker (no NIC) on CPU workloads. Results are in [[Isolation Tier Measurements]]. On ubuntu-24.04, startup p50 is 12 / 83 / 51 / 1035 ms, CPU throughput is near native in every tier, every probe passes and no tier has a network. No hard-tier backend ships.
+- **Not changed:** the `broker.exec/v1` schema (the tier names were already reserved), IntelligenceOS, CodeProof, NeuralSurgeon and AegisQ. PRs 5, 6, 7 and IntelligenceOS PR 15 stay in draft.
+- **Tests:** `exec::tests::a_request_runs_only_in_the_tier_it_names`, `exec::tests::an_unsupported_host_offers_no_tier`, and `m5_exec::*` (now also refuses `container` end to end). CI test matrix green on PR 8 (https://github.com/Marioiubas/sandbox/pull/8); `isolation-bench` run 50627726777.
+- **Open questions:** the secondary gVisor start figure is confirmed on CI; Firecracker cold start, snapshot restore, Cloud Hypervisor and Apple VZ are still open ([[Open Questions and Unverified Claims]]).

@@ -5122,5 +5122,55 @@
       "operator approvals"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation.md",
+    "title": "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A request runs in exactly the isolation tier it names or is refused isolation_unavailable (no downgrade, no upgrade, never native); SandboxBackend::tier (no default) drives capabilities, admission and exec.plan; an OS without a reviewed backend (Windows) offers no tier; gVisor and Firecracker measured on CPU workloads, no container or microVM backend shipped.",
+    "links_to": [
+      "ADR-002 OS Process Sandbox by Default with VM Hard Tier",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-058 Restrictive Policy Composition",
+      "Two-Tier Isolation Design",
+      "Isolation Tier Measurements",
+      "gVisor",
+      "Firecracker",
+      "I2 Fail-Closed Launch",
+      "I8 No Flag Disables Isolation",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 7; measured in isolation-bench CI (2026-12-20).",
+    "aliases": [
+      "ADR-062",
+      "exact isolation tiers",
+      "no tier downgrade",
+      "Phase 7 isolation tiers"
+    ],
+    "sources": []
+  },
+  {
+    "file": "90-build/evaluation/Isolation Tier Measurements.md",
+    "title": "Isolation Tier Measurements",
+    "type": "eval",
+    "section": "build",
+    "summary": "Measured comparison of native, broker, gVisor and Firecracker on the same CPU workloads (isolation-bench, non-gating): near-native CPU throughput in every tier; startup p50 on ubuntu-24.04 about 12 / 83 / 51 / 1035 ms; all compatibility probes pass and no tier has a network; planning numbers, no hard-tier backend shipped.",
+    "links_to": [
+      "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
+      "Two-Tier Isolation Design",
+      "gVisor",
+      "Firecracker",
+      "L4 Product Metrics",
+      "Evaluation Harness",
+      "MOC Build"
+    ],
+    "source_hints": "code/eval/isolation/bench.sh; GitHub Actions run 50627726777 (ubuntu-24.04, macos-15).",
+    "aliases": [
+      "isolation-bench",
+      "Tier Comparison",
+      "Hard Tier Measurements"
+    ],
+    "sources": []
   }
 ]

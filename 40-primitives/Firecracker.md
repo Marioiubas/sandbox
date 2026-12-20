@@ -9,8 +9,8 @@ status: verified
 confidence: high
 milestone: phase2
 created: 2026-09-24
-updated: 2026-09-24
-related: ["[[Two-Tier Isolation Design]]", "[[Cloud Hypervisor]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Filesystem Control and Rollback]]", "[[Core Trait Contracts]]", "[[Topology-Forced Egress]]", "[[Open Questions and Unverified Claims]]", "[[I2 Fail-Closed Launch]]", "[[Tech Stack]]", "[[SandboxEscapeBench]]", "[[Vercel Sandbox]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]", "[[Risk Register]]"]
+updated: 2026-12-20
+related: ["[[Two-Tier Isolation Design]]", "[[Cloud Hypervisor]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Filesystem Control and Rollback]]", "[[Core Trait Contracts]]", "[[Topology-Forced Egress]]", "[[Open Questions and Unverified Claims]]", "[[I2 Fail-Closed Launch]]", "[[Tech Stack]]", "[[SandboxEscapeBench]]", "[[Vercel Sandbox]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]", "[[Risk Register]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]"]
 ---
 
 # Firecracker
@@ -107,6 +107,7 @@ Operational consequences (research-note inference): run the jailer with a root-o
 
 ## Open questions
 
+- Measured 2026-12-20 ([[Isolation Tier Measurements]]): v1.19.0, with guest artifacts from the newest published `firecracker-ci/v1.15` set (kernel 6.1.155, Ubuntu 24.04 root filesystem), on a nested-KVM GitHub runner. A cold run (job-image build, boot, script, console drain, reset) has a p50 of 1035 ms. 1 GiB sha256 throughput is at native level, and the VMM peaks at about 66 MiB including touched guest memory. The ≤125 ms guest-init figure was not isolated; snapshot restore is still unmeasured.
 - Snapshot-restore latency and realistic per-VM memory for a coding-agent guest are secondary or missing ([[Open Questions and Unverified Claims]]).
 - NSDI 2020 numeric figures were not re-verified.
 - No Rust client crate for the Firecracker API is verified in the record.
@@ -114,3 +115,7 @@ Operational consequences (research-note inference): run the jailer with a root-o
 ## Sources
 
 See `sources:` in the frontmatter; every URL is cited inline above.
+
+## Build log
+
+- 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.

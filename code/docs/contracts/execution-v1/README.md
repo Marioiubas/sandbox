@@ -29,7 +29,7 @@ result goes to `--result` (or stderr).
 | `credentials` | Names of the credentials those entries use. Each one used must be named, and each one named must be used. |
 | `mcp_servers` | Names of pinned MCP servers in the host's policy. |
 | `limits` | `wall_secs` (whole session); `cpu_secs`, `file_size_bytes`, `open_files`, `memory_bytes` (per process; `memory_bytes` on Linux only); `processes`, `gpus` (never enforced, so refused). |
-| `isolation` | `"broker"`. Other tiers are refused, never downgraded. |
+| `isolation` | A tier listed in `capabilities.isolation` (today only `"broker"`). The request runs in exactly that tier or is refused `isolation_unavailable`: a tier is never downgraded, never upgraded, and `"native"` is never run. A host without a supported backend lists no tier. |
 | `policy_digest` | `sha256:<hex>` of the host's `broker.toml` bytes, as `broker capabilities` reports it. |
 | `not_after` | Unix seconds. The request is not started after it, and a running workload ends at it. |
 | `cancellation.grace_secs` | After SIGTERM to `broker exec`: how long the workload gets before every process of the session is killed (default 5, at most 300). |
