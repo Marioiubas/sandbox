@@ -11,5 +11,5 @@
   "aggregate_limits": "delegated /sys/fs/cgroup/user.slice/user-1001.slice/user@1001.service/app.slice/run-r1.scope; cpu not delegated",
   "policy_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "features": ["effective_policy/v1", "capability/v1", "restrictions/v2", "data_policy/v1", "exec_evidence/v1",
-               "console/v1", "exec_receipt/v1"]
+               "console/v1", "exec_receipt/v1", "accelerators/v1"]
 }

@@ -221,6 +221,20 @@ and, with `--witness`, against checkpoints kept off the host
 are **unauthenticated** until G-CRYPTO. Formats, verification and limits
 are in [`../receipt-v1/README.md`](../receipt-v1/README.md).
 
+## Accelerators (ADR-065, feature `accelerators/v1`)
+
+`broker capabilities --json` carries `accelerators` (`broker.accelerators/v1`):
+- `inventory`: the host's GPUs and accelerators, read on the host. It gives
+  vendor and device IDs, the PCI address and, for an SoC GPU,
+  `unified_memory`.
+- `host_nodes`: the device nodes that would reach them.
+- `exposure`: one entry per tier this host runs. Today it is always `"none"`.
+
+The inventory is informational. Nothing is admitted or refused because of
+it, and a request with `limits.gpus > 0` is still refused. No tier gives
+a session a device. On macOS Metal finds no GPU in a session; on Linux the
+session's `/dev` has no accelerator node (`m10_accelerators`).
+
 ## Limits of what this gives you
 
 - The process sandbox shares the host kernel. It is not a boundary for

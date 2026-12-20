@@ -1,0 +1,54 @@
+# Supported platforms and security guarantees
+
+What `broker` enforces, on which platform, and what it does not claim. Each row names the test that checks it. The threat model and its residual risks are in [threat-model.md](threat-model.md); this page summarises them by platform. As of 2026-12-20, no release has been published and the M4 release gates are not met.
+
+## Platforms
+
+| Platform | Status | Isolation tier | CI |
+|---|---|---|---|
+| macOS 15, macOS 26 (Apple silicon) | supported | `broker`: Seatbelt (`sandbox-exec`) | `macos-15`, `macos-26` |
+| Ubuntu 22.04, Ubuntu 24.04 | supported | `broker`: bubblewrap with no network interface, seccomp, Landlock (ABI ≥ 1; ABI ≥ 4 also confines TCP) | `ubuntu-22.04`, `ubuntu-24.04` |
+| Other Linux with the same kernel features | expected to work, not tested | as Ubuntu | — |
+| Windows | not supported: the backend offers no tier, so every request is refused | none | — |
+| Hard tier (microVM, gVisor) | investigated, not shipped (ADR-062) | none | — |
+
+`broker doctor` checks every layer. Launch is refused if any required layer is missing (I2), and no flag skips a layer (I8).
+
+## Guarantees in the `broker` tier
+
+| Guarantee | macOS | Linux | Checked by |
+|---|---|---|---|
+| The broker's proxy is the only way out; DNS is resolved by the broker | yes | yes | `m0_categories`, `invariants` |
+| No secret in the session, only per-session sentinels (I1) | yes | yes | `m1_secrets`, `invariants` |
+| Foreign credentials are rejected (I7) | yes | yes | `m1_secrets` |
+| Policy, config and hooks cannot be written from inside (I5) | yes | yes | `invariants` |
+| Every decision goes to a hash-chained log outside the session (I9) | yes | yes | `invariants`, `m9_receipts` |
+| A rewritten or rolled-back log is detected against a witness | yes | yes | `m9_receipts` |
+| Per-process CPU, file-size and open-file limits | yes | yes | `m5_exec` |
+| Per-process memory limit | no (refused) | yes | `m5_exec` |
+| Whole-session memory, process and CPU limits | no (refused) | yes, with delegated cgroup v2 (ADR-056) | `m5_aggregate` |
+| Processes are ended at teardown, including those that leave the group | yes, by Seatbelt profile (ADR-049) | yes, by PID namespace | `m4_teardown`, `m8_lifecycle` |
+| Refused kernel operations are recorded | partly (rate-limited reports) | seccomp refusals yes; Landlock no | `m4_kernel_denials` |
+| No accelerator reachable from a session | yes: Metal finds no device | yes: no device node in `/dev` | `m10_accelerators` |
+
+## Accelerators
+
+- **No tier gives a session a GPU or other accelerator.**
+  - `broker capabilities` lists the host's devices and reports `exposure: none` for each tier (ADR-065).
+  - A request with `limits.gpus > 0` is refused.
+- **On Linux a session can read the host's PCI device list in `/sys`.** That is device metadata, not access.
+- **What the broker does not claim:**
+  - secure GPU sharing;
+  - device isolation between workloads;
+  - confidential execution;
+  - cross-device memory isolation.
+
+  Any of those needs physical validation on real hardware and an independent review first. The measurement protocol is in [`eval/accelerators/`](../eval/accelerators/README.md). It has not been run on a discrete GPU.
+
+## Never claimed, on any platform
+
+- **Prompt-injection protection.** It does not prevent prompt injection, and it does not stop an agent from misusing authority it legitimately holds.
+- **Zero exfiltration.** Allowed destinations remain channels.
+- **Escape-proof standard tier.** It shares the host kernel.
+- **Signed or authenticated evidence.** Receipts and checkpoints are unsigned until G-CRYPTO.
+- **An external security review.** None has been done yet (M4 E7).

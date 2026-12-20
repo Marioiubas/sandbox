@@ -75,12 +75,14 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         })
         .unwrap_or_default();
     let usable = report.as_ref().is_some_and(|r| r.missing_required().is_empty());
+    let isolation: Vec<execspec::Isolation> = if usable { tier_of(backend).into_iter().collect() } else { vec![] };
+    let tiers: Vec<&str> = isolation.iter().map(|i| i.as_str()).collect();
     Capabilities {
         version: VERSION.into(),
         contract_versions: vec![VERSION.into()],
         broker_version: env!("CARGO_PKG_VERSION").into(),
         backend: backend.name().into(),
-        isolation: if usable { tier_of(backend).into_iter().collect() } else { vec![] },
+        isolation: isolation.clone(),
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         layers,
@@ -88,15 +90,8 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         aggregate_limits: Some(launcher::cgroup::support().detail),
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
-        features: vec![
-            execspec::features::EFFECTIVE_POLICY.into(),
-            execspec::features::CAPABILITY.into(),
-            execspec::features::RESTRICTIONS_V2.into(),
-            execspec::features::DATA_POLICY.into(),
-            execspec::features::EXEC_EVIDENCE.into(),
-            execspec::features::CONSOLE.into(),
-            execspec::features::EXEC_RECEIPT.into(),
-        ],
+        features: execspec::features::ALL.iter().map(|f| f.to_string()).collect(),
+        accelerators: Some(crate::accelerators::report(&tiers)),
     }
 }
 

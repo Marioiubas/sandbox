@@ -266,7 +266,13 @@ pub fn capabilities(json: bool) -> i32 {
             if let Some(d) = &c.aggregate_limits {
                 println!("aggregate    {d}");
             }
-            println!("gpu          not isolated: requests with gpus are refused");
+            match &c.accelerators {
+                Some(a) => println!(
+                    "accelerators {} on the host; exposed to sessions: none; requests with gpus are refused",
+                    a.inventory.len()
+                ),
+                None => println!("accelerators exposed to sessions: none; requests with gpus are refused"),
+            }
             0
         }
         Err(e) => {

@@ -5267,5 +5267,49 @@
       "pentest scope"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-065 Accelerator Reporting Without Device Exposure.md",
+    "title": "ADR-065 Accelerator Reporting Without Device Exposure",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 10: broker capabilities reports host accelerators (PCI identity matching Constellation's vocabulary) and exposure 'none' per tier; gpus requests stay refused; measured no GPU in macOS sessions and no accelerator nodes in Linux sessions; NVIDIA protocol written, not run; no GPU isolation claimed.",
+    "links_to": [
+      "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
+      "ADR-050 Execution Contract for Schedulers",
+      "Accelerator Isolation Research",
+      "I2 Fail-Closed Launch",
+      "M4 Release-Gate Evidence Matrix",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-065",
+      "Constellation research",
+      "broker.accelerators/v1",
+      "accelerators/v1"
+    ],
+    "sources": []
+  },
+  {
+    "file": "90-build/evaluation/Accelerator Isolation Research.md",
+    "title": "Accelerator Isolation Research",
+    "type": "eval",
+    "section": "build",
+    "summary": "Phase 10 research record: sessions get no accelerator (measured on Apple M4 and Linux CI); NVIDIA allocation, residual-memory, cleanup and reset protocol written but not run; device exposure needs physical validation and independent review.",
+    "links_to": [
+      "ADR-065 Accelerator Reporting Without Device Exposure",
+      "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
+      "Isolation Tier Measurements",
+      "M4 Release-Gate Evidence Matrix",
+      "MOC Build"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "Constellation research",
+      "GPU isolation research",
+      "Phase 10 measurements"
+    ],
+    "sources": []
   }
 ]

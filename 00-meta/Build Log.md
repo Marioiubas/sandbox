@@ -720,3 +720,26 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - The I8 flag pin for `exec` was reviewed and extended for `--receipt`, which is an output path only.
 - **E1:** `exec_request` hours restart (new field), and `receipt` starts at 0 h.
 - **Open questions:** G-CRYPTO for receipts; inclusion proofs; who runs the witness; the E7 vendor ([[Open Questions and Unverified Claims]]).
+
+### 2026-12-20: Phase 10, Constellation research (accelerators)
+
+- **Milestone:** Noetform Boundary roadmap Phase 10, the last phase. No release and no acceptance verdict.
+- **Decision:** [[ADR-065 Accelerator Reporting Without Device Exposure]] (proposal until CI passes). Research record: [[Accelerator Isolation Research]].
+- **Built:**
+  - `broker capabilities` reports `broker.accelerators/v1` (feature `accelerators/v1`): the host inventory, with PCI identity matching Constellation's observed-manifest vocabulary, and `exposure: none` for every tier. `Exposure` has a single value, so a report claiming more does not parse.
+  - Requests with `gpus > 0` stay refused.
+- **Measured:**
+  - Apple M4, macOS 26.5.2: Metal finds the GPU on the host (64 MiB allocation) and no device in a session. Seatbelt is deny-default with no `iokit-open`.
+  - Linux: no accelerator node in the session's `/dev` (asserted on CI).
+- **Not run:** the NVIDIA protocol (`code/eval/accelerators/nvidia_probe.py`) for allocation visibility, residual memory, cleanup after SIGKILL and reset reporting. There is no such hardware here, and renting it would need the owner's authorization.
+- **Not claimed:** secure GPU sharing, device isolation, confidential execution or cross-device memory isolation.
+- **Roadmap deliverables indexed** in `code/docs/SANDBOX_MASTER_ROADMAP.md`. Also new: `code/docs/NOETFORM_BOUNDARY_ARCHITECTURE.md` and `code/docs/PLATFORM_GUARANTEES.md`.
+- **Constellation:** read only. Its source is frozen and was not changed.
+- **Tests:**
+  - `execspec::accelerators::tests::*` (6);
+  - `brokerd::accelerators::tests::*` (1);
+  - `m10_accelerators::*` (2 on macOS, 2 on Linux);
+  - fuzz target `accelerators` (60 s local, 10.7M runs, clean).
+  - Existing suites still pass, and clippy, fmt and rustdoc are clean.
+- **Also:** `execspec::features` moved to its own file to stay under 500 lines.
+- **Open questions:** NVIDIA measurements; `/sys` PCI metadata in Linux sessions; Intel Mac inventory.

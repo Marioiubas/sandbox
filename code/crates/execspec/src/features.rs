@@ -1,0 +1,29 @@
+//! Capability flags a host reports in [`crate::Capabilities::features`]: additions
+//! to `broker.exec/v1` a scheduler may rely on only when listed. A broker
+//! without them refuses a request that uses them (unknown fields).
+
+/// `restrictions_digest` and `effective_policy_digest` on a request,
+/// the identity on the result, and `broker exec --plan` (ADR-055).
+pub const EFFECTIVE_POLICY: &str = "effective_policy/v1";
+/// `capability` on a request: admission within a delegated capability
+/// (ADR-057).
+pub const CAPABILITY: &str = "capability/v1";
+/// `restrictions` on a request and `broker.restrictions/v2` overlays
+/// (ADR-058).
+pub const RESTRICTIONS_V2: &str = "restrictions/v2";
+/// `data_policy` on a request (ADR-058): checked; obligations refused.
+pub const DATA_POLICY: &str = "data_policy/v1";
+/// Results carry the executable identity and an evidence digest (ADR-060).
+pub const EXEC_EVIDENCE: &str = "exec_evidence/v1";
+/// The console interfaces (ADR-061): `broker events` (`broker.events/v1`),
+/// operator approve and deny, and scoped session revocation, which a
+/// stale lease cannot outrun (a revoked attempt is refused `revoked`).
+pub const CONSOLE: &str = "console/v1";
+/// `challenge` on a request, `broker exec --receipt` and `broker.receipt/v1`;
+/// witnessed audit checkpoints `broker.checkpoint/v1` (ADR-064).
+pub const EXEC_RECEIPT: &str = "exec_receipt/v1";
+/// `accelerators` in capabilities: inventory and per-tier exposure (ADR-065).
+pub const ACCELERATORS: &str = "accelerators/v1";
+/// Every feature this version supports, as a host advertises them.
+pub const ALL: [&str; 8] =
+    [EFFECTIVE_POLICY, CAPABILITY, RESTRICTIONS_V2, DATA_POLICY, EXEC_EVIDENCE, CONSOLE, EXEC_RECEIPT, ACCELERATORS];

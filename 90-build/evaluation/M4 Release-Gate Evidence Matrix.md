@@ -23,7 +23,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`); `restrictions` and `receipt` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`); `restrictions`, `receipt` and `accelerators` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
 | E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run; the new surfaces are tested but not yet rows in [[Conformance Probe Matrix]] | build |
 | E3 latency | no | met, one item documented | added wall-clock per task needs L3 | follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
@@ -44,6 +44,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | sentinel | 136 | yes, see below | the 2026-12-15 crash is resolved |
 | exec_request | 10 | **no** | the request grammar changed 2026-12-20 (ADR-055); hours count again from that change |
 | restrictions (new) | 0 | **no** | the overlay parser ([[ADR-052 External Restriction Overlay]]) had no target until 2026-12-20 |
+| accelerators (new) | 0 | **no** | accelerator report and sysfs parsers ([[ADR-065 Accelerator Reporting Without Device Exposure]]); 60 s local smoke clean (10.7M runs) |
 | receipt (new) | 0 | **no** | receipt and checkpoint parsers ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]); 60 s local smoke clean (5.75M runs) |
 
 **The 2026-12-15 `sentinel` finding** (run 49653632051) was a defect in the fuzz target's oracle, not in the product.
@@ -137,3 +138,4 @@ The code they describe is built and tested with fakes, as each note's build log 
 
 - 2026-12-20: created (Phase 0 of the Noetform Boundary roadmap). Sources: nightly run 50461950300 totals, the M0, M2, M3 and M4 build logs, `gh run list` and `gh release list` for E9, and ADR-050 to ADR-055.
 - 2026-12-20: Phase 9 — new `receipt` target (0 h); `exec_request` hours restart after the ADR-064 `challenge` field; E7 scope prepared in [[External Security Review Package]] (still not engaged); ComputeMesh campaign scripts added.
+- 2026-12-20: Phase 10 — new `accelerators` target (0 h).

@@ -68,6 +68,9 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] Compact inclusion proofs: a verifier without the host's log can check only a receipt's internal consistency. A Merkle log changes the audit store's format and needs its own ADR.
 - [ ] Who runs the witness, and how often: CodeProof, IntelligenceOS (from `broker events` cursors) or an append-only store chosen by the owner. A rewrite after the last checkpoint is undetected until the next.
 - [ ] External security review (M4 E7): vendor, budget and timing are owner decisions; scope prepared in [[External Security Review Package]].
+- [ ] Accelerator sharing on real hardware ([[Accelerator Isolation Research]]): the NVIDIA probe (allocation visibility, residual memory, cleanup after SIGKILL, reset reporting) has not been run; no NVIDIA host here. Any device exposure needs physical validation and independent review first.
+- [ ] Linux sessions can read host PCI IDs through the read-only `/sys`; whether to mask `/sys/bus/pci` is open (metadata only, no access).
+- [ ] Intel Macs report no accelerator inventory (ADR-065).
 - [ ] Fencing attempts: Sandbox runs two attempts of one workload if both are sent (the model's H3), and a stale retry runs once its revocation lapses (H1). Whether a scheduler-supplied fencing token should move into `broker.exec/v1` needs its own ADR. → [[ADR-050 Execution Contract for Schedulers]] (2026-12-20)
 
 ## Source conflicts
