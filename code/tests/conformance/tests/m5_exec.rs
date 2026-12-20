@@ -99,14 +99,14 @@ fn refusals_are_results_and_run_nothing() {
     let caps = h.broker(&["capabilities", "--json"]);
     let caps: execspec::Capabilities = serde_json::from_str(caps.stdout.trim()).unwrap();
     let unenforced = [
-        ("processes", caps.limits.processes),
-        ("cpu_millicores", caps.limits.cpu_millicores),
-        ("session_memory_bytes", caps.limits.session_memory_bytes),
-        ("memory_bytes", caps.limits.memory_bytes),
+        ("processes", 64u64, caps.limits.processes),
+        ("cpu_millicores", 500, caps.limits.cpu_millicores),
+        ("session_memory_bytes", 64 << 20, caps.limits.session_memory_bytes),
+        ("memory_bytes", 64 << 20, caps.limits.memory_bytes),
     ]
     .into_iter()
-    .find(|(_, e)| *e == execspec::Enforcement::Unsupported)
-    .map(|(name, _)| name);
+    .find(|(_, _, e)| *e == execspec::Enforcement::Unsupported)
+    .map(|(name, value, _)| (name, value));
     let mut cases: Vec<Case> = vec![
         ("microvm", Box::new(|r| r["isolation"] = json!("microvm")), FailureReason::IsolationUnavailable),
         ("native", Box::new(|r| r["isolation"] = json!("native")), FailureReason::IsolationUnavailable),
