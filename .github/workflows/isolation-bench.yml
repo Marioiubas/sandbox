@@ -53,7 +53,11 @@ jobs:
           gh release download "$tag" -R google/gvisor -p "gvisor-$(uname -m).tar.bz2" -p SHA512SUMS
           sha512sum -c --ignore-missing SHA512SUMS
           mkdir -p gvisor && tar -xjf "gvisor-$(uname -m).tar.bz2" -C gvisor
-          sudo install -m 0755 "$(find gvisor -type f -name runsc | head -1)" /usr/local/bin/runsc
+          # runsc loads its sidecars (gvisor-bin/) from beside its own path.
+          bin=$(dirname "$(find gvisor -type f -name runsc | head -1)")
+          sudo install -m 0755 "$bin/runsc" /usr/local/bin/runsc
+          [ ! -d "$bin/gvisor-bin" ] || sudo cp -R "$bin/gvisor-bin" /usr/local/bin/
+          ls -R "$bin" | head -20
           { echo "gVisor $tag:"; echo '```'; runsc --version; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: KVM and Firecracker
         id: fc

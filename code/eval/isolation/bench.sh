@@ -104,14 +104,16 @@ run_firecracker() {
   local rc
   rc=$(grep -ao 'BENCH_RC=[0-9]*' "$d/console.log" | tail -1 | cut -d= -f2)
   rm -f "$d/job.ext4"
-  [ "${rc:-99}" = 0 ]
+  [ "${rc:-99}" = 0 ] && return 0
+  { echo "run $FC_N: BENCH_RC=${rc:-none}"; tail -c 3000 "$d/console.log"; } >> "$OUT/firecracker.err"
+  return 1
 }
 fc_prepare() {
   local d=$1
   mkdir -p "$d/job"
   printf '%s\n' "$2" > "$d/job/script"
   truncate -s 4M "$d/job.ext4"
-  mkfs.ext4 -q -d "$d/job" -F "$d/job.ext4"
+  mkfs.ext4 -q -O ^has_journal -d "$d/job" -F "$d/job.ext4" 2> /dev/null
   cat > "$d/vm.json" <<EOF
 {"boot-source": {"kernel_image_path": "$FC_KERNEL",
   "boot_args": "console=ttyS0 reboot=k panic=1 pci=off quiet init=/bench-init"},
