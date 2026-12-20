@@ -57,6 +57,19 @@ pub struct EffectivePolicy {
     pub mcp_servers: Vec<String>,
     pub credentials: Vec<String>,
     pub limits: Vec<LimitIdentity>,
+    /// The capability it was admitted within (ADR-057); absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<CapabilityRef>,
+}
+
+/// Which capability, held by whom, delegated through which ancestors.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapabilityRef {
+    pub id: String,
+    pub principal: String,
+    pub chain: Vec<String>,
+    pub not_after: i64,
 }
 
 fn set(v: &[String]) -> Vec<String> {
@@ -71,6 +84,7 @@ pub struct Layers<'a> {
     pub policy_digest: &'a str,
     pub restrictions_digest: Option<&'a str>,
     pub repository_policy: Option<&'a str>,
+    pub capability: Option<&'a crate::Capability>,
 }
 
 impl EffectivePolicy {
@@ -103,6 +117,12 @@ impl EffectivePolicy {
             mcp_servers: set(&req.mcp_servers),
             credentials: set(&req.credentials),
             limits,
+            capability: layers.capability.map(|c| CapabilityRef {
+                id: c.id.clone(),
+                principal: c.principal.clone(),
+                chain: c.chain.clone(),
+                not_after: c.not_after,
+            }),
         }
     }
 

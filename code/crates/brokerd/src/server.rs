@@ -197,6 +197,12 @@ impl Server {
                 Ok(v) => proto::ok(id, v),
                 Err(e) => proto::err(id, codes::NOT_FOUND, e, None),
             },
+            "capability.issue" | "capability.delegate" | "capability.revoke" | "capability.list" => {
+                match crate::delegation::rpc(d, req.method.as_str(), &req.params) {
+                    Ok(v) => proto::ok(id, v),
+                    Err(e) => proto::err(id, codes::INVALID_PARAMS, e, None),
+                }
+            }
             "login.logout" => proto::ok(id, json!({ "signed_out": crate::login::logout(d) })),
             other => proto::err(id, codes::METHOD_NOT_FOUND, format!("unknown method {other}"), None),
         }
@@ -263,6 +269,16 @@ impl Server {
         tokio::pin!(deadline_sleep);
         let mut cancel_at: Option<tokio::time::Instant> = None;
         let mut ended_by: Option<execspec::State> = None;
+        // Under a capability (ADR-057): it and its ancestors, checked on
+        // every revocation; a revoked one ends the session at once.
+        let held: Vec<String> = running
+            .effective
+            .as_ref()
+            .and_then(|e| e.capability.as_ref())
+            .map(|c| c.chain.iter().cloned().chain([c.id.clone()]).collect())
+            .unwrap_or_default();
+        let mut revocations = self.daemon.revocations.subscribe();
+        let mut revoked = false;
         let exited = loop {
             let grace = tokio::time::sleep_until(
                 cancel_at.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(1 << 30)),
@@ -272,6 +288,13 @@ impl Server {
                 _ = &mut deadline_sleep, if deadline.is_some() && ended_by.is_none() => {
                     ended_by = deadline_state;
                     running.kill_all();
+                }
+                _ = revocations.changed(), if !held.is_empty() && !revoked => {
+                    if crate::delegation::any_revoked(&self.daemon.dirs, &held) {
+                        revoked = true;
+                        ended_by = Some(execspec::State::Cancelled);
+                        running.kill_all();
+                    }
                 }
                 _ = grace, if cancel_at.is_some() => {
                     cancel_at = None;
@@ -317,6 +340,7 @@ impl Server {
                 code: exited.code,
                 signal: exited.signal,
                 ended_by,
+                revoked,
                 usage: running.cgroup.as_ref().map(|c| c.usage()),
             };
             crate::exec::result(r, &end, running.effective.as_ref())

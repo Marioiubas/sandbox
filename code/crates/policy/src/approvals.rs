@@ -29,23 +29,43 @@ impl Scope {
     }
 }
 
-/// The approvals a session holds, keyed by [`approval_key`].
+/// The approvals a session holds, keyed by [`approval_key`], each with
+/// its scope and the end of its validity (Unix seconds; `None`: the
+/// session's end).
 #[derive(Debug, Default)]
 pub struct Approvals {
-    granted: Mutex<HashMap<String, Scope>>,
+    granted: Mutex<HashMap<String, (Scope, Option<i64>)>>,
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(i64::MAX)
 }
 
 impl Approvals {
     pub fn grant(&self, key: String, scope: Scope) {
+        self.grant_until(key, scope, None);
+    }
+
+    /// Grant until `not_after` (ADR-057): after it the action needs a new
+    /// approval.
+    pub fn grant_until(&self, key: String, scope: Scope, not_after: Option<i64>) {
         let mut g = self.granted.lock().unwrap_or_else(|p| p.into_inner());
+        Self::expire(&mut g);
         // A session-wide approval is never narrowed back to once.
-        if g.get(&key) != Some(&Scope::Session) {
-            g.insert(key, scope);
+        if g.get(&key).map(|(s, _)| *s) != Some(Scope::Session) {
+            g.insert(key, (scope, not_after));
         }
     }
 
+    fn expire(g: &mut HashMap<String, (Scope, Option<i64>)>) {
+        let t = now();
+        g.retain(|_, (_, until)| until.is_none_or(|u| t < u));
+    }
+
     pub fn is_approved(&self, key: &str) -> bool {
-        self.granted.lock().unwrap_or_else(|p| p.into_inner()).contains_key(key)
+        let mut g = self.granted.lock().unwrap_or_else(|p| p.into_inner());
+        Self::expire(&mut g);
+        g.contains_key(key)
     }
 
     /// Claim the approvals a decision relied on, atomically: true only if
@@ -54,11 +74,12 @@ impl Approvals {
     /// single-use approval allows exactly one request.
     pub fn claim(&self, keys: &[String]) -> bool {
         let mut g = self.granted.lock().unwrap_or_else(|p| p.into_inner());
+        Self::expire(&mut g);
         if !keys.iter().all(|k| g.contains_key(k)) {
             return false;
         }
         for k in keys {
-            if g.get(k) == Some(&Scope::Once) {
+            if g.get(k).map(|(s, _)| *s) == Some(Scope::Once) {
                 g.remove(k);
             }
         }
@@ -70,7 +91,7 @@ impl Approvals {
     pub fn consume(&self, keys: &[String]) {
         let mut g = self.granted.lock().unwrap_or_else(|p| p.into_inner());
         for k in keys {
-            if g.get(k) == Some(&Scope::Once) {
+            if g.get(k).map(|(s, _)| *s) == Some(Scope::Once) {
                 g.remove(k);
             }
         }
@@ -145,6 +166,15 @@ mod tests {
             .map(|h| h.join().unwrap())
             .sum();
         assert_eq!(wins, 1);
+    }
+
+    #[test]
+    fn an_expired_approval_is_no_approval() {
+        let a = Approvals::default();
+        a.grant_until("old".into(), Scope::Session, Some(now() - 1));
+        a.grant_until("new".into(), Scope::Session, Some(now() + 60));
+        assert!(!a.is_approved("old") && !a.claim(&["old".into()]));
+        assert!(a.is_approved("new") && a.claim(&["new".into()]));
     }
 
     #[test]

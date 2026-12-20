@@ -4999,5 +4999,30 @@
       "https://docs.kernel.org/admin-guide/cgroup-v2.html",
       "https://systemd.io/CGROUP_DELEGATION/"
     ]
+  },
+  {
+    "file": "95-decisions/ADR-057 Delegated Capabilities and Bound Approvals.md",
+    "title": "ADR-057 Delegated Capabilities and Bound Approvals",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "broker.capability/v1: host-issued, short-lived capabilities held by named principals; delegation only narrows (grants, ceilings, tiers, validity, depth); revocation cascades and ends running sessions; broker exec admits within a named capability; step-up approvals bound to principal, session, operation, policy identity and an expiry.",
+    "links_to": [
+      "ADR-037 Step-Up Approvals as Built",
+      "ADR-044 Grant JWT Deferred Until a Remote Mode Exists",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-051 MCP Tool Allowlists and Per-Call Approvals",
+      "ADR-055 Effective-Policy Identity in the Execution Contract",
+      "I1 No Secrets in the Sandbox",
+      "I3 Probabilistic Components Only Narrow",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "Object Capabilities",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 3 (owner-authorized 2026-12-20); tests listed in the ADR.",
+    "aliases": [
+      "ADR-057",
+      "delegated capabilities"
+    ],
+    "sources": []
   }
 ]

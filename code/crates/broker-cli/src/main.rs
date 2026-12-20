@@ -27,6 +27,33 @@ pub struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum CapabilityCmd {
+    /// Issue a capability to a principal from an attenuation file (JSON:
+    /// principal, network, mcp_servers, credentials, limits, ttl_secs,
+    /// delegable), bounded by broker.toml.
+    Issue {
+        file: std::path::PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Hand on a narrower capability: never more than the parent holds.
+    Delegate {
+        parent: String,
+        file: std::path::PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Revoke a capability and everything delegated from it; sessions
+    /// running under any of them end.
+    Revoke { id: String },
+    /// List capabilities in force.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum Command {
     /// Run a command (an agent) inside a sandboxed, brokered session.
     Run {
@@ -136,9 +163,18 @@ pub enum Command {
         /// Keep the approval for the rest of the session, not just once.
         #[arg(long)]
         for_session: bool,
+        /// How long the approval lasts, in seconds (default 600, at most a
+        /// day, never past the session's end) (ADR-057).
+        #[arg(long)]
+        ttl: Option<i64>,
         /// Do not ask for confirmation (the diff is still printed).
         #[arg(long)]
         yes: bool,
+    },
+    /// Delegated capabilities (ADR-057): issue, delegate, revoke, list.
+    Capability {
+        #[command(subcommand)]
+        action: CapabilityCmd,
     },
     /// Manage the per-user daemon.
     Daemon {
@@ -340,7 +376,15 @@ fn main() {
         Command::Login { status } => cmd::login::login(status),
         Command::Logout => cmd::login::logout(),
         Command::Approvals { json } => cmd::approve::list(json),
-        Command::Approve { id, for_session, yes } => cmd::approve::approve(&id, for_session, yes),
+        Command::Approve { id, for_session, ttl, yes } => cmd::approve::approve(&id, for_session, ttl, yes),
+        Command::Capability { action: CapabilityCmd::Issue { file, json } } => {
+            cmd::capability::issue(&file, None, json)
+        }
+        Command::Capability { action: CapabilityCmd::Delegate { parent, file, json } } => {
+            cmd::capability::issue(&file, Some(&parent), json)
+        }
+        Command::Capability { action: CapabilityCmd::Revoke { id } } => cmd::capability::revoke(&id),
+        Command::Capability { action: CapabilityCmd::List { json } } => cmd::capability::list(json),
         Command::Daemon { action: DaemonCmd::Status } => cmd::daemon::status(),
         Command::Daemon { action: DaemonCmd::Stop } => cmd::daemon::stop(),
     };

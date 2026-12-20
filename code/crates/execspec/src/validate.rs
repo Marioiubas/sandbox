@@ -145,6 +145,13 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
     {
         return Err(Invalid::new("restrictions_digest must be sha256:<64 lowercase hex> or none"));
     }
+    if let Some(c) = &r.capability
+        && !(c.len() == 30
+            && c.starts_with("cap-")
+            && c[4..].bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+    {
+        return Err(Invalid::new("capability must be cap-<26 of [a-z0-9]>"));
+    }
     if let Some(d) = &r.effective_policy_digest
         && !digest_ok(d)
     {

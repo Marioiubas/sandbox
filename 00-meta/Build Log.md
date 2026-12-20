@@ -565,3 +565,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Tests:** `launcher::cgroup::tests`, `execspec::tests::aggregate_limits_in_capabilities_and_requests`, `brokerd::exec::tests::aggregate_limits_are_refused_without_delegation_and_reported_with_it`, `m5_aggregate::*`. PR: [Marioiubas/sandbox#3](https://github.com/Marioiubas/sandbox/pull/3).
 - **CI:** run 50591909581 green on Ubuntu 22.04/24.04 and macOS 15/26.
 - **Next step:** network budgets at the proxy; SANDBOX_MASTER_ROADMAP.md and NOETFORM_BOUNDARY_ARCHITECTURE.md.
+
+### 2026-12-20: Noetform Boundary Phase 3 (delegated authority)
+
+- **Built:** [[ADR-057 Delegated Capabilities and Bound Approvals]] (proposal until CI passes): `broker.capability/v1` (`execspec::capability`), the daemon's capability record and control-socket methods (`brokerd::delegation`), `broker capability issue|delegate|revoke|list`, `capability` on `broker.exec/v1` requests with refusals `capability_invalid`/`capability_exceeded` and session end `revoked`; approvals bound to principal, capability, policy identity and an expiry (`broker approve --ttl`).
+- **Not yet bound (documented):** HTTP bodies and git commit IDs in approval keys; principals other than the host user are named, not authenticated, until a remote mode exists (ADR-044).
+- **Tests:** see ADR-057; workspace 506 passed on macOS; fuzz target `capability`.

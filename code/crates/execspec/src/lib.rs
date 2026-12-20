@@ -17,12 +17,17 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod capability;
+pub use capability::{
+    Attenuation, CAPABILITY_VERSION, Capability, MAX_DELEGATION, MAX_ROOT_SECS, limit_values as capability_limit_values,
+};
 mod effective;
 mod limits;
 pub use limits::{Enforcement, LimitSupport, ResourceUsage};
 mod validate;
 pub use effective::{
-    EFFECTIVE_VERSION, EffectivePolicy, ExecutionPlan, Layers, LimitIdentity, NO_RESTRICTIONS, PLAN_VERSION,
+    CapabilityRef, EFFECTIVE_VERSION, EffectivePolicy, ExecutionPlan, Layers, LimitIdentity, NO_RESTRICTIONS,
+    PLAN_VERSION,
 };
 pub use validate::{Invalid, policy_digest, validate};
 
@@ -33,6 +38,9 @@ pub mod features {
     /// `restrictions_digest` and `effective_policy_digest` on a request,
     /// the identity on the result, and `broker exec --plan` (ADR-055).
     pub const EFFECTIVE_POLICY: &str = "effective_policy/v1";
+    /// `capability` on a request: admission within a delegated capability
+    /// (ADR-057).
+    pub const CAPABILITY: &str = "capability/v1";
 }
 
 /// The only contract version this crate reads and writes.
@@ -207,6 +215,10 @@ pub struct ExecutionRequest {
     /// launch refuses it (`effective_policy_mismatch`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_policy_digest: Option<String>,
+    /// The capability the request is admitted within (ADR-057); without
+    /// one, the host user's own policy bounds it as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<String>,
 }
 
 impl ExecutionRequest {
@@ -268,6 +280,13 @@ pub enum FailureReason {
     EffectivePolicyMismatch,
     /// The session reached `session_memory_bytes` and was killed (ADR-056).
     MemoryLimit,
+    /// The named capability is unknown, expired, revoked or issued under
+    /// another policy (ADR-057).
+    CapabilityInvalid,
+    /// The request asks for more than its capability holds.
+    CapabilityExceeded,
+    /// The session's capability (or an ancestor) was revoked while it ran.
+    Revoked,
     NonzeroExit,
     Signalled,
     Deadline,

@@ -37,6 +37,19 @@ fn render_raw(p: &Value, show_args: Option<usize>) -> String {
     for d in p["authority_diff"].as_array().into_iter().flatten() {
         out.push_str(&format!("    {}\n", d.as_str().unwrap_or("?")));
     }
+    // What the approval is bound to (ADR-057): granted only to this
+    // principal, under this policy identity.
+    let b = &p["binding"];
+    if b.is_object() {
+        out.push_str(&format!(
+            "  for principal {} under policy {}{}\n",
+            b["principal"].as_str().unwrap_or("?"),
+            b["policy_digest"].as_str().unwrap_or("?"),
+            b["capability"].as_str().map(|c| format!(" (capability {c})")).unwrap_or_default(),
+        ));
+    } else {
+        out.push_str("  not bound to a running session: it cannot be granted\n");
+    }
     // An MCP tool call's key names a digest; the arguments are what runs.
     if let Some(args) = p["subject"].get("tool_arguments") {
         let text = serde_json::to_string_pretty(args).unwrap_or_default();
@@ -106,7 +119,7 @@ pub fn list(as_json: bool) -> i32 {
     })
 }
 
-pub fn approve(id: &str, for_session: bool, yes: bool) -> i32 {
+pub fn approve(id: &str, for_session: bool, ttl: Option<i64>, yes: bool) -> i32 {
     let run = || -> anyhow::Result<i32> {
         let dirs = ctl::dirs()?;
         drop(ctl::connect_or_start(&dirs)?);
@@ -138,10 +151,17 @@ pub fn approve(id: &str, for_session: bool, yes: bool) -> i32 {
                 return Ok(1);
             }
         }
-        let r = ctl::call(&dirs, "approval.grant", json!({ "approval": id, "scope": scope }))?;
+        let mut params = json!({ "approval": id, "scope": scope });
+        if let Some(t) = ttl {
+            params["ttl_secs"] = t.into();
+        }
+        let r = ctl::call(&dirs, "approval.grant", params)?;
         match (r.result, r.error) {
-            (Some(_), _) => {
-                println!("approved ({scope}); the agent can retry the request");
+            (Some(v), _) => {
+                println!(
+                    "approved ({scope}) until {} (unix); the agent can retry the request",
+                    v["not_after"].as_i64().unwrap_or(0)
+                );
                 Ok(0)
             }
             (None, e) => {

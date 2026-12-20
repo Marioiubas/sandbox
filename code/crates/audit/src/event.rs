@@ -43,6 +43,15 @@ pub enum EventKind {
     /// report of it), deduplicated per operation and target (ADR-041).
     #[serde(rename = "kernel.denied")]
     KernelDenied,
+    /// The host user issued a capability to a principal (ADR-057).
+    #[serde(rename = "capability.issued")]
+    CapabilityIssued,
+    /// A holder handed on a narrower capability.
+    #[serde(rename = "capability.delegated")]
+    CapabilityDelegated,
+    /// A capability and everything delegated from it were revoked.
+    #[serde(rename = "capability.revoked")]
+    CapabilityRevoked,
 }
 
 impl EventKind {
@@ -61,6 +70,9 @@ impl EventKind {
             EventKind::ApprovalRequested => "approval.requested",
             EventKind::ApprovalGranted => "approval.granted",
             EventKind::KernelDenied => "kernel.denied",
+            EventKind::CapabilityIssued => "capability.issued",
+            EventKind::CapabilityDelegated => "capability.delegated",
+            EventKind::CapabilityRevoked => "capability.revoked",
         }
     }
 }

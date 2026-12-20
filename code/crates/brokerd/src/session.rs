@@ -50,6 +50,9 @@ pub struct Daemon {
     pub logins: crate::login::Logins,
     /// Pending and granted step-up approvals of running sessions (ADR-037).
     pub approvals: Arc<crate::approvals::Registry>,
+    /// Bumped on every revocation: sessions under a capability check
+    /// whether theirs (or an ancestor) is now revoked (ADR-057).
+    pub revocations: tokio::sync::watch::Sender<u64>,
 }
 
 impl Daemon {
@@ -72,6 +75,7 @@ impl Daemon {
             jwks: Default::default(),
             logins: Default::default(),
             approvals: Default::default(),
+            revocations: tokio::sync::watch::Sender::new(0),
         }
     }
 
@@ -220,8 +224,31 @@ impl Daemon {
             }
         };
         let effective = narrowed.as_ref().map(|(_, e)| e.clone());
-        let assembled = self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed)?;
-        let mut running = self.start_assembled(id, params, cwd, &home, &user.name, assembled, stdio).await?;
+        let exec_not_after = params.execution.as_ref().map(|r| r.not_after);
+        // What its approvals are bound to (ADR-057), set before anything of
+        // the session runs, so no approval is ever asked for unbound.
+        let enduser = identity.as_ref().map(|i| i.subject.clone());
+        let cap = effective.as_ref().and_then(|e| e.capability.as_ref());
+        self.approvals.bind(
+            id.as_str(),
+            crate::approvals::Binding {
+                principal: cap
+                    .map(|c| c.principal.clone())
+                    .or(enduser.clone())
+                    .unwrap_or_else(|| format!("local:{}", user.name)),
+                capability: cap.map(|c| c.id.clone()),
+                policy_digest: match &effective {
+                    Some(e) => e.digest(),
+                    None => execspec::policy_digest(&crate::exec::policy_bytes(&self.dirs).unwrap_or_default()),
+                },
+                not_after: exec_not_after,
+            },
+        );
+        let started = match self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed) {
+            Ok(a) => self.start_assembled(id, params, cwd, &home, &user.name, a, stdio).await,
+            Err(e) => Err(e),
+        };
+        let mut running = started.inspect_err(|_| self.approvals.unregister(id.as_str()))?;
         running.effective = effective;
         Ok(running)
     }

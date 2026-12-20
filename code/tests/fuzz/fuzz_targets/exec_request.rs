@@ -18,8 +18,12 @@ fuzz_target!(|data: &[u8]| {
         let digest = |d: &str| d.len() == 71 && d.starts_with("sha256:");
         assert!(r.restrictions_digest.as_deref().is_none_or(|d| d == execspec::NO_RESTRICTIONS || digest(d)));
         assert!(r.effective_policy_digest.as_deref().is_none_or(digest));
-        let layers =
-            execspec::Layers { policy_digest: &r.policy_digest, restrictions_digest: None, repository_policy: None };
+        let layers = execspec::Layers {
+            policy_digest: &r.policy_digest,
+            restrictions_digest: None,
+            repository_policy: None,
+            capability: None,
+        };
         let support = execspec::LimitSupport::this_host();
         let mut shuffled = r.clone();
         shuffled.network.reverse();
