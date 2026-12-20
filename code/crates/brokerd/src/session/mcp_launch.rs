@@ -106,20 +106,23 @@ impl Daemon {
             execution: None,
         };
         let profile = ProfileFile { version: 1, name: format!("mcp:{name}"), ..Default::default() };
-        let layer = PolicyFile {
+        // The server's own writable directories (ADR-059); the gate below
+        // pins them and refuses any that overlap the agent session.
+        let mut layer = PolicyFile {
             version: 1,
             egress: cfg.egress.clone(),
             issuers: user.issuers.clone(),
             tls: user.tls.clone(),
             ..Default::default()
         };
+        layer.filesystem.write = cfg.writable.clone();
         let assembled = self
             .assemble_layers(id, &params, &dir, &u.name, profile, layer, SessionKind::McpServer(owner), None)
             .map_err(McpStartError::Failed)?;
         // Last step before the exec: the command by content, against the
         // approval and the agent session's writable mounts (ADR-047).
-        let (argv, cwd) = (params.argv.clone(), dir.clone());
-        let command = tokio::task::spawn_blocking(move || gate.check(&argv, &cwd))
+        let (argv, cwd, writable) = (params.argv.clone(), dir.clone(), cfg.writable.clone());
+        let command = tokio::task::spawn_blocking(move || gate.check(&argv, &cwd, &writable))
             .await
             .map_err(|e| McpStartError::Failed(format!("command check: {e}").into()))?
             .map_err(McpStartError::Refused)?;

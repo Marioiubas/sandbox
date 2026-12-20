@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, evidence/unverified]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-14
+updated: 2026-12-20
 summary: "Every gap, source conflict and unverified claim from the report and research notes, each linked to the note that must carry the caveat."
 related: ["[[Landlock]]", "[[Filesystem Control and Rollback]]", "[[Audit Recorder and Event Schema]]", "[[EchoLeak M365 Copilot Exfiltration]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[Mythos Preview Evaluation Escape]]", "[[Broker Cedar Schema]]", "[[Tech Stack]]", "[[Netguard Ingress]]", "[[Measurement Gaps]]", "[[Macaroons and Biscuit]]", "[[July 2026 Artifactory Egress Incident]]", "[[ADR-041 Kernel Denials on the Audit Record]]"]
 sources: []
@@ -50,6 +50,8 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [x] What AegisQ's "Option B" and "I-24" mean for Sandbox. **Resolved 2026-12-20** (read at AegisQ `dev/2.x` `16260a7`): Option B is per-part transform obligations (`Decision.obligations`: part, kind, categories, flows); I-24 keeps the original destination's applicable obligations across a reroute and the kill-switch fallback, merged with the target's. Sandbox carries them as request-specific `broker.obligations/v1` sets and refuses every obligated request until fulfilment can be verified. → [[ADR-058 Restrictive Policy Composition]]
 - [x] Which product is the egress authority when AegisQ's gateway exists. **Resolved 2026-12-20 (owner):** Sandbox owns runtime egress enforcement and credential brokering; AegisQ's gateway integrates with it. → [[ADR-058 Restrictive Policy Composition]]
 - [ ] ⚙ Shared restriction and data-policy interface (`code/docs/contracts/restrictions-v2/`), pending joint review under `IntelligenceOS/contracts/`. → [[ADR-058 Restrictive Policy Composition]] (2026-12-20)
+- [ ] ⚙ CodeProof's use of `exec_evidence/v1`: verdict classes are merged (https://github.com/Marioiubas/codeproof/pull/50, 4ef6394, unreleased). Open: writing `evidence_digest` into CodeProof's report waits for its next breaking release. CodeProof runs `sh -c`, so a missing test tool (exit 127) still looks like a failing one. → [[ADR-060 Execution Evidence and Training Workloads]]
+- [x] Linux CI for the real NeuralSurgeon integration and the training workload. **Resolved 2026-12-20:** `neuralsurgeon` passed on ubuntu-24.04 (bubblewrap, CPU torch in a venv under `$RUNNER_TEMP`) and macos-15 at bc6b832. → [[ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration]]
   - Settled by the 2026-12-20 review: IntelligenceOS assembles routes; part identity is an ordered manifest; digests use `noetform.digest/v1`.
   - Still open:
     - AegisQ's confirmation of `aegisq.data-decision/1-experimental`;

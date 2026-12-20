@@ -347,7 +347,18 @@ tools.allow = ["list_runs", "run_overview", "get_findings", "list_tensors",
                "propose_intervention", "surgery"]
 tools.write = ["surgery"]       # changes running training: an external effect
 tools.approve = ["surgery"]     # every call waits for `broker approve`
+writable = ["/srv/runs"]        # its journal and control inbox (ADR-059)
 ```
+
+By default a server's filesystem is read-only apart from a fresh working
+directory. `writable` names directories it may write (here, the run
+journals and the inbox a live trainer reads). Each must exist (else `mcp_launch_failed`) and is
+pinned by its real path in the approval: changing the list shows
+`+ writable directory ...` and revokes the server until you approve
+again. A directory the agent can write, one that holds an agent-writable
+mount, or one that holds any file of the pinned command is refused
+(`mcp_command_writable`). The agent's `tools/list` shows only the tools
+`tools.allow` and `tools.deny` leave it.
 
 The two layers are separate. NeuralSurgeon's `--policy` file still bounds
 every surgery it accepts (operations, value ranges, parameter globs, the

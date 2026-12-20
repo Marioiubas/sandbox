@@ -137,3 +137,4 @@ Upholds I1 (names, not secrets; sentinels only), I4 (a request only narrows), I8
   - Fixtures: `code/docs/contracts/execution-v1/`.
   - Tests: as above. macOS 26 locally; Linux via CI.
 - 2026-12-20: extended by [[ADR-055 Effective-Policy Identity in the Execution Contract]]: optional `restrictions_digest` and `effective_policy_digest`, `broker exec --plan`, and the enforced identity on the result. `policy_digest` is unchanged.
+- 2026-12-20: results name the executable and carry an evidence digest; every failure reason has a class, and a command that does not resolve is refused (`executable_missing`) rather than reported as a failing workload ([[ADR-060 Execution Evidence and Training Workloads]]).

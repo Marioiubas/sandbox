@@ -24,16 +24,16 @@ pub const PART_MANIFEST: &str = "part-manifest";
 pub const OBLIGATIONS: &str = "obligations";
 pub const DECISION_HISTORY: &str = "decision-history";
 
-fn s(out: &mut Vec<u8>, x: &str) {
+pub(crate) fn s(out: &mut Vec<u8>, x: &str) {
     out.extend_from_slice(&(x.len() as u32).to_be_bytes());
     out.extend_from_slice(x.as_bytes());
 }
 
-fn count(out: &mut Vec<u8>, n: usize) {
+pub(crate) fn count(out: &mut Vec<u8>, n: usize) {
     out.extend_from_slice(&(n as u32).to_be_bytes());
 }
 
-fn digest(domain: &str, body: &[u8]) -> String {
+pub(crate) fn digest(domain: &str, body: &[u8]) -> String {
     let mut pre = Vec::new();
     s(&mut pre, SCHEME);
     s(&mut pre, domain);

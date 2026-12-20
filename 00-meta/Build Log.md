@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-14
+updated: 2026-12-20
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -621,3 +621,17 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Constraints unchanged:** every obligated request is still refused; P0a, P0b, G-SEC and G-CRYPTO are preserved; PR #5 stays in draft; ADR-058 is back to `proposal`, pending joint review.
 - **Tests:** `execspec::data_policy::tests::*` and `m5_composition::the_shared_contract_fixtures_hold` (38 fixtures); fuzz target `data_policy`. Workspace: 521 tests pass, clippy clean.
 
+### 2026-12-20: Phase 5, NeuralSurgeon end to end, execution evidence and training workloads
+
+- **Milestone:** Noetform Boundary roadmap Phase 5 (Sandbox side). Phases 6 to 10 not started.
+- **NeuralSurgeon ([[ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration]]):** the real `neuralsurgeon mcp` server (pinned commit, CPU torch) runs behind the MCP Guard in CI. Read-only diagnostics work. Surgery needs an exact approval, which runs once, and a session approval expires. NeuralSurgeon's own surgery policy still rejects an approved out-of-range call. New pieces:
+  - `[mcp.*] writable` directories, pinned in the approved manifest;
+  - `tools/list` filtered by the allowlist;
+  - float-argument approvals recorded as exact JSON.
+- **Execution evidence ([[ADR-060 Execution Evidence and Training Workloads]]):** results gain `executable` (argv[0] and its `#!` interpreter by digest) and `evidence_digest` (`noetform.digest/v1`, domain `exec-evidence`, also on the stop row). Every failure reason has a class; only `workload` is a verdict. A command that does not resolve is refused with `executable_missing`. The Python reference and vectors are reproduced in Rust.
+- **Training workloads:** a synthetic fine-tune runs through `broker exec`. It reads only its digest-bound checkpoint, cannot read another tenant's checkpoint in the host-denied store, cannot write the store or reach the network, and exports only declared outputs by digest. No claim is made that isolation prevents memorisation or leakage through weights.
+- **Not changed:** CodeProof, NeuralSurgeon, IntelligenceOS and AegisQ repositories; PR #5 and IntelligenceOS PR #15 stay in draft; no acceptance pins.
+- **Tests:** `m5_neuralsurgeon::*`, `m5_training::*`, `exec::identity::tests::*`, `every_failure_reason_is_classified`, `the_digest_encoding_matches_the_cross_language_vectors`, `writable_directories_are_pinned_and_never_overlap_the_agent_or_the_command`, `a_call_with_float_arguments_can_be_approved_and_is_recorded`.
+- **CI:** green on Linux (ubuntu-22.04, 24.04) and macOS (15, 26), the `neuralsurgeon` job included, at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357). ADR-059 and ADR-060 set to `built`. PR #6 is a draft stacked on #5 and is not merged.
+- **CodeProof:** draft https://github.com/Marioiubas/codeproof/pull/50 (unmerged). A `failed` result counts as a failing test only for a `workload` reason, and the report records `broker_evidence`. 526 CodeProof tests pass, and its brokered tests pass against this broker. Limit: `sh -c` hides a missing test tool behind exit 127.
+- **CodeProof merged:** https://github.com/Marioiubas/codeproof/pull/50 (4ef6394), CI green. Only `workload` reasons are failing tests, and evidence is checked. Writing evidence into the report was dropped: cargo-semver-checks flags a new public `TestRunSummary` field as breaking, so it waits for CodeProof's next breaking release. No CodeProof release was made.

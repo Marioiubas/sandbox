@@ -309,6 +309,7 @@ mod review_tests {
             _launch_thread: Default::default(),
             stop_detail: None,
             effective: None,
+            executable: None,
             cgroup: None,
         };
         let mut child = running.take_child().unwrap();

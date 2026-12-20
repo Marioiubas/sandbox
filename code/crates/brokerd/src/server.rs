@@ -343,12 +343,13 @@ impl Server {
                 revoked,
                 usage: running.cgroup.as_ref().map(|c| c.usage()),
             };
-            crate::exec::result(r, &end, running.effective.as_ref())
+            crate::exec::result(r, &end, running.effective.as_ref(), running.executable.as_ref())
         });
         if let Some(res) = &result {
             running.stop_detail = Some(json!({
                 "state": res.state, "failure": res.failure, "outputs": res.outputs,
                 "effective_policy": res.effective_policy_digest, "usage": res.usage,
+                "executable": res.executable, "evidence_digest": res.evidence_digest,
             }));
         }
         // Tear down and flush `session.stop` before reporting the exit, so the

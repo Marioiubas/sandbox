@@ -62,9 +62,15 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// The command's pin now, if it may start.
-    pub fn check(&self, argv: &[String], cwd: &Path) -> Result<Value, Refusal> {
-        let now = pin(argv, cwd, &|p| self.agent_fs.is_writable(p))?;
+    /// The command's pin now, if it may start. `writable` is the server's
+    /// own writable directories (ADR-059): pinned with the command, so a
+    /// new one is an authority change the user approves.
+    pub fn check(&self, argv: &[String], cwd: &Path, writable: &[String]) -> Result<Value, Refusal> {
+        let mut now = pin(argv, cwd, &|p| self.agent_fs.is_writable(p))?;
+        let dirs = writable_dirs(writable, &self.agent_fs, &now, cwd)?;
+        if !dirs.is_empty() {
+            now["writable"] = Value::Object(dirs);
+        }
         match &self.approved {
             Some(a) if *a != now => Err(Refusal::Changed(now)),
             _ => Ok(now),
@@ -109,6 +115,50 @@ pub fn pin(argv: &[String], cwd: &Path, writable: &dyn Fn(&Path) -> bool) -> Res
         }
     }
     Ok(json!({"argv": argv, "files": files}))
+}
+
+/// The server's writable directories, resolved: each must exist and be a
+/// directory, and none may overlap a writable mount of the agent session
+/// (the agent could then plant what the server acts on, such as a surgery
+/// command in a run's control inbox, past every approval) or contain a
+/// file the command names (the server could rewrite its own code).
+fn writable_dirs(
+    writable: &[String],
+    agent_fs: &CompiledFsPolicy,
+    pin: &Value,
+    cwd: &Path,
+) -> Result<Map<String, Value>, Refusal> {
+    let mut out = Map::new();
+    for w in writable {
+        let (visited, real) = walk(Path::new(w));
+        let real = real.filter(|r| r.is_dir()).ok_or_else(|| {
+            Refusal::Unpinnable(format!("the server's writable directory {w:?} is not an existing directory"))
+        })?;
+        if let Some(v) = visited.iter().find(|v| agent_fs.is_writable(v)) {
+            return Err(Refusal::Writable(format!(
+                "the server's writable directory {w:?} ({}) is inside a writable mount of the agent session",
+                v.display()
+            )));
+        }
+        if let Some(m) = agent_fs.writable.iter().find(|m| m.starts_with(&real)) {
+            return Err(Refusal::Writable(format!(
+                "the server's writable directory {w:?} contains a writable mount of the agent session ({})",
+                m.display()
+            )));
+        }
+        let names = pin["files"].as_object().map(|f| f.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+        for name in names {
+            let p = if Path::new(&name).is_absolute() { PathBuf::from(&name) } else { cwd.join(&name) };
+            let (seen, file) = walk(&p);
+            if seen.iter().chain(file.iter()).any(|f| f.starts_with(&real)) {
+                return Err(Refusal::Writable(format!(
+                    "the server's writable directory {w:?} contains {name:?}, which its command names"
+                )));
+            }
+        }
+        out.insert(real.display().to_string(), "write".into());
+    }
+    Ok(out)
 }
 
 fn hash(p: &Path) -> Result<String, Refusal> {

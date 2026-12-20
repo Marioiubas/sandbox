@@ -139,12 +139,12 @@ fn the_gate_refuses_a_command_that_differs_from_the_approved_one() {
     let argv: Vec<String> = vec![f.path(&f.tools.join("server")), f.path(&f.tools.join("srv.py"))];
     let fs = CompiledFsPolicy { writable: vec![f.repo.clone()], ..Default::default() };
     let open = Gate { agent_fs: Arc::new(fs.clone()), approved: None };
-    let approved = open.check(&argv, &f.cwd).expect("an unapproved server may start (to be seen)");
+    let approved = open.check(&argv, &f.cwd, &[]).expect("an unapproved server may start (to be seen)");
     let gate = Gate { agent_fs: Arc::new(fs), approved: Some(approved.clone()) };
-    assert_eq!(gate.check(&argv, &f.cwd), Ok(approved.clone()), "the approved content starts");
+    assert_eq!(gate.check(&argv, &f.cwd, &[]), Ok(approved.clone()), "the approved content starts");
     // The agent (or anyone) rewrites the script: the start is refused.
     std::fs::write(f.tools.join("srv.py"), "print('rewritten')\n").unwrap();
-    match gate.check(&argv, &f.cwd) {
+    match gate.check(&argv, &f.cwd, &[]) {
         Err(Refusal::Changed(now)) => {
             let (a, n) = (
                 mcpguard::manifest::build(approved, Value::Null, vec![]).unwrap(),
@@ -157,5 +157,51 @@ fn the_gate_refuses_a_command_that_differs_from_the_approved_one() {
     }
     // A writable path is refused even before any approval.
     let in_repo = vec![argv[0].clone(), f.path(&f.repo.join("x.py"))];
-    assert!(matches!(open.check(&in_repo, &f.cwd), Err(Refusal::Writable(_))));
+    assert!(matches!(open.check(&in_repo, &f.cwd, &[]), Err(Refusal::Writable(_))));
+}
+
+/// ADR-059: a server's writable directories are pinned with its command
+/// (adding one is an authority change shown in the diff), and refused when
+/// they overlap the agent session's writable mounts or the command's files.
+#[test]
+fn writable_directories_are_pinned_and_never_overlap_the_agent_or_the_command() {
+    let f = fx();
+    let runs = f.root.join("runs");
+    std::fs::create_dir(&runs).unwrap();
+    let argv: Vec<String> = vec![f.path(&f.tools.join("server")), f.path(&runs)];
+    let fs = CompiledFsPolicy { writable: vec![f.repo.clone()], ..Default::default() };
+    let open = Gate { agent_fs: Arc::new(fs.clone()), approved: None };
+    let without = open.check(&argv, &f.cwd, &[]).unwrap();
+    assert!(without.get("writable").is_none(), "no key without writable directories: earlier pins stay valid");
+    let with = open.check(&argv, &f.cwd, &[f.path(&runs)]).unwrap();
+    assert_eq!(with["writable"], serde_json::json!({f.path(&runs): "write"}));
+    let gate = Gate { agent_fs: Arc::new(fs), approved: Some(without.clone()) };
+    match gate.check(&argv, &f.cwd, &[f.path(&runs)]) {
+        Err(Refusal::Changed(now)) => {
+            let (a, n) = (
+                mcpguard::manifest::build(without, Value::Null, vec![]).unwrap(),
+                mcpguard::manifest::build(now, Value::Null, vec![]).unwrap(),
+            );
+            assert_eq!(mcpguard::manifest::changes(&a, &n), vec![format!("+ writable directory {}", f.path(&runs))]);
+        }
+        other => panic!("a new writable directory needs approval: {other:?}"),
+    }
+    // Inside the agent's project, containing it, containing the command,
+    // missing, or a file: refused.
+    let inside = f.repo.join("runs");
+    std::fs::create_dir(&inside).unwrap();
+    for (w, writable) in [(f.path(&inside), true), (f.path(&f.root), true), (f.path(&f.tools), true)] {
+        assert_eq!(
+            matches!(open.check(&argv, &f.cwd, std::slice::from_ref(&w)), Err(Refusal::Writable(_))),
+            writable,
+            "{w}"
+        );
+    }
+    for w in [f.path(&f.root.join("nope")), f.path(&f.tools.join("srv.py"))] {
+        assert!(matches!(open.check(&argv, &f.cwd, std::slice::from_ref(&w)), Err(Refusal::Unpinnable(_))), "{w}");
+    }
+    // A link into the agent's project is followed.
+    let link = f.root.join("link");
+    symlink(&inside, &link).unwrap();
+    assert!(matches!(open.check(&argv, &f.cwd, &[f.path(&link)]), Err(Refusal::Writable(_))));
 }

@@ -64,7 +64,7 @@ credentials stay in the broker and reach the workload as sentinels.
 `input_missing`, `input_mismatch`, `output_invalid`, `launch_refused`,
 `restrictions_mismatch`, `effective_policy_mismatch`, `capability_invalid`,
 `capability_exceeded`, `obligation_unverified`, `data_policy_missing`,
-`data_policy_rejected`, `nonzero_exit`,
+`data_policy_rejected`, `executable_missing`, `nonzero_exit`,
 `signalled`, `deadline`, `cancelled`, `broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
@@ -160,6 +160,40 @@ The broker checks, in order:
 
 Digests use the `noetform.digest/v1` encoding in [`../restrictions-v2/`](../restrictions-v2/README.md), which also holds the shared interface, schemas, test vectors and fixtures.
 
+## Execution evidence (ADR-060, feature `exec_evidence/v1`)
+
+A verification backend (such as CodeProof) must not count a run that never
+happened as a failing test. Each `failure.reason` belongs to one class:
+
+| Class | Reasons | Is it a verdict about the workload? |
+|---|---|---|
+| `workload` | `nonzero_exit`, `signalled`, `output_invalid` | Yes: it ran and failed. |
+| `limit` | `memory_limit`, `deadline` | No: it did not finish. |
+| `cancelled` | `cancelled`, `revoked` | No: it did not finish. |
+| `host` | `isolation_unavailable`, `gpu_isolation_unsupported`, `limit_unsupported`, `launch_refused`, `broker_unavailable` | No: this host cannot run it as asked. |
+| `request` | every other reason, including `executable_missing` | No: nothing ran. |
+
+`succeeded` and the `workload` class are verdicts; nothing else is.
+
+A result of a request that ran also carries:
+
+- `executable`: the file `argv[0]` resolved to on the session's `PATH`
+  (symbolic links followed), its SHA-256 in bare hex as for inputs and
+  outputs, and the interpreter its `#!` line names, if any. The broker
+  hashes them just before the start. A command that does not resolve is
+  refused with `executable_missing`.
+- `evidence_digest`: one `noetform.digest/v1` digest, domain
+  `exec-evidence`, over the request's ids and `argv`, the session id, the
+  executable, the verified `inputs`, the effective-policy digest (which
+  names the restrictions in force), the end state, the exit code or
+  signal, and the declared outputs. The same digest is on the session's
+  hash-chained `session.stop` row. The reference is `exec_evidence` in
+  [`../restrictions-v2/reference/digest.py`](../restrictions-v2/reference/digest.py);
+  vectors `exec-evidence-*` are in `digest-vectors.json`.
+
+The digest binds what ran. It is not signed (that waits for G-CRYPTO), and
+a file the workload may write can change after it was hashed.
+
 ## Limits of what this gives you
 
 - The process sandbox shares the host kernel. It is not a boundary for
@@ -168,3 +202,7 @@ Digests use the `noetform.digest/v1` encoding in [`../restrictions-v2/`](../rest
   as a whole.
 - A workload can misuse whatever the request grants it. The broker records
   that use; it does not prevent it.
+- For training and evaluation workloads: process isolation limits what a
+  workload can read, write and reach while it runs. It does not prevent a
+  model from memorising its training data, or that data leaking later
+  through the weights it exports.

@@ -23,6 +23,7 @@ pub use capability::{
 };
 pub mod data_policy;
 mod effective;
+pub mod evidence;
 mod limits;
 pub use limits::{Enforcement, LimitSupport, ResourceUsage};
 mod validate;
@@ -47,6 +48,8 @@ pub mod features {
     pub const RESTRICTIONS_V2: &str = "restrictions/v2";
     /// `data_policy` on a request (ADR-058): checked; obligations refused.
     pub const DATA_POLICY: &str = "data_policy/v1";
+    /// Results carry the executable identity and an evidence digest (ADR-060).
+    pub const EXEC_EVIDENCE: &str = "exec_evidence/v1";
 }
 
 /// The only contract version this crate reads and writes.
@@ -268,6 +271,20 @@ pub enum State {
     Error,
 }
 
+impl State {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            State::Refused => "refused",
+            State::Succeeded => "succeeded",
+            State::Failed => "failed",
+            State::Cancelled => "cancelled",
+            State::TimedOut => "timed_out",
+            State::Expired => "expired",
+            State::Error => "error",
+        }
+    }
+}
+
 /// Why, in a stable code a scheduler can act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -310,6 +327,10 @@ pub enum FailureReason {
     /// The request's data-policy route is incomplete, contradictory or not
     /// from an accepted authority and format (ADR-058).
     DataPolicyRejected,
+    /// `argv[0]` does not resolve to an executable regular file on the
+    /// request's `PATH` (ADR-060): refused, never run and reported as a
+    /// failing workload.
+    ExecutableMissing,
     /// The session's capability (or an ancestor) was revoked while it ran.
     Revoked,
     NonzeroExit,
@@ -365,6 +386,13 @@ pub struct ExecutionResult {
     /// What the session used, when it ran with aggregate limits (ADR-056).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ResourceUsage>,
+    /// What `argv[0]` was when it started (ADR-060); absent on a refusal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable: Option<evidence::Executable>,
+    /// [`evidence::digest`] of this result and its request (ADR-060),
+    /// also on the session's audit stop row; absent on a refusal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_digest: Option<String>,
 }
 
 impl ExecutionResult {
@@ -386,6 +414,8 @@ impl ExecutionResult {
             effective_policy: None,
             effective_policy_digest: None,
             usage: None,
+            executable: None,
+            evidence_digest: None,
         }
     }
 }

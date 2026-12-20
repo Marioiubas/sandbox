@@ -5048,5 +5048,51 @@
       "broker.restrictions/v2"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration.md",
+    "title": "ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "An [mcp.NAME] server may name `writable` directories. Each is resolved when the command is pinned, recorded in the approved manifest (a change revokes it), and refused if the agent can write to it, if it holds an agent-writable mount, or if it holds a file of the pinned command. tools/list shows only the tools the policy allows. Per-call approvals of calls with float arguments are recorded as exact JSON text. The real NeuralSurgeon MCP server runs end to end in CI: read-only diagnostics, exact surgery approvals that expire, and NeuralSurgeon's own surgery policy still applied.",
+    "links_to": [
+      "ADR-047 MCP Pin Covers What Reaches the Agent",
+      "ADR-051 MCP Tool Allowlists and Per-Call Approvals",
+      "MCP Guard",
+      "I3 Probabilistic Components Only Narrow",
+      "I5 Config Outside Writable Mounts",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 5 (owner-authorized 2026-12-20); tests listed in the ADR.",
+    "aliases": [
+      "ADR-059",
+      "mcp writable",
+      "NeuralSurgeon integration"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-060 Execution Evidence and Training Workloads.md",
+    "title": "ADR-060 Execution Evidence and Training Workloads",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "broker.exec/v1 results gain `executable` (argv[0] resolved and hashed right before the start, with its #! interpreter) and `evidence_digest` (noetform.digest/v1, domain exec-evidence, over ids, argv, executable, verified inputs, effective policy, end state and outputs; also on the hash-chained stop row). Every failure reason has a class; only `workload` (with success) is a verdict, so a verifier such as CodeProof never counts a refusal or a missing command as a failing test. A command that does not resolve is refused (`executable_missing`). Training and evaluation run through broker exec with digest-bound checkpoints, a host-denied checkpoint store, no network and declared outputs only.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-055 Effective-Policy Identity in the Execution Contract",
+      "ADR-058 Restrictive Policy Composition",
+      "I2 Fail-Closed Launch",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 5 (owner-authorized 2026-12-20); tests listed in the ADR.",
+    "aliases": [
+      "ADR-060",
+      "exec_evidence/v1",
+      "execution evidence",
+      "failure classes"
+    ],
+    "sources": []
   }
 ]

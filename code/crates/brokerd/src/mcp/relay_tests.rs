@@ -142,7 +142,13 @@ fn what_is_not_granted_or_not_strict_is_refused_and_logged() {
     // Answered from the pinned state, never forwarded.
     let (to_agent, to_server) = r.on_agent(&frame(json!({"jsonrpc": "2.0", "id": 6, "method": "tools/list"})));
     assert!(to_server.is_none());
-    assert_eq!(to_agent.unwrap()["result"]["tools"].as_array().unwrap().len(), 3);
+    let names: Vec<String> = to_agent.unwrap()["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str().map(String::from))
+        .collect();
+    assert_eq!(names, ["post", "read"], "a denied tool (merge) is not listed (ADR-059)");
 }
 
 #[test]
@@ -445,6 +451,15 @@ tools.approve = ["post"]
 "#,
     );
     let mut r = relay(&f, Pin::Pinned(manifest()));
+    let (list, s) = r.on_agent(&frame(json!({"jsonrpc": "2.0", "id": 0, "method": "tools/list"})));
+    assert!(s.is_none());
+    let names: Vec<&str> = list.as_ref().unwrap()["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names, ["post", "read"], "merge is pinned but not allowed, so it is not listed");
     let (a, s) = r.on_agent(&call(1, "read"));
     assert!(a.is_none() && s.is_some(), "an allowed tool runs");
     let (a, s) = r.on_agent(&call(2, "merge"));

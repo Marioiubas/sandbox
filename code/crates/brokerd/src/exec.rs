@@ -94,6 +94,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
             execspec::features::CAPABILITY.into(),
             execspec::features::RESTRICTIONS_V2.into(),
             execspec::features::DATA_POLICY.into(),
+            execspec::features::EXEC_EVIDENCE.into(),
         ],
     }
 }
@@ -376,7 +377,12 @@ pub struct Ending {
 
 /// The result: state from how it ended, and the declared outputs' digests
 /// (a missing, linked or non-regular output fails a run that exited 0).
-pub fn result(req: &ExecutionRequest, end: &Ending, effective: Option<&EffectivePolicy>) -> ExecutionResult {
+pub fn result(
+    req: &ExecutionRequest,
+    end: &Ending,
+    effective: Option<&EffectivePolicy>,
+    executable: Option<&execspec::evidence::Executable>,
+) -> ExecutionResult {
     let failure = |reason, message: String| Some(Failure { reason, message });
     let (mut state, mut fail) = match end.ended_by {
         Some(State::Cancelled) if end.revoked => {
@@ -412,7 +418,7 @@ pub fn result(req: &ExecutionRequest, end: &Ending, effective: Option<&Effective
             }
         }
     }
-    ExecutionResult {
+    let mut res = ExecutionResult {
         version: VERSION.into(),
         workspace_id: req.workspace_id.clone(),
         workload_id: req.workload_id.clone(),
@@ -434,8 +440,15 @@ pub fn result(req: &ExecutionRequest, end: &Ending, effective: Option<&Effective
             cpu_usec: u.cpu_usec,
             cpu_throttled_periods: u.cpu_throttled_periods,
         }),
-    }
+        executable: executable.cloned(),
+        evidence_digest: None,
+    };
+    // Bound to what ran (ADR-060); on the stop row too.
+    res.evidence_digest = Some(execspec::evidence::digest(req, &res));
+    res
 }
+
+pub mod identity;
 
 #[cfg(test)]
 mod tests;

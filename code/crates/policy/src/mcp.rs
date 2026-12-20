@@ -19,6 +19,13 @@ pub struct McpServerConfig {
     pub egress: Vec<EgressEntry>,
     #[serde(default)]
     pub tools: McpTools,
+    /// Directories the server's own sandbox may write besides its fresh
+    /// working directory, such as NeuralSurgeon's runs directory (its
+    /// journal and a live run's control inbox). Absolute; part of the
+    /// approved manifest; refused when one overlaps a writable mount of the
+    /// agent session or a file the command names (ADR-059).
+    #[serde(default)]
+    pub writable: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -65,6 +72,14 @@ pub fn validate(servers: &BTreeMap<String, McpServerConfig>) -> Result<(), Strin
         }
         if s.command.iter().any(|a| a.contains('\0')) {
             return Err(format!("mcp.{name}: command contains a NUL byte"));
+        }
+        for w in &s.writable {
+            let p = std::path::Path::new(w);
+            let normal =
+                p.components().all(|c| matches!(c, std::path::Component::RootDir | std::path::Component::Normal(_)));
+            if !p.is_absolute() || !normal || p.parent().is_none() || w.contains('\0') {
+                return Err(format!("mcp.{name}: writable {w:?} must be an absolute path below / without . or .."));
+            }
         }
         let allow = s.tools.allow.iter().flatten();
         for t in

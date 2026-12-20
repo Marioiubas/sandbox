@@ -171,14 +171,14 @@ fn results_follow_the_ending() {
         revoked: false,
         usage: None,
     };
-    let ok = result(&r, &end(Some(0), None, None), None);
+    let ok = result(&r, &end(Some(0), None, None), None, None);
     assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
-    assert_eq!(result(&r, &end(Some(3), None, None), None).state, State::Failed);
-    assert_eq!(result(&r, &end(None, Some(9), None), None).failure.unwrap().reason, FailureReason::Signalled);
-    assert_eq!(result(&r, &end(None, Some(9), Some(State::Cancelled)), None).state, State::Cancelled);
-    assert_eq!(result(&r, &end(None, Some(9), Some(State::TimedOut)), None).state, State::TimedOut);
+    assert_eq!(result(&r, &end(Some(3), None, None), None, None).state, State::Failed);
+    assert_eq!(result(&r, &end(None, Some(9), None), None, None).failure.unwrap().reason, FailureReason::Signalled);
+    assert_eq!(result(&r, &end(None, Some(9), Some(State::Cancelled)), None, None).state, State::Cancelled);
+    assert_eq!(result(&r, &end(None, Some(9), Some(State::TimedOut)), None, None).state, State::TimedOut);
     r.outputs = vec![OutputSpec { path: "absent".into() }];
-    let missing = result(&r, &end(Some(0), None, None), None);
+    let missing = result(&r, &end(Some(0), None, None), None, None);
     assert_eq!((missing.state, missing.failure.unwrap().reason), (State::Failed, FailureReason::OutputInvalid));
 }
 
@@ -287,7 +287,7 @@ fn the_result_names_the_identity() {
         revoked: false,
         usage: None,
     };
-    let res = result(&r, &end, Some(&eff));
+    let res = result(&r, &end, Some(&eff), None);
     assert_eq!(res.effective_policy_digest, Some(eff.digest()));
     assert_eq!(res.effective_policy.as_ref(), Some(&eff));
 }
@@ -316,7 +316,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         revoked: false,
         usage: Some(usage),
     };
-    let res = result(&r, &end, None);
+    let res = result(&r, &end, None, None);
     assert_eq!((res.state, res.failure.unwrap().reason), (State::Failed, FailureReason::MemoryLimit));
     let u = res.usage.unwrap();
     assert_eq!((u.oom_kills, u.memory_peak_bytes), (1, Some(64 << 20)));
