@@ -4,7 +4,7 @@ aliases: ["ADR-061", "console/v1", "broker.events/v1", "broker events", "scoped 
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/integration, invariant/i1, invariant/i3, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -20,7 +20,7 @@ superseded_by:
 
 ## Status
 
-Proposal (2026-12-20). This is Phase 6 of the Noetform Boundary roadmap, "IntelligenceOS console integration":
+Built (2026-12-20; CI green at ba1476e). This is Phase 6 of the Noetform Boundary roadmap, "IntelligenceOS console integration":
 
 - "Extend broker.evidence/v1 through versioned interfaces."
 - "Support authenticated event streams, operator approvals, scoped session revocation, capability reporting and reliable lifecycle telemetry."
@@ -132,3 +132,4 @@ Neither contains a secret.
     - `approvals::tests::an_operator_can_deny_and_both_decisions_name_the_operator`;
     - `cmd::events::tests::nothing_but_listed_fields_leaves_for_any_kind`;
     - conformance `m6_console::an_operator_revokes_an_attempt_and_the_console_sees_it` (a real daemon: revoke a running attempt, refuse the retry, stream it, resume, reject a foreign cursor).
+- 2026-12-20: status `built`: CI green on Linux (ubuntu-22.04, 24.04) and macOS (15, 26) at ba1476e (https://github.com/Marioiubas/sandbox/actions/runs/50620820548).
