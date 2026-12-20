@@ -121,10 +121,10 @@ fn refusals_are_results_and_run_nothing() {
         ("field", Box::new(|r| r["sudo"] = json!(true)), FailureReason::InvalidRequest),
         ("secret", Box::new(|r| r["env"] = json!({"AWS_SECRET_ACCESS_KEY": "x"})), FailureReason::SecretEnvironment),
     ];
-    if let Some(name) = unenforced {
+    if let Some((name, value)) = unenforced {
         cases.push((
             "unenforced",
-            Box::new(move |r| r["limits"] = json!({ name: 64u64 << 20 })),
+            Box::new(move |r| r["limits"] = json!({ name: value })),
             FailureReason::LimitUnsupported,
         ));
     } else {
