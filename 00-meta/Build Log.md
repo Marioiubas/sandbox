@@ -662,3 +662,5 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Not changed:** the `broker.exec/v1` schema (the tier names were already reserved), IntelligenceOS, CodeProof, NeuralSurgeon and AegisQ. PRs 5, 6, 7 and IntelligenceOS PR 15 stay in draft.
 - **Tests:** `exec::tests::a_request_runs_only_in_the_tier_it_names`, `exec::tests::an_unsupported_host_offers_no_tier`, and `m5_exec::*` (now also refuses `container` end to end). CI test matrix green on PR 8 (https://github.com/Marioiubas/sandbox/pull/8); `isolation-bench` run 50627726777.
 - **Open questions:** the secondary gVisor start figure is confirmed on CI; Firecracker cold start, snapshot restore, Cloud Hypervisor and Apple VZ are still open ([[Open Questions and Unverified Claims]]).
+
+- **2026-12-20, ADR-062 built:** CI green on every job of PR 8 at `ee6ab8b`.
