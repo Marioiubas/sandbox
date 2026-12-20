@@ -601,3 +601,8 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - `m5_composition::{…, a_required_overlay_that_is_missing_refuses_every_session, the_shared_contract_fixtures_hold}`;
   - new fuzz target `obligations` (in fuzz-smoke and nightly);
   - workspace: 520 tests pass, clippy clean.
+
+### 2026-12-20: ADR-057 and ADR-058 built
+
+- [[ADR-057 Delegated Capabilities and Bound Approvals]]: CI green on Linux and macOS (PR #4, merged to main).
+- [[ADR-058 Restrictive Policy Composition]]: CI green on Linux and macOS after the I-24 correction (PR #5 at 12db7e5).

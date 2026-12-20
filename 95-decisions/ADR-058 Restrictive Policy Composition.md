@@ -4,7 +4,7 @@ aliases: ["ADR-058", "broker.restrictions/v2", "broker.obligations/v1", "restric
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/integration, topic/policy, invariant/i3, invariant/i4, invariant/i5, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -20,7 +20,7 @@ superseded_by:
 
 ## Status
 
-Proposal (2026-12-20). This is Phase 4 of the Noetform Boundary roadmap, Sandbox side only. Revised the same day against AegisQ `dev/2.x` at `16260a7`: the first version was written from `37622d3`, which predates Option B and I-24, and it got reroute wrong (see "Correction"). It moves to `built` when CI passes on Linux and macOS. Nothing in AegisQ or IntelligenceOS was changed.
+Built (2026-12-20): CI passed on Linux (ubuntu-22.04, 24.04) and macOS (15, 26), fuzz-smoke included, at 12db7e5 (https://github.com/Marioiubas/sandbox/pull/5). Was proposal (2026-12-20). This is Phase 4 of the Noetform Boundary roadmap, Sandbox side only. Revised the same day against AegisQ `dev/2.x` at `16260a7`: the first version was written from `37622d3`, which predates Option B and I-24, and it got reroute wrong (see "Correction"). It moves to `built` when CI passes on Linux and macOS. Nothing in AegisQ or IntelligenceOS was changed.
 
 ## Context
 
@@ -160,3 +160,4 @@ All of them are synthetic. The conformance suite runs each one end to end throug
   - `transform_required` was removed.
   - Added `[restrictions] required` (C-1), and `broker restrictions approve` now creates the state directory on a fresh host.
   - Added the shared interface draft and its fixtures (`code/docs/contracts/restrictions-v2/`) and the `obligations` fuzz target.
+- 2026-12-20: CI green on Linux and macOS at 12db7e5 (https://github.com/Marioiubas/sandbox/pull/5); status set to built.

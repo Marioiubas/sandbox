@@ -4,7 +4,7 @@ aliases: ["ADR-057", "delegated capabilities", "broker.capability/v1", "bound ap
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/identity, topic/policy, topic/integration, invariant/i1, invariant/i3, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -20,7 +20,7 @@ superseded_by:
 
 ## Status
 
-Proposal (2026-12-20). This is Phase 3 of the Noetform Boundary roadmap. It moves to `built` when CI passes on Linux and macOS.
+Built (2026-12-20): CI passed on Linux (ubuntu-22.04, 24.04) and macOS (15, 26), fuzz-smoke included, at 3b71780 (https://github.com/Marioiubas/sandbox/pull/4). Was proposal (2026-12-20). This is Phase 3 of the Noetform Boundary roadmap. It moves to `built` when CI passes on Linux and macOS.
 
 ## Context
 
@@ -155,3 +155,4 @@ Tests: `policy::cedar::github_tests::an_approval_names_the_exact_body_and_commit
 
 - 2026-12-20: content binding added: HTTP body digests and git push target commits in approval keys; the approve view shows the body.
 - 2026-12-20: built on branch `phase3-delegated-authority`. Code: `code/crates/execspec/src/capability.rs`, `code/crates/brokerd/src/delegation.rs`, `code/crates/brokerd/src/approvals.rs`, `code/crates/policy/src/approvals.rs`, `code/crates/broker-cli/src/cmd/capability.rs`.
+- 2026-12-20: CI green on Linux and macOS at 3b71780 (https://github.com/Marioiubas/sandbox/pull/4); status set to built.
