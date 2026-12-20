@@ -100,6 +100,10 @@ impl SandboxBackend for SeatbeltBackend {
         "macos-seatbelt"
     }
 
+    fn tier(&self) -> Option<crate::Tier> {
+        Some(crate::Tier::Broker)
+    }
+
     fn probe(&self) -> anyhow::Result<BackendReport> {
         let mut layers = Vec::new();
         let present = self.sandbox_exec.is_file();

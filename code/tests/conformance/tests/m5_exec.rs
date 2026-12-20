@@ -109,6 +109,7 @@ fn refusals_are_results_and_run_nothing() {
     .map(|(name, value, _)| (name, value));
     let mut cases: Vec<Case> = vec![
         ("microvm", Box::new(|r| r["isolation"] = json!("microvm")), FailureReason::IsolationUnavailable),
+        ("container", Box::new(|r| r["isolation"] = json!("container")), FailureReason::IsolationUnavailable),
         ("native", Box::new(|r| r["isolation"] = json!("native")), FailureReason::IsolationUnavailable),
         ("gpu", Box::new(|r| r["limits"] = json!({"gpus": 1})), FailureReason::GpuIsolationUnsupported),
         (

@@ -22,6 +22,9 @@ pub mod container {
         fn name(&self) -> &'static str {
             "container"
         }
+        fn tier(&self) -> Option<crate::Tier> {
+            Some(crate::Tier::Container)
+        }
         fn probe(&self) -> anyhow::Result<BackendReport> {
             Ok(BackendReport {
                 backend: "container".into(),
@@ -51,6 +54,9 @@ pub mod vm {
         fn name(&self) -> &'static str {
             "vm"
         }
+        fn tier(&self) -> Option<crate::Tier> {
+            Some(crate::Tier::Microvm)
+        }
         fn probe(&self) -> anyhow::Result<BackendReport> {
             Ok(BackendReport {
                 backend: "vm".into(),
@@ -77,6 +83,11 @@ pub mod unsupported {
     impl SandboxBackend for Unsupported {
         fn name(&self) -> &'static str {
             "unsupported"
+        }
+        /// No tier: on an OS without a reviewed backend (Windows among
+        /// them) every request is refused, never run some other way.
+        fn tier(&self) -> Option<crate::Tier> {
+            None
         }
         fn probe(&self) -> anyhow::Result<BackendReport> {
             Ok(BackendReport {

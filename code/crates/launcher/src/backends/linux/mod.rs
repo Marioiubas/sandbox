@@ -38,6 +38,10 @@ impl SandboxBackend for LinuxBackend {
         "linux-native"
     }
 
+    fn tier(&self) -> Option<crate::Tier> {
+        Some(crate::Tier::Broker)
+    }
+
     #[cfg(not(target_os = "linux"))]
     fn probe(&self) -> anyhow::Result<BackendReport> {
         Ok(BackendReport {

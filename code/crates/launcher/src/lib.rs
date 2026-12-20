@@ -21,10 +21,27 @@ use std::path::PathBuf;
 
 pub use fs_compile::{CompiledFsPolicy, FsInputs};
 
+/// The isolation tier a backend provides (ADR-062). A backend provides
+/// exactly one, and a request runs only on a backend of the tier it names:
+/// no tier stands in for another, in either direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    /// The OS process sandbox with brokered egress (Seatbelt; bubblewrap,
+    /// seccomp and Landlock).
+    Broker,
+    /// A hardened container (a user-space kernel such as gVisor).
+    Container,
+    /// A microVM (a separate guest kernel, such as Firecracker).
+    Microvm,
+}
+
 /// Isolation backend. Must fail closed.
 pub trait SandboxBackend: Send + Sync {
     /// `"macos-seatbelt"` | `"linux-native"` | `"container"` | `"vm"`.
     fn name(&self) -> &'static str;
+    /// The tier this backend provides; `None` for one that runs nothing
+    /// (an unsupported OS). Deliberately no default.
+    fn tier(&self) -> Option<Tier>;
     /// Report every layer, required or optional, without side effects.
     fn probe(&self) -> anyhow::Result<BackendReport>;
     /// Start `spec.argv` inside the sandbox, or return `Err` without the

@@ -218,7 +218,8 @@ impl Daemon {
                 if params.profile.as_deref().is_some_and(|p| p != "default") || params.mode.is_some() {
                     return Err("broker exec runs in the default profile, in enforce mode".into());
                 }
-                let a = crate::exec::admit(&self.dirs, req, &cwd, crate::exec::now())?;
+                let tier = crate::exec::tier_of(self.backend.as_ref());
+                let a = crate::exec::admit_on(&self.dirs, req, &cwd, crate::exec::now(), tier)?;
                 // As the session will resolve it (ADR-060).
                 let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
                 executable =
