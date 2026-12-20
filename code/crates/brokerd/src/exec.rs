@@ -93,7 +93,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
             execspec::features::EFFECTIVE_POLICY.into(),
             execspec::features::CAPABILITY.into(),
             execspec::features::RESTRICTIONS_V2.into(),
-            execspec::features::OBLIGATIONS.into(),
+            execspec::features::DATA_POLICY.into(),
         ],
     }
 }
@@ -137,9 +137,6 @@ pub fn host_policy(dirs: &BrokerDirs) -> Result<(Vec<u8>, PolicyFile), Refusal> 
 
 pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) -> Result<Admitted, Refusal> {
     execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
-    // Data obligations the broker cannot verify refuse before anything else
-    // is looked at (ADR-058): nothing obligated runs.
-    execspec::obligations::admit(req).map_err(|(reason, m)| Refusal::new(reason, m))?;
     if req.isolation != Isolation::Broker {
         return Err(Refusal::new(
             FailureReason::IsolationUnavailable,
@@ -223,6 +220,15 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
         }
         narrowed.egress.push(e.clone());
     }
+    // Data-policy decisions (ADR-058): the route must be complete and
+    // accepted, and nothing obligated runs.
+    let rules = execspec::data_policy::HostRules {
+        required: full_policy.data_policy.required,
+        authorities: full_policy.data_policy.authorities.clone(),
+        formats: full_policy.data_policy.formats.clone(),
+        destinations: narrowed.egress.iter().map(|e| e.host.clone()).collect(),
+    };
+    execspec::data_policy::admit(req, &rules).map_err(|(reason, m)| Refusal::new(reason, m))?;
     for c in &req.credentials {
         let used = narrowed
             .egress

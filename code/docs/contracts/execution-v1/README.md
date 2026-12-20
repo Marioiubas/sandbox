@@ -37,7 +37,7 @@ result goes to `--result` (or stderr).
 | `restrictions_digest` | Optional. The restriction overlay you planned against: `sha256:<hex>` of its bytes (`broker capabilities` reports it), or `"none"`. Any other overlay refuses the request (`restrictions_mismatch`). |
 | `effective_policy_digest` | Optional. The effective-policy identity from `broker exec --plan`. A different identity at launch refuses the request (`effective_policy_mismatch`). |
 | `restrictions` | Optional. A `broker.restrictions/v2` overlay the workload carries (below). |
-| `obligations` | Optional. Request-specific data obligations (below). Any obligation refuses the request (`obligation_unverified`). |
+| `data_policy` | Optional. Data-policy decisions on the request's route, its payload manifest and any fulfilment evidence (below). Any effective obligation refuses the request (`obligation_unverified`). |
 
 A request **only narrows** the host's policy. It never carries a secret:
 credentials stay in the broker and reach the workload as sentinels.
@@ -63,7 +63,8 @@ credentials stay in the broker and reach the workload as sentinels.
 `secret_environment`, `workspace_invalid`, `workspace_in_repository`,
 `input_missing`, `input_mismatch`, `output_invalid`, `launch_refused`,
 `restrictions_mismatch`, `effective_policy_mismatch`, `capability_invalid`,
-`capability_exceeded`, `obligation_unverified`, `nonzero_exit`,
+`capability_exceeded`, `obligation_unverified`, `data_policy_missing`,
+`data_policy_rejected`, `nonzero_exit`,
 `signalled`, `deadline`, `cancelled`, `broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
@@ -131,18 +132,33 @@ What a v2 overlay contains (workload-persistent restrictions only):
 
 Only `stage: "static"` and `data: "synthetic"` are accepted for now. A v1 overlay in a request, or one with any other field (such as destination-bound obligations), is refused with `invalid_request`. The effective-policy identity names the carried overlay's digest (`task_restrictions_digest`).
 
-## Data obligations carried by a request (ADR-058, feature `obligations/v1`)
+## Data-policy decisions carried by a request (ADR-058, feature `data_policy/v1`)
 
-A data-policy authority (AegisQ) decides per request which transforms each data part needs. A request may carry those decisions as `"obligations": [ … ]`, one `broker.obligations/v1` set per decision on the request's route: the original destination's, and any reroute or kill-switch fallback's, which names the destination it left in `from`. The original destination's obligations survive the reroute: the broker merges every set by union (one obligation per part and kind, with the union of categories and flows), never only the last.
+A data-policy authority (AegisQ) decides per request which transforms each data part needs. IntelligenceOS assembles the route and puts it on the request as `"data_policy": {"version": "broker.data-policy/v1", "parts": [...], "decisions": [...], "evidence": [...]}`:
+- `parts` is the ordered payload manifest. Each part has an immutable request-scoped `id` and the `digest` of its bytes. The authority's part index `i` means `parts[i]`.
+- `decisions` holds one entry per authoritative decision on the route. Each entry has an `id`, `authority`, `decision_format`, `policy_digest`, `destination` and `route` (`direct`, `reroute` or `kill-switch-fallback`). A reroute or fallback also has `from`, naming the id of the decision it reroutes. Its `obligations` use the authority's per-part shape; an empty list is an authoritative "no obligation".
+- `evidence` is claimed fulfilment of the obligations.
 
-The broker applies no transforms and no authenticated fulfilment evidence exists yet, so **any request carrying an obligation is refused** with `obligation_unverified`, and the message says why:
-- no fulfilment evidence;
-- a reroute or fallback set whose origin's set is missing (its protections would be lost);
-- more than one final destination;
-- evidence that does not bind the exact request (`workload_id/attempt_id`), every obligated part's input and output digests, the policy digest, the final destination and the digest of the merged obligations;
-- evidence that binds all of those but is not authenticated (no verifier exists until the issuer's transformation and signing reviews pass).
+The broker checks, in order:
+1. **Presence.** `data_policy_missing` if the host requires a decision (`[data_policy] required = true`) and the request carries none. An empty `decisions` list is an omission.
+2. **The route.** `data_policy_rejected` unless all of these hold:
+   - the decisions form one chain from exactly one direct decision to exactly one final destination;
+   - every origin is present;
+   - there are no cycles, branches, disconnected decisions, duplicate ids or repeated destinations;
+   - every decision is from an authority and in a format the host accepts (`[data_policy] authorities`, `formats`; both empty by default, so nothing is accepted);
+   - a reroute is decided by the same authority under the same policy digest as its origin;
+   - the final destination is one the request may reach;
+   - every obligated part index has a manifest entry.
+3. **Obligations.** The original destination's obligations survive a reroute or fallback: the broker merges every decision's obligations by union. **Any effective obligation refuses the request** with `obligation_unverified`, since the broker applies no transforms and nothing can yet authenticate fulfilment. The message names the first gap:
+   - no evidence;
+   - evidence for another workload or attempt (evidence is reissued for a retry or relocation);
+   - an issuer that is not an accepted authority;
+   - a different payload manifest (a part reordered, replaced or changed);
+   - a missing part identity or a wrong input digest;
+   - a different decision history, final destination or effective obligations;
+   - otherwise, evidence that binds all of these but is not authenticated.
 
-A malformed set (unknown version, kind or route) is `invalid_request`. The shared interface and its fixtures are in [`../restrictions-v2/`](../restrictions-v2/README.md).
+Digests use the `noetform.digest/v1` encoding in [`../restrictions-v2/`](../restrictions-v2/README.md), which also holds the shared interface, schemas, test vectors and fixtures.
 
 ## Limits of what this gives you
 

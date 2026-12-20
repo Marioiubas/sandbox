@@ -4,8 +4,9 @@
 //! destination, a reroute target included; restrictions a `broker exec`
 //! request carries are enforced on a host with no overlay of its own
 //! (relocation); an isolation floor refuses a weaker tier instead of
-//! falling back; and every request-specific data obligation is refused
-//! until its fulfilment can be verified. The shared contract fixtures in
+//! falling back; a data-policy route must be complete and accepted, and
+//! every request-specific data obligation is refused until its fulfilment
+//! can be verified. The shared contract fixtures in
 //! `docs/contracts/restrictions-v2/fixtures` run here, each on a fresh host.
 
 use conformance::{Harness, Upstream, config_with_upstream};
@@ -145,7 +146,7 @@ fn the_shared_contract_fixtures_hold() {
             seen += 1;
         }
     }
-    assert!(seen >= 20, "only {seen} fixtures");
+    assert!(seen >= 38, "only {seen} fixtures");
 }
 
 fn run_fixture(fx: &Value) {
@@ -156,6 +157,16 @@ fn run_fixture(fx: &Value) {
             .to_string();
     if host["required"] == true {
         cfg.push_str("[restrictions]\nrequired = true\n");
+    }
+    let dp = &host["data_policy"];
+    if dp.is_object() {
+        let list = |k: &str| serde_json::to_string(&dp[k]).unwrap();
+        cfg.push_str(&format!(
+            "[data_policy]\nrequired = {}\nauthorities = {}\nformats = {}\n",
+            dp["required"] == true,
+            list("authorities"),
+            list("formats")
+        ));
     }
     let h = Harness::new(&cfg);
     if !host["overlay"].is_null() {

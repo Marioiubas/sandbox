@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.noetform.invalid/restrictions-v2/restrictions-v2.schema.json",
+  "title": "broker.restrictions/v2: workload-persistent restrictions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "issuer",
+    "id",
+    "source_digest",
+    "stage",
+    "data",
+    "persistent"
+  ],
+  "properties": {
+    "version": {
+      "const": "broker.restrictions/v2"
+    },
+    "issuer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "source_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "stage": {
+      "const": "static",
+      "description": "Only hand-written, explicitly approved restrictions until AegisQ P0a."
+    },
+    "data": {
+      "const": "synthetic",
+      "description": "Until AegisQ P0b."
+    },
+    "persistent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allow"
+      ],
+      "properties": {
+        "allow": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "host"
+            ],
+            "properties": {
+              "host": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              "ports": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              }
+            }
+          }
+        },
+        "min_isolation": {
+          "enum": [
+            "broker",
+            "container",
+            "microvm"
+          ]
+        }
+      }
+    }
+  }
+}

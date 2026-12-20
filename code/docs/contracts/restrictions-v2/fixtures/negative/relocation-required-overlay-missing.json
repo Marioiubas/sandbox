@@ -1,11 +1,20 @@
 {
   "name": "relocation-required-overlay-missing",
   "covers": "relocation",
-  "description": "The host requires an overlay ([restrictions] required) and has none: refused, not run unrestricted.",
+  "description": "The host requires an overlay and has none: refused, not run unrestricted.",
   "host": {
     "overlay": null,
     "approve": false,
-    "required": true
+    "required": true,
+    "data_policy": {
+      "required": false,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
   },
   "request": {},
   "expect": {

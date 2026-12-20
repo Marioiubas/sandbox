@@ -1,0 +1,232 @@
+{
+  "scheme": "noetform.digest/v1",
+  "vectors": [
+    {
+      "name": "manifest-empty",
+      "kind": "manifest",
+      "input": [],
+      "digest": "sha256:4eef391b8338019078e8238f63cf97df14f4d2d194532149ca67e85d29ef1a01"
+    },
+    {
+      "name": "manifest-two-parts",
+      "kind": "manifest",
+      "input": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "digest": "sha256:f07590521e24a13cbf4faa9cfffab0c47b7b76e287523ba2c1b51022d929451b"
+    },
+    {
+      "name": "manifest-reordered",
+      "kind": "manifest",
+      "input": [
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        },
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        }
+      ],
+      "digest": "sha256:9584007aee1d6d680c495a8ad572d39b6b353921bd692e91088d03bc2f9545bb"
+    },
+    {
+      "name": "manifest-unicode-id",
+      "kind": "manifest",
+      "input": [
+        {
+          "id": "pärt-ü",
+          "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+        }
+      ],
+      "digest": "sha256:4d61ccf504234ed64c11e8d8443489721d432cca479d4b57f669d7fadd260cc1"
+    },
+    {
+      "name": "obligations-empty",
+      "kind": "obligations",
+      "input": [],
+      "digest": "sha256:9baa5832b72bfb6976f0274ee37520066e1352b6518fb01e6c1ba717f2395f06"
+    },
+    {
+      "name": "obligations-union",
+      "kind": "obligations",
+      "input": [
+        {
+          "part": 0,
+          "kind": "redact",
+          "categories": [
+            "pii.email"
+          ],
+          "flows": [
+            "flow.email"
+          ]
+        },
+        {
+          "part": 0,
+          "kind": "redact",
+          "categories": [
+            "pci.pan"
+          ],
+          "flows": [
+            "flow.pan"
+          ]
+        },
+        {
+          "part": 1,
+          "kind": "drop-field",
+          "flows": [
+            "flow.ssn"
+          ]
+        }
+      ],
+      "digest": "sha256:b9af82193b74b34c0a356018675ad7809b34c438a47611b1080646757e46899c"
+    },
+    {
+      "name": "obligations-union-other-order",
+      "kind": "obligations",
+      "input": [
+        {
+          "part": 1,
+          "kind": "drop-field",
+          "flows": [
+            "flow.ssn"
+          ]
+        },
+        {
+          "part": 0,
+          "kind": "redact",
+          "categories": [
+            "pci.pan"
+          ],
+          "flows": [
+            "flow.pan"
+          ]
+        },
+        {
+          "part": 0,
+          "kind": "redact",
+          "categories": [
+            "pii.email"
+          ],
+          "flows": [
+            "flow.email"
+          ]
+        }
+      ],
+      "digest": "sha256:b9af82193b74b34c0a356018675ad7809b34c438a47611b1080646757e46899c"
+    },
+    {
+      "name": "obligations-whole-part-absorbs",
+      "kind": "obligations",
+      "input": [
+        {
+          "part": 0,
+          "kind": "redact",
+          "categories": [
+            "pii.email"
+          ],
+          "flows": [
+            "flow.email"
+          ]
+        },
+        {
+          "part": 0,
+          "kind": "redact",
+          "flows": [
+            "flow.all"
+          ]
+        }
+      ],
+      "digest": "sha256:b0aaf48fd6e84f9aa065267a027402b00c4b2eeb23b1819179b1b2c70eeec6c8"
+    },
+    {
+      "name": "history-direct",
+      "kind": "history",
+      "input": [
+        {
+          "id": "d0",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": [
+            {
+              "part": 0,
+              "kind": "redact",
+              "categories": [
+                "pii.email"
+              ],
+              "flows": [
+                "flow.email"
+              ]
+            }
+          ]
+        }
+      ],
+      "digest": "sha256:5049fdeb9ab8f6a998d6629219359ae42db17842464d427bb2352e022c82c730"
+    },
+    {
+      "name": "history-reroute",
+      "kind": "history",
+      "input": [
+        {
+          "id": "d0",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": [
+            {
+              "part": 0,
+              "kind": "redact",
+              "categories": [
+                "pii.email"
+              ],
+              "flows": [
+                "flow.email"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "d1",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "b.example",
+          "route": "reroute",
+          "obligations": [
+            {
+              "part": 0,
+              "kind": "redact",
+              "categories": [
+                "pci.pan"
+              ],
+              "flows": [
+                "flow.pan"
+              ]
+            },
+            {
+              "part": 1,
+              "kind": "drop-field",
+              "flows": [
+                "flow.ssn"
+              ]
+            }
+          ],
+          "from": "d0"
+        }
+      ],
+      "digest": "sha256:a68c987769bc01de0e6d7dd760711170d3cb995a56d48f644e4fdbf107d1d2b7"
+    }
+  ]
+}

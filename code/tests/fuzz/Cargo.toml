@@ -234,8 +234,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "obligations"
-path = "fuzz_targets/obligations.rs"
+name = "data_policy"
+path = "fuzz_targets/data_policy.rs"
 test = false
 doc = false
 bench = false

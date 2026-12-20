@@ -1,0 +1,94 @@
+{
+  "name": "evidence-wrong-parts",
+  "covers": "mismatched payload",
+  "description": "Evidence whose parts does not match the request.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false,
+    "data_policy": {
+      "required": false,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "network": [
+      "a",
+      "b"
+    ],
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d0",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": [
+            {
+              "part": 0,
+              "kind": "redact",
+              "categories": [
+                "pii.email"
+              ],
+              "flows": [
+                "flow.email"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "d1",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "b.example",
+          "route": "reroute",
+          "obligations": [],
+          "from": "d0"
+        }
+      ],
+      "evidence": [
+        {
+          "workspace_id": "w",
+          "workload_id": "job-1",
+          "attempt_id": "attempt-1",
+          "manifest_digest": "sha256:f07590521e24a13cbf4faa9cfffab0c47b7b76e287523ba2c1b51022d929451b",
+          "parts": [
+            {
+              "id": "part-a",
+              "input_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+              "output_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          ],
+          "decision_history_digest": "sha256:31a8ea7a1c594c4eff0d0b74924310fd6f19fb767a999117c11d29703d2874ba",
+          "final_destination": "b.example",
+          "obligations_digest": "sha256:2fcba898748f0fb582fe98e7945d0e92aee17599467f31cfafc2fbf5a9fbf915",
+          "issuer": "aegisq"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "obligation_unverified",
+    "message_contains": "input digest"
+  }
+}

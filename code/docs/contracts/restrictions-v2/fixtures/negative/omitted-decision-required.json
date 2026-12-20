@@ -1,0 +1,24 @@
+{
+  "name": "omitted-decision-required",
+  "covers": "omission",
+  "description": "The host requires an authoritative decision; the request carries none.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false,
+    "data_policy": {
+      "required": true,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {},
+  "expect": {
+    "state": "refused",
+    "reason": "data_policy_missing"
+  }
+}

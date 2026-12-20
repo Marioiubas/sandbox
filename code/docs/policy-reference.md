@@ -387,13 +387,26 @@ Because they apply to every request, a redirect, a reroute, a retry or a
 fallback cannot shed them, and a tier below `min_isolation` is refused, not
 fallen back to. Request-specific data obligations (which data part must be
 redacted for which destination) are not part of an overlay: they travel
-with the request (`broker exec`, `obligations`), and the broker refuses any
+with the request (`broker exec`, `data_policy`), and the broker refuses any
 request that carries one, because it applies no transforms and cannot yet
 verify that someone else did. Only `stage: "static"` and
 `data: "synthetic"` are accepted for now. A v2 file takes effect only after
 you review it with `broker restrictions show` and approve its exact digest
 with `broker restrictions approve`. Until then every session is refused, and
 any edit to the file needs a new approval.
+
+To accept data-policy decisions on `broker exec` requests, and to require one:
+
+```toml
+[data_policy]
+required = true
+authorities = ["aegisq"]
+formats = ["aegisq.data-decision/1-experimental"]
+```
+
+A decision from any other authority, or in any other format, is refused.
+The decisions are not authenticated yet, so use this only with synthetic
+fixtures.
 
 To make the overlay mandatory, so that a host where it was never delivered
 refuses every session instead of running without it:

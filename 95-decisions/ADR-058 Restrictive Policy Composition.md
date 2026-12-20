@@ -4,11 +4,11 @@ aliases: ["ADR-058", "broker.restrictions/v2", "broker.obligations/v1", "restric
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/integration, topic/policy, invariant/i3, invariant/i4, invariant/i5, milestone/m4]
-status: built
+status: proposal
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
-summary: "broker.restrictions/v2, a versioned successor to the ADR-052 overlay, carries only workload-persistent restrictions (allowed destinations, an isolation floor) that bind every request, retry, reroute, fallback and relocation. Request-specific data obligations (AegisQ Option B, per part) travel with the request as broker.obligations/v1 sets, one per decision on its route; the original destination's obligations survive a reroute or kill-switch fallback and are merged by union with the target's (AegisQ I-24). The broker applies no transforms and cannot verify fulfilment, so every obligated request is refused (obligation_unverified). Permissions compose by intersection, obligations by union; incompatible, missing or unverifiable requirements deny. Host v2 overlays need digest approval and can be required. Static synthetic only until AegisQ's gates pass."
+summary: "broker.restrictions/v2 carries only workload-persistent restrictions (allowed destinations, an isolation floor) that bind every request, retry, reroute, fallback and relocation. Request-specific data-policy decisions travel on the request as broker.data-policy/v1, assembled by IntelligenceOS: an ordered payload manifest with immutable part identities, one decision per hop of the route, and evidence placeholders. The broker requires one chain from one direct decision to one final destination, from accepted authorities and formats; the original destination's obligations survive a reroute or kill-switch fallback by union (AegisQ I-24); every obligated request is refused (obligation_unverified), and evidence is checked binding by binding against a cross-language digest encoding (noetform.digest/v1) but never treated as authenticated. Omission denies where a decision is required. Static synthetic only; pending joint review."
 related: ["[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I4 Repo Policy Only Narrows]]", "[[I5 Config Outside Writable Mounts]]", "[[I6 Single Canonicaliser]]", "[[MOC Decisions]]", "[[ADR-050 Execution Contract for Schedulers]]"]
 sources: []
 superseded_by:
@@ -20,7 +20,14 @@ superseded_by:
 
 ## Status
 
-Built (2026-12-20): CI passed on Linux (ubuntu-22.04, 24.04) and macOS (15, 26), fuzz-smoke included, at 12db7e5 (https://github.com/Marioiubas/sandbox/pull/5). Was proposal (2026-12-20). This is Phase 4 of the Noetform Boundary roadmap, Sandbox side only. Revised the same day against AegisQ `dev/2.x` at `16260a7`: the first version was written from `37622d3`, which predates Option B and I-24, and it got reroute wrong (see "Correction"). It moves to `built` when CI passes on Linux and macOS. Nothing in AegisQ or IntelligenceOS was changed.
+Proposal, pending joint review (2026-12-20). This is Phase 4 of the Noetform Boundary roadmap, Sandbox side only.
+
+History:
+- The first version was written from AegisQ `37622d3`, which predates Option B and I-24, and it got reroute wrong (see "Correction").
+- The corrected version was briefly marked `built` after CI passed at 12db7e5 (https://github.com/Marioiubas/sandbox/pull/5).
+- An independent source review at 12db7e5 then approved the architecture in principle, subject to corrections (see "Review corrections") and to joint review. The status went back to `proposal`.
+
+PR #5 stays in draft until the joint review. No production authorization and no Alpha 001 pin change follows from this ADR. Nothing in AegisQ was changed. The shared interface is proposed to IntelligenceOS as a draft PR only.
 
 ## Context
 
@@ -79,28 +86,52 @@ AegisQ's proposed gateway integrates with Sandbox's egress path and does not dup
 
 They compile to Cedar forbids on `net.resolve` and `net.connect`, so they bind every request of every session, a reroute or fallback target included. v2 has no field for destination-bound obligations, and an overlay that carries one is rejected.
 
-**Request-specific data obligations**: `broker.obligations/v1` (`execspec::obligations`, feature `obligations/v1`). A `broker.exec/v1` request carries `obligations`, one set per decision on its route. Each set has:
-- authority, decision format, policy digest and destination;
-- `route`: `direct`, `reroute` or `kill-switch-fallback`, with `from` naming the destination it left;
-- AegisQ's Option B items: `part`, `kind`, `categories`, `flows`;
-- optional evidence.
+**Request-specific data-policy decisions**: `broker.data-policy/v1` (`execspec::data_policy`, feature `data_policy/v1`). IntelligenceOS assembles the route; Sandbox checks it. A `broker.exec/v1` request carries `data_policy` with three parts:
+- `parts`: the ordered payload manifest, with immutable request-scoped part identities and digests. AegisQ's part index `i` is `parts[i]`.
+- `decisions`: one per authoritative decision on the route. Each has an `id`, authority, format, policy digest and destination, a `route` (`direct`, `reroute` or `kill-switch-fallback`), `from` (the id of the decision it reroutes) and AegisQ's Option B items.
+- `evidence`: placeholders that test the binding rules.
 
-The broker refuses before anything else is looked at:
-- `invalid_request`: a malformed set, an unknown version, kind or route, or `from` given exactly when it should not be;
-- `obligation_unverified`, each with a message naming the gap:
-  - a reroute or fallback set without its origin's set (its protections would be lost);
-  - more than one final destination;
-  - any obligation at all once the sets are merged by union. Then the evidence is checked:
-    - no evidence;
-    - evidence that does not bind the exact request (`workload_id/attempt_id`), every obligated part with its input and output digests, the policy digest, the final destination and the digest of the merged obligations;
-    - evidence that binds all of these but cannot be authenticated.
+The broker refuses:
+- `invalid_request`: a malformed structure.
+- `data_policy_missing`: omission (no `data_policy`, or an empty decision list) where `[data_policy] required = true`. A decision with an empty obligation list is an authoritative empty set and is not an omission.
+- `data_policy_rejected`, in any of these cases:
+  - the decisions are not one chain from exactly one direct decision to exactly one final destination: a missing origin, a cycle (zero finals, SB-01), a branch, a disconnected decision, a duplicate id or a destination decided twice;
+  - an authority or format the host does not list in `[data_policy] authorities` and `formats` (both empty by default);
+  - a reroute decided by another authority, or under another policy digest, than its origin;
+  - a final destination the request may not reach;
+  - an obligated part index outside the manifest.
+- `obligation_unverified`: any effective obligation, merged by union across the whole route. The evidence is checked binding by binding, and the message names the first that fails:
+  - the attempt (evidence is reissued for a retry or relocation);
+  - an issuer that is an accepted authority (never the orchestrator);
+  - the manifest digest;
+  - each obligated part's identity and input digest;
+  - the complete decision-history digest;
+  - the final destination;
+  - the effective-obligations digest.
 
-So no obligated request runs. That holds N-4 and the owner's instruction to keep obligated requests denied until the requirements can be verified. A later ADR may admit evidence only after AegisQ's transformation, evidence and signing reviews pass.
+  Evidence whose bindings all match is still refused as "not authenticated".
+
+So no obligated request runs. That holds N-4 and the owner's instruction to keep obligated requests denied until actual transformation enforcement and evidence authentication have been independently approved. The decisions themselves are not authenticated either, so `[data_policy]` is for synthetic fixtures only.
+
+### Review corrections (independent review at 12db7e5)
+
+| Item | Resolution |
+|---|---|
+| 1. Draft PR in `IntelligenceOS/contracts/` | Prepared as a draft PR with the specification, schemas, reference encoding, vectors and fixtures. Not merged; no acceptance pins changed. |
+| 2. Decision-format identifier | `aegisq.data-decision/1-experimental` proposed, pending AegisQ's confirmation. Formats a host does not list are refused. |
+| 3. Part identity | Immutable request-scoped ids in an ordered payload manifest. Indices map to manifest positions. The manifest digest changes on reorder, replacement or modification, and evidence bound to the old manifest is refused. |
+| 4. Digest encoding | `noetform.digest/v1`: an explicit length-prefixed encoding with domain separation and a version. A Python reference implementation, written apart from the Rust one, produces cross-language test vectors that the Rust tests reproduce and CI checks. Serde output is not the standard. |
+| 5. Signatures and trust | Deferred to G-CRYPTO. AegisQ or an approved KMS holds the keys. Sandbox will verify against independently configured trust anchors. IntelligenceOS cannot be an evidence issuer. |
+| 6. Route assembly, retries | IntelligenceOS assembles the route and Sandbox validates its completeness and authorization. Obligations travel on the request; evidence is attempt-bound. |
+| 7. SB-01 | A route with zero finals (a cycle) is refused. There are regressions for cycles, disconnected routes, missing origins, duplicate and contradictory decisions, and wrong authority bindings. |
+| 8. SB-02 | The specification states what evidence must bind and that digest syntax is not verification. Placeholders are never described as authenticated. |
+| 9. Omission versus empty | Distinguished. Omission denies where a decision is required. |
+| 10. Obligated requests | Still refused in every case. |
 
 ### Relocation and fallback
 
-- The overlay a request carries and its obligation sets travel with every retry or relocated attempt. They are checked on whichever host runs it, including a host with no overlay of its own.
-- A broker without `restrictions/v2` or `obligations/v1` refuses the unknown field rather than dropping it.
+- The overlay a request carries and its `data_policy` travel with every retry or relocated attempt; evidence does not, because it is attempt-bound. They are checked on whichever host runs it, including a host with no overlay of its own.
+- A broker without `restrictions/v2` or `data_policy/v1` refuses the unknown field rather than dropping it.
 - The carried overlay is named in the effective-policy identity (`task_restrictions_digest`; absent otherwise, so existing digests are unchanged).
 - A task-carried overlay needs no approval: it can only remove authority (I3).
 
@@ -110,11 +141,12 @@ A host v2 `restrictions.json` takes effect only after `broker restrictions appro
 
 ### Shared interface
 
-The interface specification and its fixtures are drafted at `code/docs/contracts/restrictions-v2/` and proposed for `IntelligenceOS/contracts/`, pending joint review. Fixtures:
-- 21 negative fixtures, covering reroute, kill-switch fallback, isolation fallback, relocation, missing evidence, payload mismatches (request, part, destination, policy, obligations), incompatible destinations, malformed sets and the stage and data gates;
-- one positive fixture.
+The interface specification is drafted at `code/docs/contracts/restrictions-v2/`, together with:
+- JSON Schemas;
+- the reference encoding and its test vectors;
+- 37 negative fixtures and 1 positive, all synthetic, generated by `reference/fixtures.py`.
 
-All of them are synthetic. The conformance suite runs each one end to end through `broker exec` on a fresh host.
+It is proposed as a draft PR to `IntelligenceOS/contracts/`, pending joint review. The conformance suite runs each fixture end to end through `broker exec` on a fresh host. CI checks that the vectors reproduce, that the fixtures regenerate unchanged and that they match the schemas.
 
 ## Alternatives considered
 
@@ -129,11 +161,12 @@ All of them are synthetic. The conformance suite runs each one end to end throug
 
 ## Open questions (joint review)
 
-1. The `decision_format` identifier, and how a set is bound to the request that carries it (IntelligenceOS or the gateway assembles the route).
-2. Part identity and the digest canonicalisation for fulfilment evidence.
-3. The evidence signature scheme and key custody (G-CRYPTO; AegisQ or KMS).
-4. The session class bound for exporting persistent restrictions (AegisQ integration spec, section 8, item 3).
-5. Overlay signing waits for G-CRYPTO. Until then the integrity check is the host user's digest approval.
+1. AegisQ to confirm `aegisq.data-decision/1-experimental`.
+2. How IntelligenceOS binds an assembled route to authoritative decisions it did not make. Until authentication exists, the route is a claim.
+3. The canonical definition of a part's bytes before and after the transform.
+4. G-CRYPTO: the signature scheme, key custody and the distribution of trust anchors.
+5. The session class bound for exporting persistent restrictions (AegisQ integration spec, section 8, item 3).
+6. Overlay signing waits for G-CRYPTO. Until then the integrity check is the host user's digest approval.
 
 ## Invariants
 
@@ -146,10 +179,11 @@ All of them are synthetic. The conformance suite runs each one end to end throug
 ## Tests
 
 - `policy::restrictions::v2::tests::{persistent_restrictions_bind_every_destination, overlays_compose_by_intersection, only_static_synthetic_restrictions_are_accepted, the_isolation_floor_admits_only_tiers_at_or_above_it}`.
-- `execspec::obligations::tests::{no_obligations_admit_and_any_obligation_refuses, reroutes_and_fallbacks_keep_the_original_obligations, obligations_accumulate_by_union, evidence_that_does_not_bind_or_is_not_authenticated_refuses, malformed_and_incompatible_sets_are_refused}`.
+- `execspec::data_policy::tests::{the_digest_encoding_matches_the_cross_language_vectors, omission_denies_where_required_and_an_authoritative_empty_set_admits, routes_must_be_one_complete_chain, reroutes_keep_and_union_the_original_obligations, evidence_is_checked_binding_by_binding_and_never_authenticated, malformed_data_policy_is_invalid}`.
 - `m5_composition::{an_approved_v2_overlay_composes_by_intersection, a_required_overlay_that_is_missing_refuses_every_session, restrictions_carried_by_a_request_survive_relocation, the_shared_contract_fixtures_hold}`.
 - `m5_restrictions` (v1) still passes.
-- Fuzz targets: `restrictions` covers v2. The new `obligations` target checks two things: the merge is an order-free union that drops nothing, and no obligated request is ever admitted. It is seeded from the fixtures and added to fuzz-smoke and the nightly run. This parser is new, so no earlier fuzzing hours count for it.
+- CI lint: `reference/digest.py --check`, fixture regeneration, `reference/check_schemas.py`.
+- Fuzz targets: `restrictions` covers v2. The new `data_policy` target checks that the merge is an order-free union that drops nothing and that digests are deterministic, and that no obligated request, no omission where a decision is required and no route with more than one origin is ever admitted. It is seeded from the fixtures and added to fuzz-smoke and the nightly run. This parser is new, so no earlier fuzzing hours count for it.
 
 ## Build log
 
@@ -161,3 +195,7 @@ All of them are synthetic. The conformance suite runs each one end to end throug
   - Added `[restrictions] required` (C-1), and `broker restrictions approve` now creates the state directory on a fresh host.
   - Added the shared interface draft and its fixtures (`code/docs/contracts/restrictions-v2/`) and the `obligations` fuzz target.
 - 2026-12-20: CI green on Linux and macOS at 12db7e5 (https://github.com/Marioiubas/sandbox/pull/5); status set to built.
+- 2026-12-20: corrections from the independent review at 12db7e5 (items 1 to 10, see "Review corrections").
+  - `broker.obligations/v1` was replaced by `broker.data-policy/v1` (`code/crates/execspec/src/data_policy.rs`, `data_policy/route.rs`, `data_policy/digest.rs`). It adds the payload manifest, decision ids, full route checks (SB-01), host `[data_policy]` rules, the `noetform.digest/v1` encoding and per-binding evidence checks (SB-02).
+  - New failure reasons: `data_policy_missing` and `data_policy_rejected`.
+  - Status back to `proposal`, pending joint review.
