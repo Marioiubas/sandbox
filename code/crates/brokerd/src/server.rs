@@ -39,6 +39,15 @@ impl Server {
         let l = UnixListener::bind(&sock)?;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
         std::fs::write(self.daemon.dirs.run_dir.join("brokerd.pid"), std::process::id().to_string())?;
+        // This daemon owns the socket now, so no other one supervises any
+        // session left in the directory: stop what earlier ones left (ADR-063).
+        let swept = crate::leftovers::sweep_all(&self.daemon.dirs);
+        if swept.sessions > 0 {
+            eprintln!(
+                "brokerd: stopped {} process(es) left of {} session(s) of an earlier brokerd",
+                swept.processes, swept.sessions
+            );
+        }
         Ok(l)
     }
 
@@ -288,6 +297,16 @@ impl Server {
             .and_then(|e| e.capability.as_ref())
             .map(|c| c.chain.iter().cloned().chain([c.id.clone()]).collect())
             .unwrap_or_default();
+        let subject = crate::revocation::Subject {
+            session_id: running.id.as_str(),
+            exec: exec_req.as_ref().map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str())),
+        };
+        // Its capability (ADR-057), or the session, workload or attempt by
+        // scope (ADR-061).
+        let revoked_now = || {
+            (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
+                || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
+        };
         let mut revocations = self.daemon.revocations.subscribe();
         // Check once at the start too: a revocation recorded between
         // admission and this subscription is not missed.
@@ -304,15 +323,7 @@ impl Server {
                     running.kill_all();
                 }
                 _ = revocations.changed(), if !revoked => {
-                    // Its capability (ADR-057), or the session, workload or
-                    // attempt by scope (ADR-061).
-                    let subject = crate::revocation::Subject {
-                        session_id: running.id.as_str(),
-                        exec: exec_req.as_ref().map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str())),
-                    };
-                    if (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
-                        || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
-                    {
+                    if revoked_now() {
                         revoked = true;
                         ended_by = Some(execspec::State::Cancelled);
                         running.kill_all();
@@ -354,6 +365,13 @@ impl Server {
         };
         // `broker exec`: nothing of the session runs any more (ADR-049) when
         // its outputs are read; the result is on its stop row too.
+        // A revocation on record before the result is written decides it,
+        // even when the workload exited first or its exit won the race above
+        // (`select!` is unbiased): the attempt is reported revoked, never
+        // `succeeded` (ADR-063; the Chronos lifecycle model's L2).
+        if exec_req.is_some() {
+            (ended_by, revoked) = crate::exec::settle(ended_by, revoked, revoked_now);
+        }
         let result = exec_req.as_ref().map(|r| {
             running.kill_all();
             let end = crate::exec::Ending {

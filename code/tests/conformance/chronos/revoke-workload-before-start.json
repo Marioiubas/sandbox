@@ -1,0 +1,81 @@
+{
+  "schema": "chronos-sandbox-prediction/1",
+  "model": "sandbox-lifecycle",
+  "pin": "ee6ab8b800485b75c3978074569395bf16a17b68",
+  "scenario": "revoke-workload-before-start",
+  "description": "the workload is revoked before its first attempt is admitted",
+  "replayable": true,
+  "events": [
+    {
+      "event": "revoke:workload",
+      "actor": "external"
+    },
+    {
+      "event": "start:a1",
+      "actor": "external"
+    }
+  ],
+  "predictions": [
+    {
+      "config": "linux-pin",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "refused/revoked"
+          }
+        ],
+        "max_live_processes": 0,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": []
+      }
+    },
+    {
+      "config": "macos-pin",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "refused/revoked"
+          }
+        ],
+        "max_live_processes": 0,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": []
+      }
+    },
+    {
+      "config": "linux-fixed",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "refused/revoked"
+          }
+        ],
+        "max_live_processes": 0,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": []
+      }
+    },
+    {
+      "config": "macos-fixed",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "refused/revoked"
+          }
+        ],
+        "max_live_processes": 0,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": []
+      }
+    }
+  ]
+}
+

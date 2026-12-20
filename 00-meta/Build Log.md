@@ -663,4 +663,31 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Tests:** `exec::tests::a_request_runs_only_in_the_tier_it_names`, `exec::tests::an_unsupported_host_offers_no_tier`, and `m5_exec::*` (now also refuses `container` end to end). CI test matrix green on PR 8 (https://github.com/Marioiubas/sandbox/pull/8); `isolation-bench` run 50627726777.
 - **Open questions:** the secondary gVisor start figure is confirmed on CI; Firecracker cold start, snapshot restore, Cloud Hypervisor and Apple VZ are still open ([[Open Questions and Unverified Claims]]).
 
+### 2026-12-20: Phase 8, the Chronos reliability laboratory
+
+- **Milestone:** Noetform Boundary roadmap Phase 8. Phases 9 and 10 not started.
+- **Decision:** [[ADR-063 Lifecycle Races Found by the Chronos Model]] (proposal until CI passes). Deliverable: [[Chronos Lifecycle Model]].
+- **Model:** Chronos ADR-0055 (proposed; draft https://github.com/Marioiubas/chronos/pull/3, `e9cbd0c`), read from Sandbox `ee6ab8b`.
+  - Small-scope exhaustive: 26 budgets, at most 3 of 5 actors.
+  - Six invariants and three documented hypotheses.
+  - Each counterexample is minimal and saved as a fixture.
+- **Found at the pin:**
+  - L3 (macOS): the workload outlives a killed brokerd, and the CLI says "the session was stopped".
+  - L4 (macOS): an orphan beside the next attempt.
+  - L2: `succeeded` after a recorded revocation.
+  - A1: a grant after a scoped revocation.
+  - A2: an `approval.granted` row with no grant.
+- **Fixes:**
+  - the CLI sweeps a lost session, and says only what it found;
+  - a starting daemon sweeps sessions earlier daemons left (`brokerd::leftovers`, `launcher::reap::sweep_session_dir`);
+  - `exec::settle` re-checks revocation before the result;
+  - a grant checks scoped revocation, and `unregister` takes the `granting` lock.
+- **Simulated vs real:** `m8_lifecycle` replays 8 replayable scenarios with real signals. On macOS 26 the real system agrees with the model in all 16 runs: 8 with the fixes against `macos-fixed`, 8 at `ee6ab8b` against `macos-pin` (L3 and L4 reproduced). One first-run disagreement was a harness timing error and is recorded in ADR-063.
+- **Semantic change (documented first):** an attempt revoked before its result is written is `cancelled`/`revoked`, even if it exited 0. See `code/docs/contracts/execution-v1/README.md`.
+- **Not changed:** the `broker.exec/v1` schema, the reason codes, the exit codes, IntelligenceOS, AegisQ, CodeProof and NeuralSurgeon. Draft PRs 5–8, IntelligenceOS 15 and Chronos 3 stay unmerged.
+- **Tests:**
+  - New unit tests: `launcher::reap::tests::a_sweep_by_directory_finds_the_session_without_its_root`, `leftovers::tests::*` (3), `exec::tests::a_revocation_on_record_before_the_result_decides_it`, `approvals::tests::an_approval_is_not_granted_once_its_attempt_is_revoked`, `approvals::tests::a_grant_row_always_has_its_grant_even_as_the_session_ends`.
+  - New conformance tests: `m8_lifecycle::chronos_*` (8).
+  - Existing suites still pass: brokerd, launcher, broker-cli, and m5_exec, m5_exec_binding, m6_console, m3_approvals, m4_teardown and invariants. Clippy is clean.
+- **Open questions:** what a dead daemon leaves under a container or microVM tier; owner acceptance of Chronos ADR-0055; attempt fencing (H1, H3).
 - **2026-12-20, ADR-062 built:** CI green on every job of PR 8 at `ee6ab8b`.

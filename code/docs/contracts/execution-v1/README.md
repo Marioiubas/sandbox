@@ -70,6 +70,22 @@ credentials stay in the broker and reach the workload as sentinels.
 `broker exec` exits with the workload's code on success or failure, 124 at
 a deadline, 130 when cancelled, and 125 when refused or on error.
 
+### Revocation and a lost daemon (ADR-063)
+
+- A revocation that covers the attempt and is on record when the result is
+  written decides the result. The attempt is `cancelled`/`revoked`, with
+  no outputs, even if the workload had already exited 0. A scheduler that
+  revoked an attempt never receives `succeeded` for it.
+- `broker_unavailable` means the CLI lost brokerd. Before it writes that
+  result, the CLI stops whatever the session left running (on macOS; on
+  Linux the sandbox ends with the daemon). The message states only what
+  that stop found. If the CLI died too, the next brokerd to start stops
+  what was left before it launches anything.
+- Sandbox does not fence attempts. Two attempts of one workload sent at
+  once both run; a scheduler must not send a retry while it may still
+  hold the earlier lease. A revocation lasts its TTL; after that, a stale
+  retry of the same attempt runs.
+
 ## Binding the effective policy (ADR-055)
 
 `policy_digest` names only the bytes of the host's `broker.toml`. What a

@@ -123,7 +123,7 @@ fn run_inner(profile: Option<String>, command: Vec<OsString>, mode: Option<&str>
                             continue;
                         }
                         None => {
-                            eprintln!("broker: lost the connection to brokerd; the session was stopped");
+                            eprintln!("broker: {}", brokerd::leftovers::lost_connection(&dirs, Some(&started.session_id)));
                             return Ok(EXIT_BROKER);
                         }
                     }

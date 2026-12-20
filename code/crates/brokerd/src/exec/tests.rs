@@ -182,6 +182,39 @@ fn results_follow_the_ending() {
     assert_eq!((missing.state, missing.failure.unwrap().reason), (State::Failed, FailureReason::OutputInvalid));
 }
 
+/// ADR-063, from the Chronos lifecycle model's L2: a revocation on record
+/// when the result is written decides it. A workload that exited 0 first,
+/// or whose exit won the loop's race, is reported revoked, not succeeded.
+#[test]
+fn a_revocation_on_record_before_the_result_decides_it() {
+    let f = fx(POLICY);
+    let mut r = req(&f);
+    r.outputs = vec![OutputSpec { path: "in.txt".into() }];
+    let report = |ended_by, revoked| {
+        let end = Ending {
+            session_id: "s".into(),
+            started_at: 1,
+            code: Some(0),
+            signal: None,
+            ended_by,
+            revoked,
+            usage: None,
+        };
+        result(&r, &end, None, None)
+    };
+    // The loop saw only the exit; a revocation is on record now.
+    let (ended_by, revoked) = settle(None, false, || true);
+    let res = report(ended_by, revoked);
+    assert_eq!((res.state, res.failure.unwrap().reason), (State::Cancelled, FailureReason::Revoked));
+    assert!(res.outputs.is_empty(), "a revoked attempt's outputs are not reported");
+    // No revocation: the exit stands.
+    assert_eq!(settle(None, false, || false), (None, false));
+    assert_eq!(report(None, false).state, State::Succeeded);
+    // Already decided by the loop: not asked again, unchanged.
+    assert_eq!(settle(Some(State::Cancelled), true, || panic!("asked again")), (Some(State::Cancelled), true));
+    assert_eq!(settle(Some(State::TimedOut), false, || false), (Some(State::TimedOut), false));
+}
+
 #[test]
 fn the_deadline_is_the_earlier_of_wall_clock_and_expiry() {
     let f = fx(POLICY);

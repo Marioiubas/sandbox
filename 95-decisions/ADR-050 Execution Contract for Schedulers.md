@@ -9,7 +9,7 @@ confidence: medium
 created: 2026-12-14
 updated: 2026-12-20
 summary: "Schedulers (ComputeMesh, IntelligenceOS) run workloads through `broker exec --request`, a versioned, strictly parsed contract (`broker.exec/v1`). A request names a policy digest and selects egress entries, credentials and MCP servers the user policy already holds. It can only narrow that policy, never carries a secret, writes only its workspace, and gets a deadline, cancellation and per-process limits that are enforced or refused. `broker capabilities` reports what a host can run."
-related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[I1 No Secrets in the Sandbox]]", "[[I4 Repo Policy Only Narrows]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
+related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[I1 No Secrets in the Sandbox]]", "[[I4 Repo Policy Only Narrows]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]"]
 sources: []
 superseded_by: 
 ---
@@ -138,3 +138,4 @@ Upholds I1 (names, not secrets; sentinels only), I4 (a request only narrows), I8
   - Tests: as above. macOS 26 locally; Linux via CI.
 - 2026-12-20: extended by [[ADR-055 Effective-Policy Identity in the Execution Contract]]: optional `restrictions_digest` and `effective_policy_digest`, `broker exec --plan`, and the enforced identity on the result. `policy_digest` is unchanged.
 - 2026-12-20: results name the executable and carry an evidence digest; every failure reason has a class, and a command that does not resolve is refused (`executable_missing`) rather than reported as a failing workload ([[ADR-060 Execution Evidence and Training Workloads]]).
+- 2026-12-20: ADR-063: a revocation on record when the result is written decides it (`cancelled`/`revoked`, never `succeeded`); `broker_unavailable` is written only after the CLI has stopped what the session left; Sandbox does not fence attempts (the scheduler must).

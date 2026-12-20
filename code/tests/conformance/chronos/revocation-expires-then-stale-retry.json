@@ -1,0 +1,149 @@
+{
+  "schema": "chronos-sandbox-prediction/1",
+  "model": "sandbox-lifecycle",
+  "pin": "ee6ab8b800485b75c3978074569395bf16a17b68",
+  "scenario": "revocation-expires-then-stale-retry",
+  "description": "a revoked attempt is sent again after the revocation expired, and runs",
+  "replayable": true,
+  "events": [
+    {
+      "event": "start:a1",
+      "actor": "external"
+    },
+    {
+      "event": "launch:a1",
+      "actor": "system"
+    },
+    {
+      "event": "check:a1",
+      "actor": "system"
+    },
+    {
+      "event": "revoke:attempt:a1",
+      "actor": "external"
+    },
+    {
+      "event": "check:a1",
+      "actor": "system"
+    },
+    {
+      "event": "finish:a1",
+      "actor": "system"
+    },
+    {
+      "event": "tick",
+      "actor": "external"
+    },
+    {
+      "event": "tick",
+      "actor": "external"
+    },
+    {
+      "event": "retry:a1",
+      "actor": "external"
+    },
+    {
+      "event": "launch:a1",
+      "actor": "system"
+    },
+    {
+      "event": "check:a1",
+      "actor": "system"
+    },
+    {
+      "event": "exit:a1",
+      "actor": "system"
+    },
+    {
+      "event": "finish:a1",
+      "actor": "system"
+    }
+  ],
+  "predictions": [
+    {
+      "config": "linux-pin",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "cancelled/revoked"
+          },
+          {
+            "attempt": "a1",
+            "outcome": "succeeded"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": [
+          "H1-revoked-attempt-never-runs-again"
+        ]
+      }
+    },
+    {
+      "config": "macos-pin",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "cancelled/revoked"
+          },
+          {
+            "attempt": "a1",
+            "outcome": "succeeded"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": [
+          "H1-revoked-attempt-never-runs-again"
+        ]
+      }
+    },
+    {
+      "config": "linux-fixed",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "cancelled/revoked"
+          },
+          {
+            "attempt": "a1",
+            "outcome": "succeeded"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": [
+          "H1-revoked-attempt-never-runs-again"
+        ]
+      }
+    },
+    {
+      "config": "macos-fixed",
+      "prediction": {
+        "results": [
+          {
+            "attempt": "a1",
+            "outcome": "cancelled/revoked"
+          },
+          {
+            "attempt": "a1",
+            "outcome": "succeeded"
+          }
+        ],
+        "max_live_processes": 1,
+        "live_processes_at_end": 0,
+        "ran_after_result": false,
+        "violated": [
+          "H1-revoked-attempt-never-runs-again"
+        ]
+      }
+    }
+  ]
+}
+
