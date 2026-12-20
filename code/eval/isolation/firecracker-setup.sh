@@ -43,7 +43,11 @@ mount -t tmpfs tmpfs /tmp
 mkdir -p /tmp/job && mount -o ro /dev/vdb /tmp/job
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp
 bash /tmp/job/script
-echo "BENCH_RC=$?"
+rc=$?
+# The serial line is drained asynchronously; a reset straight after the echo
+# can drop it, so give the UART a moment before resetting.
+echo "BENCH_RC=$rc"
+sleep 0.3
 echo b > /proc/sysrq-trigger
 EOF
 sudo chmod 0755 root/bench-init

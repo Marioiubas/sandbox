@@ -92,7 +92,7 @@ reason = (r.get("failure") or {}).get("reason")
 sys.exit(1 if reason in ("nonzero_exit", "signalled") else 2)' "$res"
 }
 
-run_gvisor() { sudo runsc --network=none --platform=systrap --ignore-cgroups do bash -c "$1" 2>> "$OUT/gvisor.err"; }
+run_gvisor() { sudo runsc --network=none --platform=systrap --ignore-cgroups do bash -c "$1" 2>> "$GVISOR_ERR"; }
 
 FC_N=0
 run_firecracker() {
@@ -194,7 +194,8 @@ for tier in "$@"; do
   case "$tier" in
     native) ;;
     broker) broker_setup ;;
-    gvisor) command -v runsc > /dev/null || { emit gvisor error 1 flag "runsc not installed"; continue; } ;;
+    gvisor) command -v runsc > /dev/null || { emit gvisor error 1 flag "runsc not installed"; continue; }
+      GVISOR_ERR="$OUT/gvisor.err"; : > "$GVISOR_ERR"; chmod 666 "$GVISOR_ERR" ;;
     firecracker)
       [ -r /dev/kvm ] && [ -w /dev/kvm ] || { emit firecracker error 1 flag "/dev/kvm not usable"; continue; }
       command -v firecracker > /dev/null && [ -f "${FC_KERNEL:-}" ] && [ -f "${FC_ROOTFS:-}" ] ||
