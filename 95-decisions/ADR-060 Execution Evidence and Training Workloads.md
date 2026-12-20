@@ -79,7 +79,8 @@ The roadmap also asks for isolated training and evaluation with restricted check
 
 ## Consequences
 
-- CodeProof can treat `refused` with `executable_missing` like any other refusal, as an infrastructure error and not a verdict. It can also record `evidence_digest` with its verdict. Changes on CodeProof's side are CodeProof's; this ADR only provides the fields.
+- CodeProof's side is draft PR https://github.com/Marioiubas/codeproof/pull/50 (unmerged). A `failed` result counts as a failing test only for a `workload` reason, so `memory_limit` becomes an error. It records `evidence_digest` as `broker_evidence`.
+- CodeProof sends `argv = ["sh", "-c", <command>]`. The executable identity and `executable_missing` therefore cover `sh`, not the test tool. A tool missing inside the command still exits 127 and is reported as a `workload` failure. Only a request whose `argv[0]` is the tool itself gets the full distinction.
 - A file the workload can write (in its workspace) may change after it is hashed. The result cannot show that. Executables outside the workspace are read-only to the sandbox.
 - An interpreter's own imports, such as Python modules, are not hashed. Name the files that matter as `inputs`.
 - **Non-claim.** Process isolation limits what a training workload can read, write and reach while it runs. It does not prevent a model from memorising its training data, or that data leaking through exported weights. It also does not isolate tenants sharing a GPU, which is refused rather than emulated.
@@ -101,3 +102,4 @@ The roadmap also asks for isolated training and evaluation with restricted check
   - reference: `exec_evidence` in `docs/contracts/restrictions-v2/reference/digest.py`, with vectors `exec-evidence-succeeded` and `exec-evidence-failed-script`; contract text in `docs/contracts/execution-v1/README.md`;
   - tests: `exec::identity::tests::resolves_hashes_and_refuses_what_is_missing`, `every_failure_reason_is_classified`, `the_digest_encoding_matches_the_cross_language_vectors`, and `m5_training`'s two tests (`exec_evidence_binds_what_ran_and_failures_are_classified`, and `a_training_workload_reads_only_its_checkpoint_and_exports_only_declared_outputs` in CI job `neuralsurgeon`), which pass on macOS 26.
 - 2026-12-20: built; CI green on Linux and macOS at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357).
+- 2026-12-20: CodeProof coordination opened as draft https://github.com/Marioiubas/codeproof/pull/50 (unmerged). Its brokered tests pass against this branch's broker (3 passed). The `sh -c` limit is recorded under Consequences.
