@@ -4,7 +4,7 @@ aliases: ["ADR-059", "mcp writable", "NeuralSurgeon integration"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/mcp, topic/integration, invariant/i3, invariant/i5, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -20,7 +20,7 @@ superseded_by:
 
 ## Status
 
-Proposal (2026-12-20). Phase 5 of the Noetform Boundary roadmap ("Execute the real NeuralSurgeon MCP integration end to end"). It moves to `built` when CI passes on Linux and macOS.
+Built (2026-12-20): CI passed on Linux (ubuntu-22.04, 24.04) and macOS (15, 26), the `neuralsurgeon` job included, at bc6b832 (https://github.com/Marioiubas/sandbox/pull/6, run https://github.com/Marioiubas/sandbox/actions/runs/50605618357). Was proposal. Phase 5 of the Noetform Boundary roadmap ("Execute the real NeuralSurgeon MCP integration end to end").
 
 ## Context
 
@@ -79,3 +79,4 @@ Three smaller gaps showed up in the same run:
 - 2026-12-20: created and built locally:
   - code: `McpServerConfig.writable` (`crates/policy/src/mcp.rs`), `writable_dirs` and `Gate::check` (`crates/brokerd/src/mcp/command.rs`), the manifest diff (`crates/mcpguard/src/manifest.rs`), the `tools/list` filter (`crates/brokerd/src/mcp/relay.rs`) and `audit_subject` (`crates/brokerd/src/approvals.rs`);
   - tests: `writable_directories_are_pinned_and_never_overlap_the_agent_or_the_command`, `allow_lists_and_per_call_approvals`, `a_call_with_float_arguments_can_be_approved_and_is_recorded`, and `m5_neuralsurgeon`'s two tests (`read_only_diagnostics_work_and_only_allowed_tools_are_listed`, `surgery_needs_an_exact_approval_that_expires_and_the_server_policy_still_applies`), which pass on macOS 26.
+- 2026-12-20: built; CI green on Linux and macOS at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357).

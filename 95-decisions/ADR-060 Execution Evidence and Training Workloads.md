@@ -4,7 +4,7 @@ aliases: ["ADR-060", "exec_evidence/v1", "execution evidence", "failure classes"
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/integration, invariant/i2, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
@@ -20,7 +20,7 @@ superseded_by:
 
 ## Status
 
-Proposal (2026-12-20). Phase 5 of the Noetform Boundary roadmap. It covers three roadmap items:
+Built (2026-12-20): CI passed on Linux (ubuntu-22.04, 24.04) and macOS (15, 26), the `neuralsurgeon` job included, at bc6b832 (https://github.com/Marioiubas/sandbox/pull/6, run https://github.com/Marioiubas/sandbox/actions/runs/50605618357). Was proposal. Phase 5 of the Noetform Boundary roadmap. It covers three roadmap items:
 
 - "Distinguish verification failures from infrastructure refusals."
 - "Bind verification evidence to actual executable identities, inputs, restrictions, execution state and outputs."
@@ -100,3 +100,4 @@ The roadmap also asks for isolated training and evaluation with restricted check
   - code: `crates/execspec/src/evidence.rs` (`FailureClass`, `Executable`, `digest`), `crates/brokerd/src/exec/identity.rs`, `ExecutionResult.executable` and `evidence_digest`, and `FailureReason::ExecutableMissing`;
   - reference: `exec_evidence` in `docs/contracts/restrictions-v2/reference/digest.py`, with vectors `exec-evidence-succeeded` and `exec-evidence-failed-script`; contract text in `docs/contracts/execution-v1/README.md`;
   - tests: `exec::identity::tests::resolves_hashes_and_refuses_what_is_missing`, `every_failure_reason_is_classified`, `the_digest_encoding_matches_the_cross_language_vectors`, and `m5_training`'s two tests (`exec_evidence_binds_what_ran_and_failures_are_classified`, and `a_training_workload_reads_only_its_checkpoint_and_exports_only_declared_outputs` in CI job `neuralsurgeon`), which pass on macOS 26.
+- 2026-12-20: built; CI green on Linux and macOS at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357).

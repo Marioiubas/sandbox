@@ -51,7 +51,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [x] Which product is the egress authority when AegisQ's gateway exists. **Resolved 2026-12-20 (owner):** Sandbox owns runtime egress enforcement and credential brokering; AegisQ's gateway integrates with it. → [[ADR-058 Restrictive Policy Composition]]
 - [ ] ⚙ Shared restriction and data-policy interface (`code/docs/contracts/restrictions-v2/`), pending joint review under `IntelligenceOS/contracts/`. → [[ADR-058 Restrictive Policy Composition]] (2026-12-20)
 - [ ] ⚙ CodeProof's use of `exec_evidence/v1`: treating `executable_missing` and the other non-`workload` classes as infrastructure errors, and recording `evidence_digest` with each verdict, is CodeProof's change to make; the broker provides the fields. → [[ADR-060 Execution Evidence and Training Workloads]]
-- [ ] ⚙ Linux CI for the real NeuralSurgeon integration and the training workload (bubblewrap, CPU torch in a venv under `$RUNNER_TEMP`): verified on macOS 26 only so far. → [[ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration]]
+- [x] Linux CI for the real NeuralSurgeon integration and the training workload. **Resolved 2026-12-20:** `neuralsurgeon` passed on ubuntu-24.04 (bubblewrap, CPU torch in a venv under `$RUNNER_TEMP`) and macos-15 at bc6b832. → [[ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration]]
   - Settled by the 2026-12-20 review: IntelligenceOS assembles routes; part identity is an ordered manifest; digests use `noetform.digest/v1`.
   - Still open:
     - AegisQ's confirmation of `aegisq.data-decision/1-experimental`;
