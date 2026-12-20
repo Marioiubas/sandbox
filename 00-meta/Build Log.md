@@ -535,3 +535,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - Tests: 7 unit tests; an end-to-end import of the CodeProof sessions; idempotent re-import.
 - **NeuralSurgeon:** the policy reference's example now uses its real MCP server and tool names (`surgery` in `tools.write` and `tools.approve`; NeuralSurgeon's own `--policy` still bounds each surgery). `docs_examples` parses it. Not run end to end against a NeuralSurgeon server.
 - [[ADR-050 Execution Contract for Schedulers]] integration table updated.
+
+### 2026-12-20: partner integrations merged
+
+- **CodeProof** (Marioiubas/codeproof#35): rebased onto CodeProof 0.34.0 and released as 0.35.0, because the new `ExecutionMode::Brokered` variant fails CodeProof's API compatibility gate without a minor bump. CodeProof suite 492 passed; the 3 tests against this broker pass with the audit chain verified. All CI green; merged as `583817f`.
+- **IntelligenceOS** (Marioiubas/intelligenceos#7): rebased onto its integration branch, whose CI runs on the owner's self-hosted runner. Fixed in the same PR: the Rust cache step hung on every `pull_request` run until the 45-minute limit, so it now runs only on hosted runners. fmt, clippy and 89 tests pass in CI; merged as `a348084` into `claude/sharp-ritchie-udj99b`, not `main`.
+- [[ADR-050 Execution Contract for Schedulers]] integration table updated. The NeuralSurgeon example is still not exercised against a running NeuralSurgeon server.
