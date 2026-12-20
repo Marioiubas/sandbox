@@ -57,7 +57,7 @@ fn ids_of(bytes: &[u8]) -> RequestIds {
     RequestIds { workspace_id: s("workspace_id"), workload_id: s("workload_id"), attempt_id: s("attempt_id") }
 }
 
-pub fn exec(request: PathBuf, result: Option<PathBuf>) -> i32 {
+pub fn exec(request: PathBuf, result: Option<PathBuf>, receipt: Option<PathBuf>) -> i32 {
     let now = brokerd::exec::now();
     let bytes = match std::fs::read(&request) {
         Ok(b) => b,
@@ -71,23 +71,29 @@ pub fn exec(request: PathBuf, result: Option<PathBuf>) -> i32 {
         let r = ExecutionResult::refused(&ids, reason, msg, now);
         (r, EXIT_REFUSED)
     };
+    let mut challenge = None;
     let (res, code) = match ExecutionRequest::parse(&bytes).and_then(|r| execspec::validate(&r, now).map(|()| r)) {
         Err(e) => refused(e.reason, e.message),
-        Ok(req) => match run(req) {
-            Ok(r) => {
-                let c = exit_code(&r);
-                (r, c)
-            }
-            Err(e) => {
-                let mut r = ExecutionResult::refused(&ids, FailureReason::BrokerUnavailable, format!("{e:#}"), now);
-                r.state = State::Error;
-                (r, EXIT_REFUSED)
-            }
-        },
+        Ok(req) => {
+            challenge = req.challenge.clone();
+            settle(run(req), &ids, now)
+        }
     };
     if let Err(e) = emit(&res, result.as_deref()) {
         eprintln!("broker: cannot write the result: {e:#}");
         return EXIT_REFUSED;
+    }
+    // ADR-064: only a result with a session has a row to anchor to.
+    if let Some(path) = receipt {
+        if res.session_id.is_none() {
+            eprintln!("broker: no receipt: nothing ran");
+        } else if let Err(e) = ctl::dirs()
+            .and_then(|d| super::receipt::issue(&res, challenge.as_deref(), &d.audit_db()))
+            .and_then(|r| emit(&r, Some(&path)))
+        {
+            eprintln!("broker: cannot write the receipt: {e:#}");
+            return EXIT_REFUSED;
+        }
     }
     code
 }
@@ -266,6 +272,21 @@ pub fn capabilities(json: bool) -> i32 {
         Err(e) => {
             eprintln!("broker: {e:#}");
             EXIT_BROKER
+        }
+    }
+}
+
+/// The result and exit code for a request that reached the daemon.
+fn settle(run: anyhow::Result<ExecutionResult>, ids: &RequestIds, now: i64) -> (ExecutionResult, i32) {
+    match run {
+        Ok(r) => {
+            let c = exit_code(&r);
+            (r, c)
+        }
+        Err(e) => {
+            let mut r = ExecutionResult::refused(ids, FailureReason::BrokerUnavailable, format!("{e:#}"), now);
+            r.state = State::Error;
+            (r, EXIT_REFUSED)
         }
     }
 }

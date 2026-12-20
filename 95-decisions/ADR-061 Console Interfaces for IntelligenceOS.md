@@ -134,3 +134,4 @@ Neither contains a secret.
     - conformance `m6_console::an_operator_revokes_an_attempt_and_the_console_sees_it` (a real daemon: revoke a running attempt, refuse the retry, stream it, resume, reject a foreign cursor).
 - 2026-12-20: status `built`: CI green on Linux (ubuntu-22.04, 24.04) and macOS (15, 26) at ba1476e (https://github.com/Marioiubas/sandbox/actions/runs/50620820548).
 - 2026-12-20: ADR-063: a scoped revocation now also refuses pending approvals of the session and decides a result written after it; it still lapses at its TTL (the model's H1).
+- 2026-12-20: Phase 9: `broker audit checkpoint` lines are a witness format alongside `broker events` cursors; whether IntelligenceOS keeps them is an owner question in [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]].

@@ -145,6 +145,13 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
     {
         return Err(Invalid::new("restrictions_digest must be sha256:<64 lowercase hex> or none"));
     }
+    if let Some(c) = &r.challenge
+        && !((32..=128).contains(&c.len())
+            && c.len() % 2 == 0
+            && c.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    {
+        return Err(Invalid::new("challenge must be 32 to 128 lowercase hex digits (an even count)"));
+    }
     if let Some(c) = &r.capability
         && !(c.len() == 30
             && c.starts_with("cap-")

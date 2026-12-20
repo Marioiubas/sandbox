@@ -104,3 +104,4 @@ The roadmap also asks for isolated training and evaluation with restricted check
 - 2026-12-20: built; CI green on Linux and macOS at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357).
 - 2026-12-20: CodeProof coordination opened as draft https://github.com/Marioiubas/codeproof/pull/50 (unmerged). Its brokered tests pass against this branch's broker (3 passed). The `sh -c` limit is recorded under Consequences.
 - 2026-12-20: codeproof#50 merged (4ef6394) with CI green. The report field was dropped to keep CodeProof's public API unchanged; evidence is checked, not yet reported.
+- 2026-12-20: Phase 9: the receipt wraps the `exec-evidence` digest without changing its meaning and is checked against the chained `session.stop` row; see [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]].

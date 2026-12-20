@@ -44,8 +44,9 @@ fn no_flag_disables_isolation() {
     let longs: Vec<_> = exec.get_arguments().filter_map(|a| a.get_long()).collect();
     assert_eq!(
         longs,
-        vec!["request", "result", "plan"],
-        "exec takes a request, a result path and --plan (admission only, runs nothing) (I8, ADR-050, ADR-055)"
+        vec!["request", "result", "plan", "receipt"],
+        "exec takes a request, a result path, --plan (admission only, runs nothing) and --receipt (an output \
+         path only) (I8, ADR-050, ADR-055, ADR-064)"
     );
 }
 

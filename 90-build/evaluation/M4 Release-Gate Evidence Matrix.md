@@ -9,7 +9,7 @@ confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
 summary: "The current evidence for each M4 release gate (E1-E9), including the parsers and interfaces added after the milestone was written (exec contract, restriction overlay, MCP tool rules, evidence export). As of 2026-12-20, M4 is NOT met: hard gates E6 and E7 have not started, E2 lacks category 12, E9 lacks notarisation and a published release, and E1 is short on two targets."
-related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]"]
+related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[External Security Review Package]]"]
 sources: []
 ---
 
@@ -23,13 +23,13 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | `exec_request` 10 h, and its parser changed on 2026-12-20; `restrictions` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`); `restrictions` and `receipt` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
 | E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run; the new surfaces are tested but not yet rows in [[Conformance Probe Matrix]] | build |
 | E3 latency | no | met, one item documented | added wall-clock per task needs L3 | follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
 | E5 L2 AgentDojo / AgentDyn | no | **not started** | needs model API budget | owner (paid resources) |
 | E6 SandboxEscapeBench 1-3 | yes | **not started** | needs nested-VM infrastructure and frontier-model budget | owner (paid resources) |
-| E7 external pentest | yes | **not engaged** | needs a vendor | owner |
+| E7 external pentest | yes | **not engaged** | needs a vendor; scope and materials prepared in [[External Security Review Package]] | owner |
 | E8 design partners daily | no | in progress | CodeProof and IntelligenceOS run the broker; daily usage is not measured | partners (opt-in telemetry) |
 | E9 signed artifacts | yes | **partial** | notarisation needs Apple credentials; no release has been published; Homebrew tap not started | owner (secrets, release approval) |
 
@@ -44,6 +44,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | sentinel | 136 | yes, see below | the 2026-12-15 crash is resolved |
 | exec_request | 10 | **no** | the request grammar changed 2026-12-20 (ADR-055); hours count again from that change |
 | restrictions (new) | 0 | **no** | the overlay parser ([[ADR-052 External Restriction Overlay]]) had no target until 2026-12-20 |
+| receipt (new) | 0 | **no** | receipt and checkpoint parsers ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]); 60 s local smoke clean (5.75M runs) |
 
 **The 2026-12-15 `sentinel` finding** (run 49653632051) was a defect in the fuzz target's oracle, not in the product.
 - The oracle counted overlapping occurrences of the sentinel.
@@ -88,7 +89,9 @@ Not started. Each needs real agents or frontier models and a model API budget. E
 
 ## E7: external pentest
 
-Not engaged. Internal review agents have found and closed real defects (ADR-040, ADR-049), but no internal review substitutes for E7.
+Not engaged. Internal review agents have found and closed real defects (ADR-040, ADR-049), but no internal review substitutes for E7. The scope, priorities and materials for the review are in [[External Security Review Package]].
+
+**Sustained runs (Phase 9).** `code/eval/campaigns/` packs a pinned fuzz bundle and submits it to ComputeMesh. Its collector counts clean hours only for records from that exact bundle, and it reports; it does not decide. Hours on a parser count toward E1 only under the rules above: the bundle's commit must carry the parser's current code, or a coverage rationale must be written.
 
 ## E8: design partners
 
@@ -133,3 +136,4 @@ The code they describe is built and tested with fakes, as each note's build log 
 ## Build log
 
 - 2026-12-20: created (Phase 0 of the Noetform Boundary roadmap). Sources: nightly run 50461950300 totals, the M0, M2, M3 and M4 build logs, `gh run list` and `gh release list` for E9, and ADR-050 to ADR-055.
+- 2026-12-20: Phase 9 — new `receipt` target (0 h); `exec_request` hours restart after the ADR-064 `challenge` field; E7 scope prepared in [[External Security Review Package]] (still not engaged); ComputeMesh campaign scripts added.

@@ -1,0 +1,56 @@
+# Fuzzing and conformance campaigns on ComputeMesh (ADR-064)
+
+Long fuzz runs and repeated conformance runs need more machine time than CI gives. These scripts run them on [ComputeMesh](https://github.com/Marioiubas/computemesh), on computers the owner already has. They need no cloud and no paid resources.
+
+## Who owns what
+
+- **These scripts produce evidence records, not verdicts.** Whether a campaign's hours count toward an M4 gate is decided by the rules in the vault's *M4 Release-Gate Evidence Matrix* and by the people who own that gate. The scripts never decide it.
+- **The campaign is run by the owner,** on the owner's machines. A record says which bundle and which commit produced it, so anyone can check it.
+- **Independent evaluation stays independent.** SandboxEscapeBench, the external pentest and the release decision are not run or judged here.
+
+## Fuzzing
+
+```bash
+python3 eval/campaigns/campaign.py bundle --out /tmp/fz          # build every target once
+python3 eval/campaigns/campaign.py local /tmp/fz --seconds 10    # smoke test, no ComputeMesh
+python3 eval/campaigns/campaign.py submit /tmp/fz --hours 24 --require linux --dry-run
+cmesh fetch JOB --out /tmp/fz-out
+python3 eval/campaigns/campaign.py collect /tmp/fz-out --bundle /tmp/fz --out report.json
+```
+
+- **A bundle is built once.** It holds every target binary and a manifest naming the following:
+  - the commit, and whether the tree was dirty;
+  - the nightly toolchain;
+  - the cargo-fuzz version;
+  - `Cargo.lock`;
+  - each binary's SHA-256.
+
+  The bundle digest is the SHA-256 of the canonical manifest. Workers run these binaries; they do not rebuild them. So every task fuzzes exactly the same code.
+- **Each task fuzzes one target** for the requested time. It writes `out/<target>.<task>.json` (`broker.fuzz-task/v1`) and the tail of the log. It ships any crash input back with the record.
+- **`collect` counts clean hours** only for records whose bundle digest and binary hash match the bundle, and which found no crash. It lists every crash. It exits non-zero if any target crashed or ended abnormally.
+- **The binaries are native.** Workers must match the bundle's platform. ComputeMesh routes by the tags workers were started with (`cmesh worker --tag linux`), so `submit` takes the tag explicitly.
+
+**Carrying hours over.** Hours stop counting for any parser whose code changes after the bundle's commit, unless someone gives a coverage rationale for that change (M4 E1). The report repeats this rule.
+
+## Conformance
+
+```bash
+python3 eval/campaigns/campaign.py source --out /tmp/cs           # git archive of HEAD, nothing uncommitted
+python3 eval/campaigns/campaign.py csubmit /tmp/cs --tags mac-15,mac-26,ubuntu-24 --dry-run
+cmesh fetch JOB --out /tmp/cs-out    # once per job
+python3 eval/campaigns/campaign.py compare /tmp/cs-out
+```
+
+- `csubmit` submits one job per worker tag. Each job builds the same archived commit and runs the conformance suite there.
+- `compare` lists:
+  - every failed test;
+  - every test whose outcome differs between hosts;
+  - any host that could not build.
+
+  A host-dependent outcome is a finding to triage, whatever the majority says.
+
+## What the scripts do not do
+
+- They do not install ComputeMesh, start workers, or choose machines.
+- They do not upload results anywhere.
+- They do not sign the records: signing waits for G-CRYPTO, like every other Sandbox artifact.

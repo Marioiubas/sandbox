@@ -91,6 +91,14 @@ pub enum Command {
         /// effective-policy identity, run nothing (ADR-055).
         #[arg(long)]
         plan: bool,
+        /// Also write a `broker.receipt/v1` here (ADR-064; unsigned).
+        #[arg(long, conflicts_with = "plan")]
+        receipt: Option<std::path::PathBuf>,
+    },
+    /// Check a `broker.receipt/v1` against this host's audit log (ADR-064).
+    Receipt {
+        #[command(subcommand)]
+        action: cmd::receipt::ReceiptCmd,
     },
     /// The broker's evidence for a product console (`broker.evidence/v1`):
     /// per session, ids, policy and overlay digests, decision counts by
@@ -255,8 +263,14 @@ pub enum Command {
 
 #[derive(Subcommand, Debug)]
 pub enum AuditCmd {
-    /// Verify the hash chain; exits non-zero at the first broken row.
-    Verify,
+    /// Verify the hash chain; exits non-zero at the first broken row. With
+    /// `--witness`, also against checkpoints kept off the host (ADR-064).
+    Verify {
+        #[arg(long)]
+        witness: Option<std::path::PathBuf>,
+    },
+    /// Print the verified head as a `broker.checkpoint/v1` line for a witness.
+    Checkpoint,
     /// Export decisions as OCSF 1.9.0 events: NDJSON to stdout, or to a SIEM
     /// (`--format hec` for a Splunk HEC-style collector, `--format otlp` for
     /// an OTLP/HTTP logs endpoint). Every event is validated first.
@@ -396,14 +410,17 @@ fn main() {
     let code = match cli.command {
         Command::Run { profile, command } => cmd::run::run(profile, command),
         Command::Learn { profile, command } => cmd::run::learn(profile, command),
-        Command::Exec { request, result, plan: false } => cmd::exec::exec(request, result),
-        Command::Exec { request, result, plan: true } => cmd::exec::plan(request, result),
+        Command::Exec { request, result, plan: false, receipt } => cmd::exec::exec(request, result, receipt),
+        Command::Exec { request, result, plan: true, .. } => cmd::exec::plan(request, result),
+        Command::Receipt { action } => cmd::receipt::run(action),
         Command::Capabilities { json } => cmd::exec::capabilities(json),
         Command::Evidence { limit } => cmd::evidence::evidence(limit),
         Command::Suggest { min_runs, out } => cmd::suggest::suggest(min_runs, out),
         Command::Doctor => cmd::doctor::doctor(),
         Command::Why { request_id } => cmd::why::why(&request_id),
-        Command::Audit { action: AuditCmd::Verify } => cmd::audit::verify(),
+        Command::Audit { action: AuditCmd::Verify { witness: None } } => cmd::audit::verify(),
+        Command::Audit { action: AuditCmd::Verify { witness: Some(w) } } => cmd::receipt::verify_witness(w, None),
+        Command::Audit { action: AuditCmd::Checkpoint } => cmd::receipt::checkpoint(None),
         Command::Audit { action: AuditCmd::Tail { n } } => cmd::audit::tail(n),
         Command::Audit { action: AuditCmd::Stats { session, json } } => cmd::audit_stats::stats(session, json),
         Command::Audit { action: AuditCmd::Query { session, kind, decision, reason, host, after, limit, json } } => {

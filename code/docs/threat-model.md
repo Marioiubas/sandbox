@@ -121,4 +121,34 @@ inside the sandbox. They never change the sandbox, the proxy or the audit.
   empty read-only placeholder directories during a session. They are removed
   at teardown; a crash can leave them behind.
 
+## Evidence and its limits
+
+What the broker's records can and cannot show a third party (ADR-060,
+ADR-064):
+
+- **The audit log is tamper-evident only against a witness.** Each row is
+  hash-chained, so `broker audit verify` detects an edited row. But anyone
+  who can write the log file (the host user, root, a backup restore) can
+  rewrite a row and recompute every later hash, or cut off the tail, and
+  `audit verify` still passes. Only a checkpoint kept off the host
+  (`broker audit checkpoint`, checked with `audit verify --witness`) exposes
+  that. A rewrite after the last checkpoint goes unseen until the next one.
+- **Nothing is signed yet.** Execution evidence digests, receipts and
+  checkpoints carry no signature until the signature scheme, key custody and
+  trust anchors (G-CRYPTO) are decided. A receipt shows that an outcome is
+  consistent with a log and answers a verifier's challenge. It does not show
+  which host or broker produced it, and anyone can write a self-consistent
+  receipt. A receipt that claims a signature is refused.
+- **Verifying a receipt needs the log.** There is no compact inclusion
+  proof. A verifier without the host's log, or a copy of it, can check only
+  the receipt's internal consistency.
+- **Outputs are bound by hash at session end.** A file the workload may
+  write can change later. The receipt binds the hashes, not the files.
+- **A record is not a verdict.** Only `succeeded` and the `workload` failure
+  class say anything about the workload itself (ADR-060).
+- **No external security review has been done yet.** M4 requires one
+  before release. Fuzzing hours and conformance runs are evidence records
+  for that review and for the release-gate owners; they are not a
+  substitute for either.
+
 See `docs/policy-reference.md` for the policy file format.
