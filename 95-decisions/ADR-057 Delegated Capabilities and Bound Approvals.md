@@ -113,9 +113,16 @@ The `approval.granted` row records the principal, capability, policy digest, sub
 
 The contract has no field through which an agent can claim an approval or an issuer, and unknown fields are refused. Approvals and capabilities change only over the control socket, which no sandbox can reach. Tested: `m5_delegation::stated_intent_is_not_authorization`.
 
-## What is not bound yet (honest limits)
+## Content binding (added 2026-12-20)
 
-- **Arguments of non-MCP actions.** HTTP approvals name method, host and path, not the body. Git pushes name repository, ref and force, not the commit. MCP calls already name an argument digest. Binding bodies and commits requires holding the request until the body has been read. That is a later change; until it lands, approve HTTP writes only for a single use (the default).
+- **HTTP bodies.** A request held only for want of an approval, with HTTP actions, has its body read (up to the adapter's body limit; larger is denied) and is decided again with `body=sha256:…` bound into each HTTP action's key. The approval names that exact body. A different body to the same path, or a request whose body was not read, is not covered. The approve view shows the body. A body over 64 KiB, binary, or not decodable is denied without an approval, since the user would approve bytes they cannot see (the ADR-037 rule for MCP arguments).
+- **Git pushes.** `git.push` keys name the object each ref is set to (`to=<oid>`), so approving one commit never approves another.
+- **MCP calls** already named an argument digest.
+
+Tests: `policy::cedar::github_tests::an_approval_names_the_exact_body_and_commit`; existing ADR-037 approval tests still pass.
+
+## Honest limits
+
 - **Authenticated principals beyond the host user.** The only party the broker authenticates on the control socket is its own Unix user, checked by peer credentials. OIDC and `broker login` identities name a session's end user. Capability principals are names the host user assigns, not identities the broker verified. Remote principals, and tokens that cross hosts, wait for the remote mode of [[ADR-044 Grant JWT Deferred Until a Remote Mode Exists]].
 - **Misuse of authority held.** A capability bounds what a holder can do, not whether it does the right thing with it (Threat Model Non-Goals).
 
@@ -140,9 +147,11 @@ The contract has no field through which an agent can claim an approval or an iss
 - `brokerd::delegation::tests::*`.
 - `brokerd::approvals::tests::approvals_are_bound_and_expire`.
 - `policy::approvals::tests::an_expired_approval_is_no_approval`.
+- `policy::cedar::github_tests::an_approval_names_the_exact_body_and_commit`.
 - `m5_delegation::{a_child_runs_only_within_what_its_parent_delegated, stated_intent_is_not_authorization}`.
 - The fuzz target `capability`.
 
 ## Build log
 
+- 2026-12-20: content binding added: HTTP body digests and git push target commits in approval keys; the approve view shows the body.
 - 2026-12-20: built on branch `phase3-delegated-authority`. Code: `code/crates/execspec/src/capability.rs`, `code/crates/brokerd/src/delegation.rs`, `code/crates/brokerd/src/approvals.rs`, `code/crates/policy/src/approvals.rs`, `code/crates/broker-cli/src/cmd/capability.rs`.

@@ -112,10 +112,21 @@ pub fn approval_key(host: &CanonicalHost, port: u16, a: &Action) -> String {
         Action::Http { method, path } => format!("http {method} {authority}{path}"),
         Action::GitFetch { repo, .. } => format!("git.fetch {repo}"),
         Action::GitPushAdvertise { repo } => format!("git.advertise {repo}"),
-        Action::GitPush { repo, refname, force, .. } => format!("git.push {repo} {refname} force={force}"),
+        Action::GitPush { repo, refname, force, to, .. } => format!("git.push {repo} {refname} force={force} to={to}"),
         Action::GitHub { verb, repo: Some(r), .. } => format!("github {verb} {r}"),
         Action::GitHub { verb, repo: None, .. } => format!("github {verb} {authority}"),
         Action::S3 { op, bucket, key } => format!("{op} {authority}/{bucket}/{key}"),
+    }
+}
+
+/// [`approval_key`] bound to the request's content: an HTTP action's key
+/// also names the digest of the body it would send, so approving one write
+/// never approves another body to the same path (ADR-057). Other actions
+/// carry their content in the action itself (a push's target commit).
+pub fn bound_key(host: &CanonicalHost, port: u16, a: &Action, body: Option<&str>) -> String {
+    match (a, body) {
+        (Action::Http { .. }, Some(d)) => format!("{} body={d}", approval_key(host, port, a)),
+        _ => approval_key(host, port, a),
     }
 }
 
@@ -135,9 +146,17 @@ mod tests {
     fn keys_name_the_exact_action() {
         let gh = canon_host(b"github.com").unwrap();
         let repo = RepoId::parse("github.com/acme/web").unwrap();
-        let push =
-            |force| Action::GitPush { repo: repo.clone(), refname: "refs/heads/agent/x".into(), force, update: "x" };
-        assert_eq!(approval_key(&gh, 443, &push(false)), "git.push github.com/acme/web refs/heads/agent/x force=false");
+        let push = |force| Action::GitPush {
+            repo: repo.clone(),
+            refname: "refs/heads/agent/x".into(),
+            force,
+            update: "x",
+            to: "1".repeat(40),
+        };
+        assert_eq!(
+            approval_key(&gh, 443, &push(false)),
+            format!("git.push github.com/acme/web refs/heads/agent/x force=false to={}", "1".repeat(40))
+        );
         assert_ne!(approval_key(&gh, 443, &push(false)), approval_key(&gh, 443, &push(true)));
         let api = canon_host(b"api.github.com").unwrap();
         let post = Action::Http { method: "POST".into(), path: "/x".into() };

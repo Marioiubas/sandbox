@@ -64,6 +64,10 @@ pub enum Action {
         refname: String,
         force: bool,
         update: &'static str,
+        /// The object the ref is set to (hex; all zeros for a delete):
+        /// part of an approval's key, so approving one commit never
+        /// approves another (ADR-057).
+        to: String,
     },
     /// A GitHub API verb (`pr.create`, `repo.read`, …) on a repository or
     /// on the API host; emitted beside the request's `Http` action.
@@ -116,8 +120,8 @@ impl Action {
                 }
                 v
             }
-            Action::GitPush { repo, refname, force, update } => serde_json::json!({
-                "kind": "git.push", "repo": repo.to_string(), "ref": refname, "force": force, "update": update,
+            Action::GitPush { repo, refname, force, update, to } => serde_json::json!({
+                "kind": "git.push", "repo": repo.to_string(), "ref": refname, "force": force, "update": update, "to": to,
             }),
             Action::S3 { op, bucket, key } => {
                 serde_json::json!({ "kind": "s3", "op": op, "bucket": bucket, "key": key })
@@ -148,6 +152,7 @@ impl Action {
                 refname: s("ref")?,
                 force: v.get("force")?.as_bool()?,
                 update: "replayed",
+                to: s("to").unwrap_or_default(),
             },
             "s3" => Action::S3 { op: s("op").filter(|o| crate::s3::is_op(o))?, bucket: s("bucket")?, key: s("key")? },
             _ => return None,
@@ -167,7 +172,7 @@ impl Action {
             Action::Http { method, path } => format!("http {method} {path}"),
             Action::GitFetch { repo, .. } => format!("git.fetch {repo}"),
             Action::GitPushAdvertise { repo } => format!("git.push-advertise {repo}"),
-            Action::GitPush { repo, refname, force, update } => {
+            Action::GitPush { repo, refname, force, update, .. } => {
                 format!("git.push {repo} {refname} force={force} ({update})")
             }
             Action::GitHub { verb, repo: Some(r), .. } => format!("github {verb} {r}"),

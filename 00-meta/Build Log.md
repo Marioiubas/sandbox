@@ -569,5 +569,6 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 ### 2026-12-20: Noetform Boundary Phase 3 (delegated authority)
 
 - **Built:** [[ADR-057 Delegated Capabilities and Bound Approvals]] (proposal until CI passes): `broker.capability/v1` (`execspec::capability`), the daemon's capability record and control-socket methods (`brokerd::delegation`), `broker capability issue|delegate|revoke|list`, `capability` on `broker.exec/v1` requests with refusals `capability_invalid`/`capability_exceeded` and session end `revoked`; approvals bound to principal, capability, policy identity and an expiry (`broker approve --ttl`).
-- **Not yet bound (documented):** HTTP bodies and git commit IDs in approval keys; principals other than the host user are named, not authenticated, until a remote mode exists (ADR-044).
+- **Content binding:** HTTP approvals name the body digest (the body is read when a request is held; the approve view shows it; unshowable bodies get no approval); git push approvals name the target commit.
+- **Not yet:** principals other than the host user are named, not authenticated, until a remote mode exists (ADR-044).
 - **Tests:** see ADR-057; workspace 506 passed on macOS; fuzz target `capability`.

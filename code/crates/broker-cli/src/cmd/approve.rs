@@ -67,6 +67,22 @@ fn render_raw(p: &Value, show_args: Option<usize>) -> String {
             out.push_str(&format!("    {line}\n"));
         }
     }
+    // An HTTP write's key names its body's digest; this is the body.
+    if let Some(body) = p["subject"].get("http_body").and_then(Value::as_str) {
+        out.push_str("  with this request body (as the agent sent it):\n");
+        let mut shown = 0;
+        for line in body.lines() {
+            if show_args.is_some_and(|max| shown + line.len() > max) {
+                out.push_str(&format!(
+                    "    … {} more bytes: `broker approvals --json` shows all\n",
+                    body.len() - shown
+                ));
+                break;
+            }
+            shown += line.len() + 1;
+            out.push_str(&format!("    {line}\n"));
+        }
+    }
     let prov: Vec<&Value> = p["provenance"].as_array().into_iter().flatten().collect();
     if !prov.is_empty() {
         // A pinned MCP server's session is judged with its agent session's
