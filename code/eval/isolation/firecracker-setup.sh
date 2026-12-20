@@ -13,12 +13,23 @@ REL=https://github.com/firecracker-microvm/firecracker/releases
 VERSION=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REL/latest")")
 curl -fsSL "$REL/download/$VERSION/firecracker-$VERSION-$ARCH.tgz" | tar -xz
 install -m 0755 "release-$VERSION-$ARCH/firecracker-$VERSION-$ARCH" ./firecracker
-CI=${VERSION%.*}
 BUCKET=https://s3.amazonaws.com/spec.ccfc.min
-LIST="http://spec.ccfc.min.s3.amazonaws.com/?prefix=firecracker-ci/$CI/$ARCH"
-KEY=$(curl -fsSL "$LIST/vmlinux-&list-type=2" | grep -oP "(?<=<Key>)(firecracker-ci/$CI/$ARCH/vmlinux-[0-9]+\.[0-9]+\.[0-9]{1,3})(?=</Key>)" | sort -V | tail -1)
+LIST=http://spec.ccfc.min.s3.amazonaws.com
+keys() { curl -fsSL "$LIST/?prefix=$1&list-type=2" | grep -o '<Key>[^<]*' | sed 's/<Key>//' || true; }
+# Firecracker publishes guest artifacts for some releases only: take the
+# newest plain vX.Y set at or below this release that has both a kernel and
+# an Ubuntu rootfs (guest kernels are not tied to the VMM version).
+REL_MINOR=${VERSION#v}; REL_MINOR=${REL_MINOR%.*}
+KEY=""; UKEY=""
+for ci in $(curl -fsSL "$LIST/?prefix=firecracker-ci/&list-type=2&delimiter=/" | grep -o '<Prefix>[^<]*' |
+            sed 's#<Prefix>firecracker-ci/##; s#/$##' | grep -E '^v[0-9]+\.[0-9]+$' | sort -rV); do
+  [ "$(printf '%s\n%s\n' "${ci#v}" "$REL_MINOR" | sort -V | tail -1)" = "$REL_MINOR" ] || continue
+  KEY=$(keys "firecracker-ci/$ci/$ARCH/vmlinux-" | grep -E "/vmlinux-[0-9]+\.[0-9]+\.[0-9]{1,3}$" | sort -V | tail -1)
+  UKEY=$(keys "firecracker-ci/$ci/$ARCH/ubuntu-" | grep -E "/ubuntu-[0-9]+\.[0-9]+\.squashfs$" | sort -V | tail -1)
+  [ -n "$KEY" ] && [ -n "$UKEY" ] && break
+done
+[ -n "$KEY" ] && [ -n "$UKEY" ] || { echo "no Firecracker guest artifacts for $VERSION ($ARCH)" >&2; exit 1; }
 curl -fsSL -o vmlinux "$BUCKET/$KEY"
-UKEY=$(curl -fsSL "$LIST/ubuntu-&list-type=2" | grep -oP "(?<=<Key>)(firecracker-ci/$CI/$ARCH/ubuntu-[0-9]+\.[0-9]+\.squashfs)(?=</Key>)" | sort -V | tail -1)
 curl -fsSL -o rootfs.squashfs "$BUCKET/$UKEY"
 sudo rm -rf root && sudo unsquashfs -q -d root rootfs.squashfs > /dev/null
 # The guest's init: run the workload, report its status on the console, then

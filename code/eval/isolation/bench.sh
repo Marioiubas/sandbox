@@ -92,7 +92,7 @@ reason = (r.get("failure") or {}).get("reason")
 sys.exit(1 if reason in ("nonzero_exit", "signalled") else 2)' "$res"
 }
 
-run_gvisor() { sudo runsc --network=none --platform=systrap --ignore-cgroups do bash -c "$1" 2>/dev/null; }
+run_gvisor() { sudo runsc --network=none --platform=systrap --ignore-cgroups do bash -c "$1" 2>> "$OUT/gvisor.err"; }
 
 FC_N=0
 run_firecracker() {
@@ -131,7 +131,11 @@ measure() {
   for _ in $(seq "$STARTS"); do
     local t0 t1
     t0=$(now_ns)
-    "$runner" "true" || { emit "$tier" error 1 flag "trivial workload failed"; return 0; }
+    "$runner" "true" || {
+      emit "$tier" error 1 flag "trivial workload failed"
+      [ -s "$OUT/$tier.err" ] && { echo "--- $tier stderr"; head -c 4000 "$OUT/$tier.err"; } >&2
+      return 0
+    }
     t1=$(now_ns)
     samples+="$(( (t1 - t0) / 1000000 )) "
   done
@@ -170,7 +174,7 @@ measure_memory() {
       run_broker "sleep 3" & local pid=$!
       sleep 1.5
       local per=0 d
-      per=$(for p in $(pgrep -x bwrap; pgrep -x broker-sandbox-shim); do ps -o rss= -p "$p"; done | awk '{s+=$1} END {print s+0}')
+      per=$(for p in $(pgrep -x bwrap; pgrep -f "^[^ ]*broker-sandbox-shim( |$)"); do ps -o rss= -p "$p"; done | awk '{s+=$1} END {print s+0}')
       d=$(ps -o rss= -p "$(pgrep -n brokerd)" | awk '{print $1+0}')
       wait "$pid" || true
       emit broker mem_daemon "$d" KiB "brokerd resident, shared by all sessions"
