@@ -1,0 +1,30 @@
+name: cgroup-probe
+on:
+  push:
+    branches: [cgroup-probe]
+permissions: {}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: probe
+        run: |
+          set -x
+          uname -r; id
+          cat /proc/self/cgroup
+          stat -fc %T /sys/fs/cgroup
+          cat /sys/fs/cgroup/cgroup.controllers /sys/fs/cgroup/cgroup.subtree_control
+          own=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); ls -ld "$own"; cat "$own/cgroup.controllers" || true
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR DBUS=$DBUS_SESSION_BUS_ADDRESS"
+          loginctl show-user "$(id -un)" 2>&1 | head -5 || true
+          systemctl --user is-system-running 2>&1 || true
+          show='c=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); echo "in $c"; ls -ld $c; stat -c "%U %n" $c/cgroup.procs $c/cgroup.subtree_control; cat $c/cgroup.controllers; cat $c/cgroup.procs'
+          systemd-run --user --scope -p Delegate=yes -- sh -c "$show" 2>&1 || echo "user scope: failed"
+          sudo loginctl enable-linger "$(id -un)"; sleep 2
+          XDG_RUNTIME_DIR=/run/user/$(id -u) systemd-run --user --scope -p Delegate=yes -- sh -c "$show" 2>&1 || echo "user scope after linger: failed"
+          sudo systemd-run --scope -p Delegate=yes --uid="$(id -u)" --gid="$(id -g)" -- sh -c "$show" 2>&1 || echo "system scope uid: failed"
+          sudo systemd-run --scope -p Delegate=yes -p User="$(id -un)" --uid="$(id -u)" --gid="$(id -g)" -- sh -c "$show" 2>&1 || echo "system scope User=: failed"
