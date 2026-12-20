@@ -124,6 +124,17 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
     if [l.wall_secs, l.cpu_secs, l.file_size_bytes, l.open_files, l.memory_bytes, l.processes].contains(&Some(0)) {
         return Err(Invalid::new("a limit, when set, is at least 1"));
     }
+    // Aggregate limits (ADR-056) cover the sandbox's own processes too, and
+    // the kernel's CPU quota is at least 1 ms per 100 ms period.
+    if l.processes.is_some_and(|p| p < bounds::MIN_PROCESSES) {
+        return Err(Invalid::new(format!("processes covers the sandbox too: at least {}", bounds::MIN_PROCESSES)));
+    }
+    if l.session_memory_bytes.is_some_and(|m| m < bounds::MIN_SESSION_MEMORY) {
+        return Err(Invalid::new("session_memory_bytes is at least 16 MiB"));
+    }
+    if l.cpu_millicores.is_some_and(|c| !(10..=bounds::MAX_MILLICORES).contains(&c)) {
+        return Err(Invalid::new("cpu_millicores is 10 to 1048576"));
+    }
     if !(r.policy_digest.starts_with("sha256:") && hex64(&r.policy_digest[7..])) {
         return Err(Invalid::new("policy_digest must be sha256:<64 lowercase hex>"));
     }

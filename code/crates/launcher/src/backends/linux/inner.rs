@@ -227,13 +227,36 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
         argv: &spec.argv,
         exists: &kind,
     });
+    let cgroup = if spec.aggregate.is_empty() {
+        None
+    } else {
+        match crate::cgroup::SessionCgroup::create(&spec.session, &spec.aggregate) {
+            Ok(c) => Some(c),
+            Err(e) => {
+                drop(feed);
+                for p in &placeholders {
+                    let _ = std::fs::remove_dir(p);
+                }
+                return Err(e);
+            }
+        }
+    };
     let mut cmd = Command::new(&bwrap);
     cmd.args(&argv).env_clear().envs(&spec.env).current_dir("/");
-    match spawn_with_status(cmd, spec.stdio, Some(theirs), Duration::from_secs(15)) {
+    let procs = cgroup.as_ref().map(|c| c.procs_fd());
+    match spawn_with_status(cmd, spec.stdio, Some(theirs), procs, Duration::from_secs(15)) {
         Ok((child, status)) => {
             let mut verified = report.layers;
             verified.extend(status.layers);
-            Ok(SandboxHandle { pid: child.id(), child, verified, placeholders, seccomp: Some(feed) })
+            if let Some(c) = &cgroup {
+                verified.push(LayerStatus {
+                    name: "cgroup".into(),
+                    required: true,
+                    ok: true,
+                    detail: format!("{} ({:?})", c.path().display(), spec.aggregate),
+                });
+            }
+            Ok(SandboxHandle { pid: child.id(), child, verified, placeholders, seccomp: Some(feed), cgroup })
         }
         Err(e) => {
             drop(feed);

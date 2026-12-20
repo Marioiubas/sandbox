@@ -129,6 +129,10 @@ impl Running {
     /// Kill every process of the session now (see [`launcher::reap`]).
     pub fn kill_all(&self) {
         launcher::reap::kill_session(self.pid, Some(&self.session_dir));
+        // Everything in the session's cgroup, wherever it forked to.
+        if let Some(c) = &self.cgroup {
+            c.kill();
+        }
     }
 
     pub fn take_child(&mut self) -> Option<std::process::Child> {
@@ -305,6 +309,7 @@ mod review_tests {
             _launch_thread: Default::default(),
             stop_detail: None,
             effective: None,
+            cgroup: None,
         };
         let mut child = running.take_child().unwrap();
         running.teardown(&daemon, &Exited::default());

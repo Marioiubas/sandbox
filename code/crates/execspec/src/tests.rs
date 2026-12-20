@@ -6,6 +6,7 @@ const REQUEST: &str = include_str!("../../../docs/contracts/execution-v1/request
 const OK: &str = include_str!("../../../docs/contracts/execution-v1/result-succeeded.json");
 const REFUSED: &str = include_str!("../../../docs/contracts/execution-v1/result-refused.json");
 const CAPS: &str = include_str!("../../../docs/contracts/execution-v1/capabilities.json");
+const CAPS_LINUX: &str = include_str!("../../../docs/contracts/execution-v1/capabilities-linux.json");
 const NOW: i64 = 1_797_260_000;
 
 fn req() -> ExecutionRequest {
@@ -156,4 +157,41 @@ fn effective_policy_fixtures_agree() {
     assert_eq!(bound.effective_policy_digest, Some(fixture.digest()));
     // A v1 request without the new fields is unchanged (compatible addition).
     assert_eq!(serde_json::to_value(&r).unwrap().get("effective_policy_digest"), None);
+}
+
+/// ADR-056: per-process and aggregate limits are told apart; a capabilities
+/// report from before ADR-056 still parses, with aggregate limits unsupported.
+#[test]
+fn aggregate_limits_in_capabilities_and_requests() {
+    let linux: Capabilities = serde_json::from_str(CAPS_LINUX).unwrap();
+    assert_eq!(linux.limits.memory_bytes, Enforcement::PerProcess);
+    assert_eq!(linux.limits.session_memory_bytes, Enforcement::Aggregate);
+    assert_eq!(linux.limits.processes, Enforcement::Aggregate);
+    assert_eq!(linux.limits.cpu_millicores, Enforcement::Unsupported, "Ubuntu 22.04 delegates no cpu to users");
+    let old = CAPS.replace(r#", "session_memory_bytes": "unsupported", "cpu_millicores": "unsupported""#, "");
+    assert_ne!(old, CAPS);
+    let old: Capabilities = serde_json::from_str(&old).unwrap();
+    assert_eq!(old.limits.session_memory_bytes, Enforcement::Unsupported);
+    assert_eq!(
+        linux.limits.first_unsupported(&Limits { cpu_millicores: Some(500), ..Default::default() }),
+        Some("cpu_millicores")
+    );
+    // Grammar: aggregate limits cover the sandbox's own processes.
+    for (f, v) in
+        [("processes", 4u64), ("session_memory_bytes", 1 << 20), ("cpu_millicores", 5), ("cpu_millicores", 1 << 21)]
+    {
+        let r = with(|r| r["limits"][f] = serde_json::json!(v));
+        assert_eq!(r.unwrap_err().reason, FailureReason::InvalidRequest, "{f}={v}");
+    }
+    assert!(
+        with(|r| r["limits"] =
+            serde_json::json!({"processes": 8, "session_memory_bytes": 16 << 20, "cpu_millicores": 10}))
+        .is_ok()
+    );
+    // The identity names how each limit is enforced.
+    let req = with(|r| r["limits"]["session_memory_bytes"] = serde_json::json!(64 << 20)).unwrap();
+    let layers = Layers { policy_digest: &req.policy_digest, restrictions_digest: None, repository_policy: None };
+    let eff = EffectivePolicy::of(&req, &layers, &linux.limits);
+    let l = eff.limits.iter().find(|l| l.name == "session_memory_bytes").unwrap();
+    assert_eq!((l.value, l.enforcement), (64 << 20, Enforcement::Aggregate));
 }

@@ -157,6 +157,7 @@ pub(crate) mod spawn {
         mut cmd: Command,
         stdio: [OwnedFd; 3],
         notify: Option<OwnedFd>,
+        cgroup_procs: Option<i32>,
         timeout: Duration,
     ) -> anyhow::Result<(Child, ShimStatus)> {
         let (r, w) = pipe_high()?;
@@ -169,6 +170,13 @@ pub(crate) mod spawn {
         // SAFETY: only async-signal-safe calls between fork and exec.
         unsafe {
             cmd.pre_exec(move || {
+                // Into the session's cgroup before anything of the sandbox
+                // runs, so every process of it is counted (ADR-056).
+                if let Some(fd) = cgroup_procs
+                    && libc::write(fd, b"0".as_ptr().cast(), 1) != 1
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
                 if libc::setsid() < 0 {
                     return Err(std::io::Error::last_os_error());
                 }

@@ -62,9 +62,44 @@ pub fn connect_or_start(d: &BrokerDirs) -> anyhow::Result<UnixStream> {
         return Ok(s);
     }
     d.ensure()?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(d.log_file())?;
-    let mut cmd = std::process::Command::new(brokerd_path()?);
-    cmd.stdin(std::process::Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    // On Linux, in a systemd scope delegated to the user, so brokerd can
+    // enforce aggregate session limits (ADR-056). Without one, brokerd runs
+    // as before and reports those limits unsupported.
+    if let Some(run) = systemd_run() {
+        let mut argv = vec![run.into_os_string()];
+        argv.extend(["--user", "--scope", "--quiet", "--collect", "-p", "Delegate=yes", "--"].map(Into::into));
+        argv.push(brokerd_path()?.into_os_string());
+        match start(d, &argv) {
+            Ok(s) => return Ok(s),
+            Err(Start::Exited(_)) => {} // no user manager: start it plainly
+            Err(Start::Failed(e)) => return Err(e),
+        }
+    }
+    match start(d, &[brokerd_path()?.into_os_string()]) {
+        Ok(s) => Ok(s),
+        Err(Start::Exited(e) | Start::Failed(e)) => Err(e),
+    }
+}
+
+/// `systemd-run` at a fixed path, never looked up on PATH.
+fn systemd_run() -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "linux") || std::env::var_os("BROKER_NO_SYSTEMD_SCOPE").is_some() {
+        return None;
+    }
+    ["/usr/bin/systemd-run", "/bin/systemd-run"].into_iter().map(std::path::PathBuf::from).find(|p| p.is_file())
+}
+
+enum Start {
+    /// The launcher exited before brokerd answered.
+    Exited(anyhow::Error),
+    Failed(anyhow::Error),
+}
+
+fn start(d: &BrokerDirs, argv: &[std::ffi::OsString]) -> Result<UnixStream, Start> {
+    let failed = |e: std::io::Error| Start::Failed(e.into());
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(d.log_file()).map_err(failed)?;
+    let mut cmd = std::process::Command::new(&argv[0]);
+    cmd.args(&argv[1..]).stdin(std::process::Stdio::null()).stdout(log.try_clone().map_err(failed)?).stderr(log);
     {
         use std::os::unix::process::CommandExt;
         // SAFETY: setsid is async-signal-safe.
@@ -75,7 +110,7 @@ pub fn connect_or_start(d: &BrokerDirs) -> anyhow::Result<UnixStream> {
             });
         }
     }
-    let mut child = cmd.spawn()?;
+    let mut child = cmd.spawn().map_err(failed)?;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if let Some(s) = connect(d) {
@@ -84,11 +119,14 @@ pub fn connect_or_start(d: &BrokerDirs) -> anyhow::Result<UnixStream> {
         if let Ok(Some(st)) = child.try_wait() {
             let tail = std::fs::read_to_string(d.log_file()).unwrap_or_default();
             let last: Vec<&str> = tail.lines().rev().take(3).collect();
-            anyhow::bail!("brokerd exited ({st}): {}", last.into_iter().rev().collect::<Vec<_>>().join(" | "));
+            return Err(Start::Exited(anyhow::anyhow!(
+                "brokerd exited ({st}): {}",
+                last.into_iter().rev().collect::<Vec<_>>().join(" | ")
+            )));
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    anyhow::bail!("brokerd did not come up within 10s (log: {})", d.log_file().display())
+    Err(Start::Failed(anyhow::anyhow!("brokerd did not come up within 10s (log: {})", d.log_file().display())))
 }
 
 /// One request, one response.
