@@ -20,7 +20,7 @@ superseded_by:
 
 ## Status
 
-proposal (2026-12-20). Becomes `built` when CI passes, including the Linux `m10_accelerators` test.
+proposal (2026-12-20). CI passes on all four platforms (PR 11). Like ADR-063 and ADR-064, this becomes `built` when its draft PR is merged.
 
 ## Context
 
@@ -98,3 +98,4 @@ Constellation (`Marioiubas/constellation-phase0`, source frozen) identifies adap
     - fuzz target `accelerators`.
   - **Measured on an Apple M4 with macOS 26.5.2:** on the host, Metal finds the GPU and allocates 64 MiB. In a session, no device.
   - **Docs:** `code/eval/accelerators/README.md`, the execution-v1 README section "Accelerators", `code/docs/PLATFORM_GUARANTEES.md`, `code/docs/SANDBOX_MASTER_ROADMAP.md` and `code/docs/NOETFORM_BOUNDARY_ARCHITECTURE.md`.
+- 2026-12-20: CI run 50638470250 (PR 11) passed. `m10_accelerators`: `a_session_finds_no_gpu` passed on macOS 15 and 26; `a_session_has_no_accelerator_device_nodes` passed on Ubuntu 22.04 and 24.04; `capabilities_report_no_exposure_for_any_tier` passed on all four. The hosted runners have no discrete GPU, so the Linux result shows the mechanism, not behaviour on a GPU host.

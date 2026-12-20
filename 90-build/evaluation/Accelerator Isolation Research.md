@@ -27,9 +27,9 @@ sources: []
 
 | # | Finding | Evidence | Status |
 |---|---|---|---|
-| 1 | `broker capabilities` reports the inventory and `exposure: none` per tier, using PCI identity fields that match Constellation's observed manifests | `m10_accelerators::capabilities_report_no_exposure_for_any_tier` | measured (macOS); Linux on CI |
-| 2 | macOS: Metal finds no device in a session. On the host it finds the Apple M4 GPU and allocates 64 MiB. The Seatbelt profile is deny-default with no `iokit-open` | `m10_accelerators::a_session_finds_no_gpu`, Apple M4, macOS 26.5.2 | measured |
-| 3 | Linux: the session's `/dev` is bubblewrap's minimal one, with no `nvidia*`, `kfd`, `dri` or `accel` | `m10_accelerators::a_session_has_no_accelerator_device_nodes` | CI (no GPU on hosted runners, so this shows the mechanism, not GPU-host behaviour) |
+| 1 | `broker capabilities` reports the inventory and `exposure: none` per tier, using PCI identity fields that match Constellation's observed manifests | `m10_accelerators::capabilities_report_no_exposure_for_any_tier` | measured (macOS 26 locally; macOS 15/26 and Ubuntu 22.04/24.04 on CI) |
+| 2 | macOS: Metal finds no device in a session. On the host it finds the Apple M4 GPU and allocates 64 MiB. The Seatbelt profile is deny-default with no `iokit-open` | `m10_accelerators::a_session_finds_no_gpu`, Apple M4, macOS 26.5.2; also passes on hosted macOS 15/26 runners | measured |
+| 3 | Linux: the session's `/dev` is bubblewrap's minimal one, with no `nvidia*`, `kfd`, `dri` or `accel` | `m10_accelerators::a_session_has_no_accelerator_device_nodes` | passed on Ubuntu 22.04/24.04 CI (no GPU on hosted runners, so this shows the mechanism, not GPU-host behaviour) |
 | 4 | Linux: `/sys` is bound read-only, so a session can read host PCI IDs | `launcher` bwrap arguments (`--ro-bind / /`) | residual, documented |
 | 5 | Allocation visibility, residual memory, cleanup and reset on a discrete GPU | `code/eval/accelerators/nvidia_probe.py` | **not run**: no NVIDIA host available |
 
@@ -46,3 +46,4 @@ Until all of these exist, Sandbox does not claim secure GPU sharing, device isol
 ## Build log
 
 - 2026-12-20: created (Phase 10). Findings 1–2 were measured locally, 3 runs on CI, 4 is documented, and 5 is not run.
+- 2026-12-20: CI run 50638470250 (PR 11) passed. Findings 1–3 pass on all four CI platforms.

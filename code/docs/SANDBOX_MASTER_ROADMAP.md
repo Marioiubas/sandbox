@@ -23,7 +23,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 7 | Hard isolation tiers | ADR-062 | built (draft PR 8, stacked); no hard-tier backend shipped | vault *Isolation Tier Measurements* |
 | 8 | Chronos reliability laboratory | ADR-063 | proposal (draft PR 9) | vault *Chronos Lifecycle Model*, `tests/conformance/chronos/` |
 | 9 | Evidence and continuous assurance | ADR-064 | proposal (draft PR 10) | [contracts/receipt-v1](contracts/receipt-v1/README.md), [eval/campaigns](../eval/campaigns/README.md) |
-| 10 | Constellation research: accelerators | ADR-065 | proposal (draft PR) | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
+| 10 | Constellation research: accelerators | ADR-065 | proposal (draft PR 11) | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
 
 ## Roadmap deliverables
 
