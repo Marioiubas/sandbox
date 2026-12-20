@@ -1,0 +1,215 @@
+use super::*;
+
+struct NoBackend;
+impl launcher::SandboxBackend for NoBackend {
+    fn name(&self) -> &'static str {
+        "test"
+    }
+    fn probe(&self) -> anyhow::Result<launcher::BackendReport> {
+        Ok(Default::default())
+    }
+    fn launch(&self, _: launcher::SandboxSpec) -> anyhow::Result<launcher::SandboxHandle> {
+        anyhow::bail!("no backend in this test")
+    }
+}
+
+/// Review note (I9): two concurrent grants of one approval wrote two
+/// `approval.granted` rows with different scopes when one took effect.
+#[test]
+fn concurrent_grants_of_one_approval_write_one_row() {
+    let d = tempfile::tempdir().unwrap();
+    let dirs = crate::dirs::BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+    dirs.ensure().unwrap();
+    let rec = Arc::new(audit::SqliteRecorder::open(&dirs.audit_db()).unwrap());
+    let daemon = Arc::new(crate::session::Daemon::new(
+        dirs,
+        rec.clone(),
+        Arc::new(NoBackend),
+        Arc::new(netguard::resolver::SystemResolver::new()),
+        "/nonexistent/broker-sandbox-shim".into(),
+    ));
+    let s = audit::SessionId::new().to_string();
+    let policy = Arc::new(EgressPolicy::default());
+    daemon.approvals.register(&s, policy, audit::AuditEvent::new(audit::EventKind::SessionStart));
+    daemon.approvals.bind(&s, binding("local:alice"));
+    let k = vec!["github pr.create github.com/acme/web".to_string()];
+    let a = daemon.approvals.request(&s, &s, "req-1", Reason::RuleOfTwo, k, None).unwrap();
+    let start = Arc::new(std::sync::Barrier::new(8));
+    let granted = (0..8)
+        .map(|i| {
+            let (d, start, a) = (daemon.clone(), start.clone(), a.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                let scope = if i % 2 == 0 { "once" } else { "session" };
+                grant_json(&d, &serde_json::json!({"approval": a, "scope": scope})).is_ok()
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .filter(|ok| *ok)
+        .count();
+    let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 20, ..Default::default() };
+    assert_eq!((granted, rec.query_filtered(&q).unwrap().len()), (1, 1), "one grant took effect, one row");
+}
+
+fn binding(principal: &str) -> Binding {
+    Binding {
+        principal: principal.into(),
+        capability: None,
+        policy_digest: format!("sha256:{}", "1".repeat(64)),
+        not_after: None,
+    }
+}
+
+fn daemon() -> (tempfile::TempDir, Arc<crate::session::Daemon>) {
+    let d = tempfile::tempdir().unwrap();
+    let dirs = crate::dirs::BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+    dirs.ensure().unwrap();
+    let rec = Arc::new(audit::SqliteRecorder::open(&dirs.audit_db()).unwrap());
+    let daemon = crate::session::Daemon::new(
+        dirs,
+        rec,
+        Arc::new(NoBackend),
+        Arc::new(netguard::resolver::SystemResolver::new()),
+        "/nonexistent/broker-sandbox-shim".into(),
+    );
+    (d, Arc::new(daemon))
+}
+
+/// ADR-057: an approval is bound to the principal, session and policy
+/// identity it was asked under, and lasts only as long as granted.
+#[test]
+fn approvals_are_bound_and_expire() {
+    let (_d, daemon) = daemon();
+    let policy = Arc::new(EgressPolicy::default());
+    let s = audit::SessionId::new().to_string();
+    let k = vec!["git.push github.com/acme/web refs/heads/agent/x force=false".to_string()];
+    daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    // Asked before the session was bound: never grantable.
+    let unbound = daemon.approvals.request(&s, &s, "r0", Reason::NeedsApproval, vec!["x".into()], None).unwrap();
+    daemon.approvals.bind(&s, binding("agent:coder"));
+    assert!(grant_json(&daemon, &serde_json::json!({"approval": unbound})).is_err());
+    let a = daemon.approvals.request(&s, &s, "r1", Reason::NeedsApproval, k.clone(), None).unwrap();
+    // The session's binding changed since: refused.
+    daemon.approvals.bind(&s, binding("agent:other"));
+    assert!(grant_json(&daemon, &serde_json::json!({"approval": a})).is_err());
+    daemon.approvals.bind(&s, binding("agent:coder"));
+    for ttl in [0, MAX_GRANT_SECS + 1] {
+        assert!(grant_json(&daemon, &serde_json::json!({"approval": a, "ttl_secs": ttl})).is_err());
+    }
+    let g = grant_json(&daemon, &serde_json::json!({"approval": a, "ttl_secs": 60, "scope": "session"})).unwrap();
+    assert_eq!(g["principal"], "agent:coder");
+    let until = g["not_after"].as_i64().unwrap();
+    assert!((now() + 59..=now() + 60).contains(&until));
+    assert!(policy.approvals().is_approved(&k[0]));
+    let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 5, ..Default::default() };
+    let row = &daemon.recorder.query_filtered(&q).unwrap()[0].event;
+    assert_eq!(row.detail["principal"], "agent:coder");
+    assert_eq!(row.detail["not_after"], until);
+    // The session's own end caps an approval.
+    let mut ending = binding("agent:coder");
+    ending.not_after = Some(now() - 1);
+    daemon.approvals.bind(&s, ending.clone());
+    let b = daemon.approvals.request(&s, &s, "r2", Reason::NeedsApproval, vec!["y".into()], None).unwrap();
+    grant_json(&daemon, &serde_json::json!({"approval": b})).unwrap();
+    assert!(!policy.approvals().is_approved("y"), "expired with its session");
+}
+
+/// ADR-059: a tool call with a float argument (a learning rate) can be
+/// approved; its audit row records the arguments as their JSON text.
+#[test]
+fn a_call_with_float_arguments_can_be_approved_and_is_recorded() {
+    let (_d, daemon) = daemon();
+    let policy = Arc::new(EgressPolicy::default());
+    let s = audit::SessionId::new().to_string();
+    daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    daemon.approvals.bind(&s, binding("agent:coder"));
+    let args = serde_json::json!({"run": "live", "op": "lr_scale", "args": {"value": 0.5}});
+    let subject = serde_json::json!({ "tool_arguments": args });
+    let k = vec!["mcp.call_tool ns surgery args=sha256:x".to_string()];
+    let a = daemon.approvals.request(&s, &s, "r1", Reason::NeedsApproval, k.clone(), Some(subject)).unwrap();
+    grant_json(&daemon, &serde_json::json!({"approval": a})).expect("granted");
+    assert!(policy.approvals().is_approved(&k[0]));
+    let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 5, ..Default::default() };
+    let row = &daemon.recorder.query_filtered(&q).unwrap()[0].event;
+    let text = row.detail["subject"]["tool_arguments_json"].as_str().unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(text).unwrap(), args, "the exact arguments, as text");
+    // Without floats the arguments stay structured.
+    let ints = serde_json::json!({ "tool_arguments": {"n": 1} });
+    assert_eq!(audit_subject(&ints), ints);
+}
+
+#[test]
+fn requests_are_deduplicated_bounded_and_granted_into_the_session() {
+    let r = Registry::default();
+    let policy = Arc::new(EgressPolicy::default());
+    r.register("s1", policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    let k = vec!["github pr.create github.com/acme/web".to_string()];
+    let a = r.request("s1", "s1", "req-1", Reason::RuleOfTwo, k.clone(), None).unwrap();
+    assert!(a.starts_with("apr-") && a.len() == 14);
+    assert_eq!(
+        r.request("s1", "s1", "req-2", Reason::RuleOfTwo, k.clone(), None),
+        Some(a.clone()),
+        "same actions, same approval"
+    );
+    for n in 1..MAX_PENDING_PER_SESSION {
+        assert!(r.request("s1", "s1", "req", Reason::RuleOfTwo, vec![format!("k{n}")], None).is_some());
+    }
+    assert_eq!(r.request("s1", "s1", "req", Reason::RuleOfTwo, vec!["one too many".into()], None), None);
+    let p = r.grant(&a, Scope::Once).unwrap();
+    assert_eq!(p.keys, k);
+    assert!(policy.approvals().is_approved(&k[0]));
+    assert!(r.grant(&a, Scope::Once).is_err(), "granted once, then gone");
+    // A session that ended takes its pending approvals with it.
+    let b = r.list()[0].id.clone();
+    r.unregister("s1");
+    assert!(r.list().is_empty());
+    assert!(r.grant(&b, Scope::Session).is_err());
+}
+
+/// A write held in a pinned MCP server's session was judged with its
+/// agent session's labels (ADR-038): the approval names that session
+/// for provenance, and is granted into the server's session.
+#[test]
+fn a_held_server_request_names_the_session_whose_labels_held_it() {
+    let r = Registry::default();
+    let server = Arc::new(EgressPolicy::default());
+    r.register("srv", server.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    let k = vec!["github issue.comment github.com/acme/web".to_string()];
+    let a = r.request("srv", "agent", "req-1", Reason::RuleOfTwo, k.clone(), None).unwrap();
+    let p = r.get(&a).unwrap();
+    assert_eq!((p.session.as_str(), p.labels_session.as_str()), ("srv", "agent"));
+    r.grant(&a, Scope::Once).unwrap();
+    assert!(server.approvals().is_approved(&k[0]));
+}
+
+/// ADR-061: an operator's denial drops the pending approval, grants
+/// nothing, and is on record with who asked (as asserted by the console).
+#[test]
+fn an_operator_can_deny_and_both_decisions_name_the_operator() {
+    let (_d, daemon) = daemon();
+    let policy = Arc::new(EgressPolicy::default());
+    let s = audit::SessionId::new().to_string();
+    daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    daemon.approvals.bind(&s, binding("agent:coder"));
+    let k = vec!["github pr.create github.com/acme/web".to_string()];
+    let a = daemon.approvals.request(&s, &s, "r1", Reason::RuleOfTwo, k.clone(), None).unwrap();
+    assert!(deny_json(&daemon, &serde_json::json!({"approval": a, "operator": "a\nb"})).is_err());
+    deny_json(&daemon, &serde_json::json!({"approval": a, "operator": "alice@console"})).expect("denied");
+    assert!(!policy.approvals().is_approved(&k[0]), "a denial grants nothing");
+    assert!(daemon.approvals.get(&a).is_none(), "and is no longer pending");
+    assert!(grant_json(&daemon, &serde_json::json!({"approval": a})).is_err(), "nor can it be granted after");
+    let q = audit::Query { kind: Some(audit::EventKind::ApprovalDenied), limit: 5, ..Default::default() };
+    let row = &daemon.recorder.query_filtered(&q).unwrap()[0].event;
+    assert_eq!(
+        (row.detail["operator"].as_str(), row.detail["operator_asserted"].as_bool()),
+        (Some("alice@console"), Some(true))
+    );
+    assert_eq!(row.detail["authority_diff"][0], format!("+ {}", k[0]));
+    // A grant names its operator the same way.
+    let b = daemon.approvals.request(&s, &s, "r2", Reason::RuleOfTwo, vec!["k2".into()], None).unwrap();
+    grant_json(&daemon, &serde_json::json!({"approval": b, "operator": "bob"})).expect("granted");
+    let q = audit::Query { kind: Some(audit::EventKind::ApprovalGranted), limit: 5, ..Default::default() };
+    assert_eq!(daemon.recorder.query_filtered(&q).unwrap()[0].event.detail["operator"], "bob");
+}

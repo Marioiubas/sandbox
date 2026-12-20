@@ -52,6 +52,9 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] ⚙ Shared restriction and data-policy interface (`code/docs/contracts/restrictions-v2/`), pending joint review under `IntelligenceOS/contracts/`. → [[ADR-058 Restrictive Policy Composition]] (2026-12-20)
 - [ ] ⚙ CodeProof's use of `exec_evidence/v1`: verdict classes are merged (https://github.com/Marioiubas/codeproof/pull/50, 4ef6394, unreleased). Open: writing `evidence_digest` into CodeProof's report waits for its next breaking release. CodeProof runs `sh -c`, so a missing test tool (exit 127) still looks like a failing one. → [[ADR-060 Execution Evidence and Training Workloads]]
 - [x] Linux CI for the real NeuralSurgeon integration and the training workload. **Resolved 2026-12-20:** `neuralsurgeon` passed on ubuntu-24.04 (bubblewrap, CPU torch in a venv under `$RUNNER_TEMP`) and macos-15 at bc6b832. → [[ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration]]
+- [ ] ⚙ Signing the console event stream (`broker.events/v1`). Rows are chain-linked and a console cursor detects rewrites and rollbacks, but nothing proves origin to a third party; signing waits for G-CRYPTO. → [[ADR-061 Console Interfaces for IntelligenceOS]] (2026-12-20)
+- [ ] ⚙ An IntelligenceOS adapter for `console/v1` (the stream, deny and scoped revocation). Nothing was changed on the IntelligenceOS side, and draft PR 15 is unchanged. → [[ADR-061 Console Interfaces for IntelligenceOS]] (2026-12-20)
+- [ ] `broker doctor` does not report an unreadable `session-revocations.json`, which fails closed by refusing every `broker exec`. → [[ADR-061 Console Interfaces for IntelligenceOS]] (2026-12-20)
   - Settled by the 2026-12-20 review: IntelligenceOS assembles routes; part identity is an ordered manifest; digests use `noetform.digest/v1`.
   - Still open:
     - AegisQ's confirmation of `aegisq.data-decision/1-experimental`;

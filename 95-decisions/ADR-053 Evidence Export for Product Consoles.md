@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/integration, invariant/i1, invariant/i
 status: built
 confidence: medium
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-20
 summary: "`broker evidence` emits `broker.evidence/v1` for a console such as IntelligenceOS Studio. It lists per-session identifiers, policy and overlay digests, execution state, decision counts by reason, hosts, MCP tool names, approvals and credential ids, with audit-chain verification. Fields are copied one by one from an allowlist, so no credential value, body, argument or file content can pass through."
 related: ["[[Audit Recorder and Event Schema]]", "[[I1 No Secrets in the Sandbox]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[MOC Decisions]]"]
 sources: []
@@ -50,3 +50,4 @@ Values are copied field by field. Free-form details (argv, env, bodies, tool arg
 ## Build log
 
 - 2026-12-14: built (`code/crates/broker-cli/src/cmd/evidence.rs`).
+- 2026-12-20: extended by [[ADR-061 Console Interfaces for IntelligenceOS]]: a resumable, chain-verified event stream (`broker events`, broker.events/v1) with the same allowlist discipline, operator deny and scoped session revocation. `broker evidence` is unchanged.

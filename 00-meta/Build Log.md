@@ -635,3 +635,20 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **CI:** green on Linux (ubuntu-22.04, 24.04) and macOS (15, 26), the `neuralsurgeon` job included, at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357). ADR-059 and ADR-060 set to `built`. PR #6 is a draft stacked on #5 and is not merged.
 - **CodeProof:** draft https://github.com/Marioiubas/codeproof/pull/50 (unmerged). A `failed` result counts as a failing test only for a `workload` reason, and the report records `broker_evidence`. 526 CodeProof tests pass, and its brokered tests pass against this broker. Limit: `sh -c` hides a missing test tool behind exit 127.
 - **CodeProof merged:** https://github.com/Marioiubas/codeproof/pull/50 (4ef6394), CI green. Only `workload` reasons are failing tests, and evidence is checked. Writing evidence into the report was dropped: cargo-semver-checks flags a new public `TestRunSummary` field as breaking, so it waits for CodeProof's next breaking release. No CodeProof release was made.
+
+### 2026-12-20: Phase 6, console interfaces for IntelligenceOS
+
+- **Milestone:** Noetform Boundary roadmap Phase 6 (Sandbox side). Phases 7 to 10 not started.
+- **Decision:** [[ADR-061 Console Interfaces for IntelligenceOS]] (proposal until CI passes), feature `console/v1`.
+- **Event stream:** `broker events` (`broker.events/v1`) emits NDJSON of allowlisted projections. Each row carries its seq and chain hash; checkpoints come after each batch and as a heartbeat. Resuming with `--after SEQ --expect HASH` verifies the console's cursor first. A rewritten row (`CursorMismatch`), a truncated tail (`CursorBeyondEnd`, which `audit verify` alone cannot see) or a broken link stops the stream at that row. `--lifecycle` keeps sessions, refusals, approvals, revocations and capabilities.
+- **Operator decisions:** `broker deny` and `approval.deny` record `approval.denied` and grant nothing. Approve, deny and revoke take `--operator`, recorded as asserted (`operator_asserted: true`) and never checked.
+- **Scoped revocation:** `broker revoke --session` or `--workspace/--workload [--attempt]`. It is recorded first (`session.revoked`), then stored privately with an expiry (default a day). Running sessions in scope end (`cancelled`/`revoked`), and later `broker exec` starts in scope are refused `revoked`, so a stale lease cannot outrun the revocation. An unreadable record fails closed. Each session now also checks once at subscription, which closes a missed-signal race that also affected ADR-057 capability revocation.
+- **Telemetry:** refused `broker exec` rows carry workload ids and the reason code.
+- **Not changed:** the `broker.exec/v1` and `broker.evidence/v1` schemas, IntelligenceOS (draft PR 15 unchanged), AegisQ and CodeProof. No signing (G-CRYPTO) and no push delivery.
+- **Tests:** workspace 537 passed, 0 failed (macOS 26, NeuralSurgeon included); clippy clean. New:
+  - `m6_console::an_operator_revokes_an_attempt_and_the_console_sees_it`;
+  - `cmd::events::tests::nothing_but_listed_fields_leaves_for_any_kind`;
+  - `store::tests::a_cursor_resumes_exactly_and_detects_rewrites_and_rollbacks` and `the_stream_never_hands_out_an_unverified_row`;
+  - `revocation::tests::*`;
+  - `approvals::tests::an_operator_can_deny_and_both_decisions_name_the_operator`.
+- **Docs:** `code/docs/contracts/console-v1/README.md`.

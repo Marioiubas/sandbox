@@ -34,6 +34,10 @@ pub enum VerifyError {
     BadBody(i64),
     #[error("seq {0}: the indexed columns (ts, kind, session, request_id) differ from the chained body")]
     ColumnMismatch(i64),
+    #[error("seq {0}: the row there is not the one your cursor named (the chain was rewritten)")]
+    CursorMismatch(i64),
+    #[error("seq {0}: your cursor is past the end of the chain (rolled back, or another log)")]
+    CursorBeyondEnd(i64),
     #[error("database error: {0}")]
     Db(String),
 }
@@ -57,7 +61,9 @@ pub struct SqliteRecorder {
     group: group::Group,
 }
 
+mod follow;
 mod group;
+pub use follow::{Cursor, read_verified};
 
 fn hash_link(prev: &[u8; 32], body: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -228,58 +234,11 @@ fn body_for(ev: &AuditEvent, seq: i64) -> anyhow::Result<Vec<u8>> {
 }
 
 fn verify_conn(conn: &Connection) -> Result<u64, VerifyError> {
-    let db = |e: rusqlite::Error| VerifyError::Db(e.to_string());
-    let (version, genesis): (i64, Vec<u8>) = conn
-        .query_row("SELECT format_version, genesis FROM meta", [], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()
-        .map_err(db)?
-        .ok_or(VerifyError::MissingMeta)?;
-    if version != FORMAT_VERSION {
-        return Err(VerifyError::UnsupportedVersion(version));
-    }
-    let mut prev: [u8; 32] = genesis.try_into().map_err(|_| VerifyError::MissingMeta)?;
-    let mut stmt = conn
-        .prepare("SELECT seq, body, prev, hash, ts, kind, session, request_id FROM events ORDER BY seq")
-        .map_err(db)?;
-    let mut rows = stmt.query([]).map_err(db)?;
-    let mut expected = 1i64;
     let mut count = 0u64;
-    while let Some(row) = rows.next().map_err(db)? {
-        let seq: i64 = row.get(0).map_err(db)?;
-        let body: Vec<u8> = row.get(1).map_err(db)?;
-        let row_prev: Vec<u8> = row.get(2).map_err(db)?;
-        let hash: Vec<u8> = row.get(3).map_err(db)?;
-        if seq != expected {
-            return Err(VerifyError::SequenceGap { expected, found: seq });
-        }
-        if row_prev.as_slice() != prev.as_slice() {
-            return Err(VerifyError::BrokenLink(seq));
-        }
-        let recomputed = hash_link(&prev, &body);
-        if hash.as_slice() != recomputed.as_slice() {
-            return Err(VerifyError::HashMismatch(seq));
-        }
-        let parsed: serde_json::Value = serde_json::from_slice(&body).map_err(|_| VerifyError::BadBody(seq))?;
-        if parsed.get("seq").and_then(|s| s.as_i64()) != Some(seq)
-            || parsed.get("v").and_then(|v| v.as_u64()) != Some(1)
-        {
-            return Err(VerifyError::BadBody(seq));
-        }
-        // The columns lookups select on (`broker why`, `audit.query`, label
-        // provenance) are not hashed themselves: they must equal the body.
-        let col = |i: usize| -> Result<Option<String>, VerifyError> { row.get(i).map_err(db) };
-        let field = |k: &str| parsed.get(k).and_then(|v| v.as_str()).map(str::to_string);
-        if col(4)? != field("ts")
-            || col(5)? != field("kind")
-            || col(6)? != field("session")
-            || col(7)? != field("request_id")
-        {
-            return Err(VerifyError::ColumnMismatch(seq));
-        }
-        prev = recomputed;
-        expected += 1;
+    follow::walk(conn, None, |_, _, _| {
         count += 1;
-    }
+        true
+    })?;
     Ok(count)
 }
 

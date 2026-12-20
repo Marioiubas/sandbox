@@ -1,0 +1,263 @@
+//! Scoped session revocation (ADR-061): an operator (through a console
+//! such as IntelligenceOS, which decides who may) ends one session, or
+//! every session of a scheduler workload or attempt, and keeps that
+//! attempt from starting again until the revocation expires. A stale
+//! scheduler lease that retries a revoked attempt is refused.
+//!
+//! The record lives in the broker's state directory (outside every
+//! sandbox, I5) and changes only through the control socket, which admits
+//! only the host user. Each revocation is on the audit record before it
+//! takes effect (I9). An unreadable record revokes everything it could
+//! have named: fail closed.
+
+use crate::dirs::BrokerDirs;
+use audit::{AuditEvent, EventKind, Recorder};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+static LOCK: Mutex<()> = Mutex::new(());
+
+/// How long a revocation keeps its scope from starting again by default,
+/// and at most.
+pub const DEFAULT_SECS: i64 = 24 * 3600;
+pub const MAX_SECS: i64 = 30 * 24 * 3600;
+
+/// What a revocation names. A workload scope names its workspace too, so
+/// two tenants' workload ids never collide.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
+pub enum Scope {
+    Session { session_id: String },
+    Workload { workspace_id: String, workload_id: String, attempt_id: Option<String> },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    scope: Scope,
+    at: i64,
+    not_after: i64,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Book {
+    revoked: Vec<Entry>,
+}
+
+/// What a running or starting session is, for matching.
+#[derive(Clone, Debug, Default)]
+pub struct Subject<'a> {
+    pub session_id: &'a str,
+    /// `(workspace_id, workload_id, attempt_id)` of a `broker exec`.
+    pub exec: Option<(&'a str, &'a str, &'a str)>,
+}
+
+impl Scope {
+    pub fn matches(&self, s: &Subject) -> bool {
+        match self {
+            Scope::Session { session_id } => session_id == s.session_id,
+            Scope::Workload { workspace_id, workload_id, attempt_id } => s.exec.is_some_and(|(ws, wl, at)| {
+                ws == workspace_id && wl == workload_id && attempt_id.as_deref().is_none_or(|a| a == at)
+            }),
+        }
+    }
+
+    /// From control-socket parameters: exactly one of `session_id`, or
+    /// `workspace_id` with `workload_id` (and optionally `attempt_id`).
+    pub fn from_params(p: &serde_json::Value) -> Result<Scope, String> {
+        let get = |k: &str| -> Result<Option<String>, String> {
+            match p.get(k) {
+                None | Some(serde_json::Value::Null) => Ok(None),
+                Some(serde_json::Value::String(v)) if valid_id(v) => Ok(Some(v.clone())),
+                Some(_) => Err(format!("{k} must be 1 to 128 characters of [A-Za-z0-9._:-]")),
+            }
+        };
+        match (get("session_id")?, get("workspace_id")?, get("workload_id")?, get("attempt_id")?) {
+            (Some(session_id), None, None, None) => Ok(Scope::Session { session_id }),
+            (None, Some(workspace_id), Some(workload_id), attempt_id) => {
+                Ok(Scope::Workload { workspace_id, workload_id, attempt_id })
+            }
+            _ => Err("name a session_id, or a workspace_id and workload_id (and optionally attempt_id)".into()),
+        }
+    }
+}
+
+fn valid_id(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 128 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+}
+
+fn path(dirs: &BrokerDirs) -> PathBuf {
+    dirs.state_dir.join("session-revocations.json")
+}
+
+fn load(dirs: &BrokerDirs) -> Result<Book, String> {
+    use std::os::unix::fs::MetadataExt;
+    let p = path(dirs);
+    let m = match std::fs::symlink_metadata(&p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Book::default()),
+        Err(e) => return Err(format!("{}: {e}", p.display())),
+    };
+    if !m.is_file() || m.uid() != nix::unistd::getuid().as_raw() || m.mode() & 0o077 != 0 {
+        return Err(format!("{} is not a private file of this user", p.display()));
+    }
+    let b = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+fn store(dirs: &BrokerDirs, mut book: Book, now: i64) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    book.revoked.retain(|e| e.not_after > now);
+    let p = path(dirs);
+    let tmp = p.with_extension("json.tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    f.write_all(&serde_json::to_vec_pretty(&book).expect("serialises")).map_err(|e| e.to_string())?;
+    f.sync_all().map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &p).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+/// Whether `s` is revoked now. An unreadable record cannot vouch for
+/// anything: fail closed.
+pub fn is_revoked(dirs: &BrokerDirs, s: &Subject, now: i64) -> bool {
+    match load(dirs) {
+        Ok(b) => b.revoked.iter().any(|e| e.not_after > now && e.scope.matches(s)),
+        Err(_) => true,
+    }
+}
+
+/// Record and store a revocation. `operator` is the console's name for the
+/// person who asked: recorded as asserted, never checked here (the console
+/// authorises its users; the socket admits only the host user).
+pub fn revoke(
+    dirs: &BrokerDirs,
+    rec: &dyn Recorder,
+    scope: Scope,
+    operator: Option<&str>,
+    by: &str,
+    secs: i64,
+    now: i64,
+) -> Result<serde_json::Value, String> {
+    if !(1..=MAX_SECS).contains(&secs) {
+        return Err(format!("ttl_secs is 1 to {MAX_SECS}"));
+    }
+    let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut book = load(dirs)?;
+    let entry = Entry { scope, at: now, not_after: now + secs };
+    let mut ev = AuditEvent::new(EventKind::SessionRevoked)
+        .detail("scope", serde_json::to_value(&entry.scope).expect("serialises"))
+        .detail("not_after", entry.not_after)
+        .detail("by", by);
+    if let Some(o) = operator {
+        ev = ev.detail("operator", o).detail("operator_asserted", true);
+    }
+    if let Scope::Session { session_id } = &entry.scope
+        && let Ok(id) = audit::SessionId::try_from(session_id.clone())
+    {
+        ev = ev.session(&id);
+    }
+    rec.append(&ev).map_err(|e| format!("audit: {e}"))?;
+    let out = serde_json::json!({ "scope": entry.scope, "not_after": entry.not_after });
+    book.revoked.push(entry);
+    store(dirs, book, now)?;
+    Ok(out)
+}
+
+/// Operator names: printable, short, no control characters.
+pub fn operator(p: &serde_json::Value) -> Result<Option<String>, String> {
+    match p.get("operator") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(o))
+            if !o.is_empty() && o.chars().count() <= 128 && !o.chars().any(char::is_control) =>
+        {
+            Ok(Some(o.clone()))
+        }
+        Some(_) => Err("operator must be 1 to 128 printable characters".into()),
+    }
+}
+
+/// `session.revoke {session_id | workspace_id, workload_id[, attempt_id],
+/// operator?, ttl_secs?}`. Running sessions in scope end at once.
+pub fn rpc(d: &crate::session::Daemon, params: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let scope = Scope::from_params(params)?;
+    let op = operator(params)?;
+    let secs = params.get("ttl_secs").map(|v| v.as_i64().ok_or("ttl_secs must be an integer")).transpose()?;
+    let user = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
+    let out = revoke(
+        &d.dirs,
+        d.recorder.as_ref(),
+        scope,
+        op.as_deref(),
+        &user,
+        secs.unwrap_or(DEFAULT_SECS),
+        crate::exec::now(),
+    )?;
+    d.revocations.send_modify(|n| *n += 1);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn scopes_parse_strictly_and_match_exactly() {
+        let w = Scope::from_params(&json!({"workspace_id": "ws", "workload_id": "job"})).unwrap();
+        let a = Scope::from_params(&json!({"workspace_id": "ws", "workload_id": "job", "attempt_id": "a2"})).unwrap();
+        let s = Scope::from_params(&json!({"session_id": "01ABC"})).unwrap();
+        let exec = |ws, wl, at| Subject { session_id: "01XYZ", exec: Some((ws, wl, at)) };
+        assert!(w.matches(&exec("ws", "job", "a1")) && w.matches(&exec("ws", "job", "a2")));
+        assert!(!w.matches(&exec("other", "job", "a1")), "another tenant's workload of the same name");
+        assert!(a.matches(&exec("ws", "job", "a2")) && !a.matches(&exec("ws", "job", "a1")));
+        assert!(!w.matches(&Subject { session_id: "01XYZ", exec: None }), "an agent session has no workload");
+        assert!(s.matches(&Subject { session_id: "01ABC", exec: None }) && !s.matches(&exec("ws", "job", "a1")));
+        for bad in [
+            json!({}),
+            json!({"session_id": "01ABC", "workload_id": "job", "workspace_id": "ws"}),
+            json!({"workload_id": "job"}),
+            json!({"workspace_id": "ws", "attempt_id": "a"}),
+            json!({"session_id": ""}),
+            json!({"session_id": "a b"}),
+            json!({"session_id": "x".repeat(129)}),
+            json!({"session_id": 7}),
+        ] {
+            assert!(Scope::from_params(&bad).is_err(), "{bad}");
+        }
+        assert!(operator(&json!({"operator": "alice@example"})).unwrap().is_some());
+        for bad in [json!({"operator": ""}), json!({"operator": "a\nb"}), json!({"operator": 3})] {
+            assert!(operator(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn revocations_persist_expire_and_fail_closed() {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
+        let job = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
+        assert!(!is_revoked(&dirs, &job, 100));
+        let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
+        revoke(&dirs, &rec, scope.clone(), Some("alice"), "local:u", 50, 100).unwrap();
+        assert!(is_revoked(&dirs, &job, 120), "until it expires");
+        assert!(!is_revoked(&dirs, &job, 150), "and not after");
+        assert!(revoke(&dirs, &rec, scope, None, "local:u", 0, 100).is_err());
+        let evs: Vec<AuditEvent> = rec.tail(10).unwrap().into_iter().map(|r| r.event).collect();
+        assert_eq!(evs.len(), 1);
+        assert_eq!(evs[0].kind, EventKind::SessionRevoked);
+        assert_eq!(evs[0].detail["operator_asserted"], true);
+        // A record anyone else could have written revokes everything.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path(&dirs), std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(is_revoked(&dirs, &Subject { session_id: "01OTHER", exec: None }, 120));
+    }
+}

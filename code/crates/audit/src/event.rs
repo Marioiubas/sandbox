@@ -52,6 +52,13 @@ pub enum EventKind {
     /// A capability and everything delegated from it were revoked.
     #[serde(rename = "capability.revoked")]
     CapabilityRevoked,
+    /// An operator declined a pending approval (ADR-061).
+    #[serde(rename = "approval.denied")]
+    ApprovalDenied,
+    /// An operator revoked sessions by scope: one session, or a scheduler
+    /// workload or attempt (ADR-061).
+    #[serde(rename = "session.revoked")]
+    SessionRevoked,
 }
 
 impl EventKind {
@@ -73,6 +80,8 @@ impl EventKind {
             EventKind::CapabilityIssued => "capability.issued",
             EventKind::CapabilityDelegated => "capability.delegated",
             EventKind::CapabilityRevoked => "capability.revoked",
+            EventKind::ApprovalDenied => "approval.denied",
+            EventKind::SessionRevoked => "session.revoked",
         }
     }
 }

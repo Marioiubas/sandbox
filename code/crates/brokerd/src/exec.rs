@@ -95,6 +95,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
             execspec::features::RESTRICTIONS_V2.into(),
             execspec::features::DATA_POLICY.into(),
             execspec::features::EXEC_EVIDENCE.into(),
+            execspec::features::CONSOLE.into(),
         ],
     }
 }
@@ -138,6 +139,15 @@ pub fn host_policy(dirs: &BrokerDirs) -> Result<(Vec<u8>, PolicyFile), Refusal> 
 
 pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) -> Result<Admitted, Refusal> {
     execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
+    // A revoked workload or attempt does not start again (ADR-061): a
+    // stale lease retrying it is refused.
+    let subject = crate::revocation::Subject {
+        session_id: "",
+        exec: Some((req.workspace_id.as_str(), req.workload_id.as_str(), req.attempt_id.as_str())),
+    };
+    if crate::revocation::is_revoked(dirs, &subject, now) {
+        return Err(Refusal::new(FailureReason::Revoked, "this workload or attempt was revoked"));
+    }
     if req.isolation != Isolation::Broker {
         return Err(Refusal::new(
             FailureReason::IsolationUnavailable,

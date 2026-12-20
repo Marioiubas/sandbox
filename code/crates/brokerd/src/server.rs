@@ -193,6 +193,14 @@ impl Server {
             }
             "login.status" => proto::ok(id, crate::login::status(d)),
             "approval.list" => proto::ok(id, crate::approvals::list_json(d)),
+            "approval.deny" => match crate::approvals::deny_json(d, &req.params) {
+                Ok(v) => proto::ok(id, v),
+                Err(e) => proto::err(id, codes::INVALID_PARAMS, e, None),
+            },
+            "session.revoke" => match crate::revocation::rpc(d, &req.params) {
+                Ok(v) => proto::ok(id, v),
+                Err(e) => proto::err(id, codes::INVALID_PARAMS, e, None),
+            },
             "approval.grant" => match crate::approvals::grant_json(d, &req.params) {
                 Ok(v) => proto::ok(id, v),
                 Err(e) => proto::err(id, codes::NOT_FOUND, e, None),
@@ -222,7 +230,7 @@ impl Server {
             Err(e) => {
                 // A refused start is on record however it was refused (I9).
                 let message = format!("invalid session.start parameters: {e}");
-                self.daemon.refuse(&audit::SessionId::new(), "", &message, &[]);
+                self.daemon.refuse(&audit::SessionId::new(), "", &message.as_str().into(), None);
                 wr.write_all(&proto::to_line(&proto::err(id, codes::INVALID_PARAMS, e.to_string(), None))).await?;
                 return Ok(());
             }
@@ -278,6 +286,9 @@ impl Server {
             .map(|c| c.chain.iter().cloned().chain([c.id.clone()]).collect())
             .unwrap_or_default();
         let mut revocations = self.daemon.revocations.subscribe();
+        // Check once at the start too: a revocation recorded between
+        // admission and this subscription is not missed.
+        revocations.mark_changed();
         let mut revoked = false;
         let exited = loop {
             let grace = tokio::time::sleep_until(
@@ -289,8 +300,16 @@ impl Server {
                     ended_by = deadline_state;
                     running.kill_all();
                 }
-                _ = revocations.changed(), if !held.is_empty() && !revoked => {
-                    if crate::delegation::any_revoked(&self.daemon.dirs, &held) {
+                _ = revocations.changed(), if !revoked => {
+                    // Its capability (ADR-057), or the session, workload or
+                    // attempt by scope (ADR-061).
+                    let subject = crate::revocation::Subject {
+                        session_id: running.id.as_str(),
+                        exec: exec_req.as_ref().map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str())),
+                    };
+                    if (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
+                        || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
+                    {
                         revoked = true;
                         ended_by = Some(execspec::State::Cancelled);
                         running.kill_all();
