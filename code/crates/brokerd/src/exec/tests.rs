@@ -68,6 +68,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         capability: None,
         restrictions: None,
         data_policy: None,
+        challenge: None,
     }
 }
 

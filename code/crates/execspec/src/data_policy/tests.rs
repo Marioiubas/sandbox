@@ -90,6 +90,11 @@ fn the_digest_encoding_matches_the_cross_language_vectors() {
                 let res: crate::ExecutionResult = serde_json::from_value(res).unwrap();
                 crate::evidence::digest(&req, &res)
             }
+            // ADR-064: the same encoding, domain `exec-receipt`.
+            "exec-receipt" => {
+                let r: crate::receipt::Receipt = serde_json::from_value(v["input"].clone()).unwrap();
+                crate::receipt::digest(&r)
+            }
             k => panic!("unknown vector kind {k}"),
         };
         assert_eq!(got, v["digest"].as_str().unwrap(), "{}", v["name"]);

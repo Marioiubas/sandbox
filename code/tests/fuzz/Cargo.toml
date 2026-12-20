@@ -239,3 +239,10 @@ path = "fuzz_targets/data_policy.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "receipt"
+path = "fuzz_targets/receipt.rs"
+test = false
+doc = false
+bench = false

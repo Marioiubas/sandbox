@@ -25,6 +25,7 @@ pub mod data_policy;
 mod effective;
 pub mod evidence;
 mod limits;
+pub mod receipt;
 pub use limits::{Enforcement, LimitSupport, ResourceUsage};
 mod validate;
 pub use effective::{
@@ -54,6 +55,9 @@ pub mod features {
     /// operator approve and deny, and scoped session revocation, which a
     /// stale lease cannot outrun (a revoked attempt is refused `revoked`).
     pub const CONSOLE: &str = "console/v1";
+    /// `challenge` on a request, `broker exec --receipt` and `broker.receipt/v1`;
+    /// witnessed audit checkpoints `broker.checkpoint/v1` (ADR-064).
+    pub const EXEC_RECEIPT: &str = "exec_receipt/v1";
 }
 
 /// The only contract version this crate reads and writes.
@@ -242,6 +246,10 @@ pub struct ExecutionRequest {
     /// effective obligation refuses the request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_policy: Option<data_policy::DataPolicy>,
+    /// A verifier's nonce, 32 to 128 lowercase hex digits (ADR-064). It is
+    /// chained on `session.start` and bound by the receipt: replay resistance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<String>,
 }
 
 impl ExecutionRequest {

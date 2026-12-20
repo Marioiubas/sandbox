@@ -6,8 +6,7 @@
 //! entries, MCP servers and credentials the user's policy already holds
 //! (unknown names refuse it), writes are confined to the workspace, and the
 //! policy must be the exact one the request was authorised against
-//! (`policy_digest`). The sandbox, proxy and credential rules are those of
-//! every session (I8).
+//! (`policy_digest`). Sandbox, proxy and credentials are every session's (I8).
 
 use crate::dirs::BrokerDirs;
 use execspec::{
@@ -96,6 +95,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
             execspec::features::DATA_POLICY.into(),
             execspec::features::EXEC_EVIDENCE.into(),
             execspec::features::CONSOLE.into(),
+            execspec::features::EXEC_RECEIPT.into(),
         ],
     }
 }

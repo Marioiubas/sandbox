@@ -38,6 +38,7 @@ result goes to `--result` (or stderr).
 | `effective_policy_digest` | Optional. The effective-policy identity from `broker exec --plan`. A different identity at launch refuses the request (`effective_policy_mismatch`). |
 | `restrictions` | Optional. A `broker.restrictions/v2` overlay the workload carries (below). |
 | `data_policy` | Optional. Data-policy decisions on the request's route, its payload manifest and any fulfilment evidence (below). Any effective obligation refuses the request (`obligation_unverified`). |
+| `challenge` | Optional (feature `exec_receipt/v1`). A verifier's fresh nonce, 32 to 128 lowercase hex digits (an even count). It is recorded on the session's `session.start` row and bound by the receipt. A malformed one refuses the request (`invalid_request`). |
 
 A request **only narrows** the host's policy. It never carries a secret:
 credentials stay in the broker and reach the workload as sentinels.
@@ -209,6 +210,16 @@ A result of a request that ran also carries:
 
 The digest binds what ran. It is not signed (that waits for G-CRYPTO), and
 a file the workload may write can change after it was hashed.
+
+## Receipts and witnessed checkpoints (ADR-064, feature `exec_receipt/v1`)
+
+`broker exec --receipt PATH` also writes a `broker.receipt/v1`. It binds
+the result, the request's `challenge` and the session's chained
+`session.stop` row. `broker receipt verify` checks it against the audit log
+and, with `--witness`, against checkpoints kept off the host
+(`broker audit checkpoint`). A refused request gets no receipt. Receipts
+are **unauthenticated** until G-CRYPTO. Formats, verification and limits
+are in [`../receipt-v1/README.md`](../receipt-v1/README.md).
 
 ## Limits of what this gives you
 

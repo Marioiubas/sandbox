@@ -302,6 +302,78 @@
         }
       },
       "digest": "sha256:efc0dbd9eddd2df6966c822a0de85d70ba52957b109d404d6f0934a68352e651"
+    },
+    {
+      "name": "exec-receipt-1",
+      "kind": "exec-receipt",
+      "input": {
+        "version": "broker.receipt/v1",
+        "result": {
+          "version": "broker.exec/v1",
+          "workspace_id": "w",
+          "workload_id": "job-1",
+          "attempt_id": "attempt-1",
+          "session_id": "01KCRBQ2Z6V3N7H8M4T5P1W9XA",
+          "state": "succeeded",
+          "failure": null,
+          "exit_code": 0,
+          "signal": null,
+          "outputs": [],
+          "started_at": 1797260000,
+          "ended_at": 1797260004,
+          "evidence_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "challenge": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+        "anchor": {
+          "genesis": "1111111111111111111111111111111111111111111111111111111111111111",
+          "seq": 42,
+          "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "broker_version": "0.9.0",
+        "authentication": {
+          "status": "unauthenticated",
+          "deferred_to": "G-CRYPTO"
+        },
+        "receipt_digest": "sha256:94241d933ef5efe5bf2febda00063c960ab2c1d77ad82ca69679b218e3973fbe"
+      },
+      "digest": "sha256:94241d933ef5efe5bf2febda00063c960ab2c1d77ad82ca69679b218e3973fbe"
+    },
+    {
+      "name": "exec-receipt-revoked-no-challenge",
+      "kind": "exec-receipt",
+      "input": {
+        "version": "broker.receipt/v1",
+        "result": {
+          "version": "broker.exec/v1",
+          "workspace_id": "w",
+          "workload_id": "job-1",
+          "attempt_id": "attempt-1",
+          "session_id": "01KCRBQ2Z6V3N7H8M4T5P1W9XA",
+          "state": "cancelled",
+          "failure": {
+            "reason": "revoked",
+            "message": "revoked"
+          },
+          "exit_code": null,
+          "signal": null,
+          "outputs": [],
+          "started_at": 1797260000,
+          "ended_at": 1797260004,
+          "evidence_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "anchor": {
+          "genesis": "1111111111111111111111111111111111111111111111111111111111111111",
+          "seq": 42,
+          "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "broker_version": "0.9.0",
+        "authentication": {
+          "status": "unauthenticated",
+          "deferred_to": "G-CRYPTO"
+        },
+        "receipt_digest": "sha256:70e050af10ca8e699f02fa9cdf87879f4bbf10041ee70bcc6b72156ae04654aa"
+      },
+      "digest": "sha256:70e050af10ca8e699f02fa9cdf87879f4bbf10041ee70bcc6b72156ae04654aa"
     }
   ]
 }

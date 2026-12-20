@@ -576,6 +576,7 @@ dependencies = [
  "libc",
  "netguard",
  "ring",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",

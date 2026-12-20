@@ -5219,5 +5219,53 @@
       "m8_lifecycle"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-064 Execution Receipts and Witnessed Audit Checkpoints.md",
+    "title": "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 9: verifier challenge on broker.exec/v1, unauthenticated broker.receipt/v1 bound to the challenge and the chained session.stop row, broker.checkpoint/v1 witness lines detecting rewritten or rolled-back logs; signing deferred to G-CRYPTO; ComputeMesh campaigns produce evidence records, not verdicts.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-060 Execution Evidence and Training Workloads",
+      "ADR-061 Console Interfaces for IntelligenceOS",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "M4 Release-Gate Evidence Matrix",
+      "External Security Review Package",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-064",
+      "execution receipt",
+      "broker.receipt/v1",
+      "broker.checkpoint/v1",
+      "witnessed checkpoint",
+      "exec_receipt/v1"
+    ],
+    "sources": []
+  },
+  {
+    "file": "90-build/evaluation/External Security Review Package.md",
+    "title": "External Security Review Package",
+    "type": "eval",
+    "section": "build",
+    "summary": "Scope and materials for the external security review M4 requires (E7). Not engaged: no review has run and none is claimed; vendor, budget, timing and acceptance are owner decisions.",
+    "links_to": [
+      "M4 Release-Gate Evidence Matrix",
+      "M4 Harden and Ship",
+      "Red-Team Plan",
+      "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
+      "Threat Model Non-Goals",
+      "MOC Build"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "External Review Scope",
+      "M4 E7 package",
+      "pentest scope"
+    ],
+    "sources": []
   }
 ]

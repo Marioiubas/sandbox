@@ -691,3 +691,32 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - Existing suites still pass: brokerd, launcher, broker-cli, and m5_exec, m5_exec_binding, m6_console, m3_approvals, m4_teardown and invariants. Clippy is clean.
 - **Open questions:** what a dead daemon leaves under a container or microVM tier; owner acceptance of Chronos ADR-0055; attempt fencing (H1, H3).
 - **2026-12-20, ADR-062 built:** CI green on every job of PR 8 at `ee6ab8b`.
+
+### 2026-12-20: Phase 9, evidence and continuous assurance
+
+- **Milestone:** Noetform Boundary roadmap Phase 9. Phase 10 not started.
+- **Decision:** [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]] (proposal until CI passes). New note: [[External Security Review Package]].
+- **Built:**
+  - an optional `challenge` on `broker.exec/v1` (feature `exec_receipt/v1`), chained on `session.start`;
+  - `broker exec --receipt`, writing an unauthenticated `broker.receipt/v1` (digest domain `exec-receipt`, with reference vectors);
+  - `broker receipt verify`, which checks every chained `session.stop` field, the start row's challenge and ids, and optionally a witness;
+  - `broker audit checkpoint` and `broker audit verify --witness`, backed by `audit::verify_witnessed`.
+- **Not claimed:** authenticity. Signing waits for G-CRYPTO (scheme, custody, trust anchors), and a receipt claiming a signature is refused. Without the log, a verifier can check only internal consistency.
+- **Campaigns:** `code/eval/campaigns/` produces pinned ComputeMesh fuzz bundles and conformance runs. These are evidence records, not verdicts; gate decisions stay with their owners. Not yet run on ComputeMesh: the owner starts sustained runs.
+- **External review (E7):** not engaged. Scope and materials are prepared; no review is claimed.
+- **Coordination:** owner questions for AegisQ (G-CRYPTO), CodeProof (challenge, witness) and IntelligenceOS (witness format) are in `code/docs/contracts/receipt-v1/README.md`. None of those repositories was changed.
+- **Not changed:**
+  - the meaning of `policy_digest` and `exec-evidence`;
+  - result schema, reason codes and exit codes;
+  - P0a, P0b, G-SEC and G-CRYPTO;
+  - acceptance pins.
+
+  Draft PRs 5–9, IntelligenceOS 15 and Chronos 3 stay unmerged.
+- **Tests:**
+  - `execspec::receipt::tests::*` (8, including 2 property tests);
+  - `m9_receipts::*` (2: forgeries including re-digested ones, replay, refusal, rewrite and re-chain, rollback, foreign and empty witness);
+  - fuzz target `receipt` (60 s local, 5.75M runs, clean).
+  - Existing suites still pass: execspec, audit, broker-cli, brokerd, launcher, and m5_exec, m5_exec_binding, m5_restrictions, m5_delegation, m6_console, m8_lifecycle and invariants. Clippy and fmt are clean.
+  - The I8 flag pin for `exec` was reviewed and extended for `--receipt`, which is an output path only.
+- **E1:** `exec_request` hours restart (new field), and `receipt` starts at 0 h.
+- **Open questions:** G-CRYPTO for receipts; inclusion proofs; who runs the witness; the E7 vendor ([[Open Questions and Unverified Claims]]).
