@@ -10,6 +10,7 @@ pub mod events;
 pub mod evidence;
 pub mod exec;
 pub mod export;
+pub mod governance;
 pub mod login;
 pub mod mcp;
 mod mcp_view;

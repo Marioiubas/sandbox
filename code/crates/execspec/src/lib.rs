@@ -465,6 +465,9 @@ pub struct Capabilities {
     /// Host accelerators and what each tier exposes (none), ADR-065.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accelerators: Option<accelerators::Report>,
+    /// The machine's managed governance (`sha256:` of its bytes), ADR-066.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub governance_digest: Option<String>,
 }
 
 #[cfg(test)]

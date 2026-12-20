@@ -445,6 +445,58 @@ for what the broker cannot see from the server's traffic. In the audit
 log, a label raised by a server is on the agent's session and names the
 server's session (`raised_in_session`) and the request that raised it.
 
+## Managed governance (ADR-066)
+
+An organisation can tighten every session on a machine with
+`governance.json` (`broker.governance/v1`). Its device management installs
+the file in `/Library/Application Support/Broker/` on macOS or `/etc/broker/`
+on Linux. Both the file and its directory must be owned by root and not
+writable by anyone else, and the file must be a regular file, not a link.
+`broker` never writes it.
+
+```json
+{
+  "version": "broker.governance/v1",
+  "issuer": "acme-it",
+  "id": "baseline-2026-12",
+  "approvals": {
+    "require": ["pr.create", "git.push"],
+    "forbid": ["pkg.publish"],
+    "max_ttl_secs": 900,
+    "allow_session_scope": false,
+    "require_reason": true
+  },
+  "require": { "deny_public_sinks_after_untrusted_input": true },
+  "min_isolation": "broker"
+}
+```
+
+- **`approvals.require`**: these actions are held for `broker approve`
+  even when `broker.toml` grants them.
+- **`approvals.forbid`**: these actions are denied as `governance_forbidden`,
+  and no approval is offered or accepted for them.
+- **Which actions:** both lists accept only actions that change something
+  upstream: `http.write` (or one of `http.POST`, `http.PUT`, `http.PATCH`,
+  `http.DELETE`, `http.OTHER`), `git.push`, `pr.create`, `pr.merge`,
+  `issue.comment`, `contents.write`, `gist.create`, `pkg.publish`, `s3.put`,
+  `s3.delete` and `mcp.call_tool`.
+- **Granting under governance:**
+  - `max_ttl_secs` cuts the default validity and refuses a longer `--ttl`;
+  - `allow_session_scope: false` refuses `--for-session`;
+  - `require_reason: true` refuses a grant without `--reason "…"`, a single
+    line that is recorded on the `approval.granted` row.
+- **`require`**: switches `[restrictions] required`, `[data_policy] required`
+  or `[trifecta] deny_public_sinks_after_untrusted_input` on, whatever
+  `broker.toml` says.
+- **`min_isolation`**: the weakest tier a `broker exec` workload may use.
+
+Governance only narrows. A file that is untrusted or does not parse refuses
+every session and every approval until it is fixed; an absent file means no
+governance. `broker governance show` prints the file and whether it is in
+force. An administrator of the machine can still change the file: governance
+binds agents and the user's own configuration, not administrators. It is not
+signed yet (G-CRYPTO), and it cannot require two different approvers.
+
 ## CI identity (M3)
 
 ```toml

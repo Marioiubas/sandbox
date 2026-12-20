@@ -29,6 +29,8 @@ pub(super) struct Assembled {
     /// effective-policy identity names them (ADR-055).
     pub restrictions_digest: Option<String>,
     pub repository_policy: Option<String>,
+    /// The managed governance this session enforces (ADR-066).
+    pub governance_digest: Option<String>,
 }
 
 /// Whose session is assembled.
@@ -84,6 +86,13 @@ impl Daemon {
                 )
                 .into());
             }
+            if a.governance_digest != e.governance_digest {
+                return Err(crate::exec::Refusal::new(
+                    execspec::FailureReason::EffectivePolicyMismatch,
+                    "the managed governance changed between admission and launch",
+                )
+                .into());
+            }
             if a.repository_policy != e.repository_policy {
                 return Err(crate::exec::Refusal::new(
                     execspec::FailureReason::EffectivePolicyMismatch,
@@ -108,11 +117,18 @@ impl Daemon {
         cwd: &Path,
         username: &str,
         profile: ProfileFile,
-        user_policy: PolicyFile,
+        mut user_policy: PolicyFile,
         kind: SessionKind<'_>,
         identity: Option<&grant::oidc::Identity>,
     ) -> Result<Assembled, StartFailure> {
         let agent = matches!(kind, SessionKind::Agent);
+        // Managed governance (ADR-066), read for every session: untrusted or
+        // unparseable refuses it. Its floors switch protections on in the
+        // user policy before anything is compiled from it.
+        let governance = crate::governance::load().map_err(|e| format!("governance: {e}"))?;
+        if let Some(g) = &governance {
+            g.apply_floors(&mut user_policy);
+        }
         let scope = format!("profile:{}", profile.name);
         // `${repo_remote}` comes from the checkout's own config file, read
         // without running git; unresolved, rules that use it grant nothing.
@@ -172,8 +188,12 @@ impl Daemon {
         };
         let tier = params.execution.as_ref().map_or("broker", |r| r.isolation.as_str());
         crate::restrictions::check_tier(overlay.iter().chain(task.iter()), tier)?;
+        crate::governance::check_tier(governance.as_ref(), tier)?;
         for o in overlay.iter().chain(task.iter()) {
             egress = egress.with_restrictions(o).map_err(|e| format!("restriction overlay: {e}"))?;
+        }
+        if let Some(g) = &governance {
+            egress = egress.with_governance(g).map_err(|e| format!("governance: {e}"))?;
         }
         // Repository policy: read here on the host, used only if its exact
         // content was approved, and conjoined so it can only narrow (I4, I5).
@@ -210,6 +230,10 @@ impl Daemon {
             .and_then(|p| {
                 overlay.iter().chain(task.iter()).try_fold(p, |p, o| p.with_restrictions(o).map_err(|e| e.to_string()))
             })
+            .and_then(|p| match &governance {
+                Some(g) => p.with_governance(g).map_err(|e| e.to_string()),
+                None => Ok(p),
+            })
             // One session, one set of labels: the candidate sees what the policy sees.
             .map(|p| p.with_labels(egress.labels().clone()));
             (sha, compiled)
@@ -235,6 +259,17 @@ impl Daemon {
                 r.id,
                 r.allow.len(),
                 o.digest
+            ));
+        }
+        if let Some(g) = &governance {
+            let a = &g.file.approvals;
+            grants.push(format!(
+                "governance: {}/{} ({} need approval, {} forbidden, {})",
+                g.file.issuer,
+                g.file.id,
+                a.require.len(),
+                a.forbid.len(),
+                g.digest
             ));
         }
         if repo_status != crate::repo_policy::Status::Absent {
@@ -275,6 +310,7 @@ impl Daemon {
             labels_attribution,
             restrictions_digest: overlay.as_ref().map(|o| o.digest.clone()),
             repository_policy: crate::exec::repository_layer(&repo_status),
+            governance_digest: governance.map(|g| g.digest),
         })
     }
 }

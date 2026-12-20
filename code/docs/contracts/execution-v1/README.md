@@ -235,6 +235,19 @@ it, and a request with `limits.gpus > 0` is still refused. No tier gives
 a session a device. On macOS Metal finds no GPU in a session; on Linux the
 session's `/dev` has no accelerator node (`m10_accelerators`).
 
+## Managed governance (ADR-066, feature `governance/v1`)
+
+When the machine has managed governance (`broker.governance/v1`):
+- `broker capabilities` reports its `governance_digest`;
+- the effective-policy identity carries the same `governance_digest`.
+
+Without governance, both are absent, so identities planned on a host
+without governance keep their digests. Its `min_isolation` refuses a
+request below it with `isolation_unavailable`, with no fallback. A request
+is refused with `launch_refused` when governance is present but untrusted or
+unparseable. A session that would launch under different governance than
+admission read is refused with `effective_policy_mismatch`.
+
 ## Limits of what this gives you
 
 - The process sandbox shares the host kernel. It is not a boundary for

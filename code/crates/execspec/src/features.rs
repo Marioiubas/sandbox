@@ -24,6 +24,18 @@ pub const CONSOLE: &str = "console/v1";
 pub const EXEC_RECEIPT: &str = "exec_receipt/v1";
 /// `accelerators` in capabilities: inventory and per-tier exposure (ADR-065).
 pub const ACCELERATORS: &str = "accelerators/v1";
+/// `governance_digest` in capabilities and the effective-policy identity:
+/// the machine's managed governance (ADR-066).
+pub const GOVERNANCE: &str = "governance/v1";
 /// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 8] =
-    [EFFECTIVE_POLICY, CAPABILITY, RESTRICTIONS_V2, DATA_POLICY, EXEC_EVIDENCE, CONSOLE, EXEC_RECEIPT, ACCELERATORS];
+pub const ALL: [&str; 9] = [
+    EFFECTIVE_POLICY,
+    CAPABILITY,
+    RESTRICTIONS_V2,
+    DATA_POLICY,
+    EXEC_EVIDENCE,
+    CONSOLE,
+    EXEC_RECEIPT,
+    ACCELERATORS,
+    GOVERNANCE,
+];

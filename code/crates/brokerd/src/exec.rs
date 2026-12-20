@@ -92,6 +92,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
         features: execspec::features::ALL.iter().map(|f| f.to_string()).collect(),
         accelerators: Some(crate::accelerators::report(&tiers)),
+        governance_digest: crate::governance::load().ok().flatten().map(|g| g.digest),
     }
 }
 
@@ -167,6 +168,8 @@ pub fn admit_on(
     if crate::revocation::is_revoked(dirs, &subject, now) {
         return Err(Refusal::new(FailureReason::Revoked, "this workload or attempt was revoked"));
     }
+    // Managed governance (ADR-066), read once; the session checks it enforces the same.
+    let governance = crate::governance::admit(req.isolation.as_str()).map_err(|(r, m)| Refusal::new(r, m))?;
     if tier != Some(req.isolation) {
         let host = tier.map_or("no", |t| t.as_str());
         return Err(Refusal::new(
@@ -254,7 +257,7 @@ pub fn admit_on(
     // Data-policy decisions (ADR-058): the route must be complete and
     // accepted, and nothing obligated runs.
     let rules = execspec::data_policy::HostRules {
-        required: full_policy.data_policy.required,
+        required: full_policy.data_policy.required || governance.as_ref().is_some_and(|g| g.file.require.data_policy),
         authorities: full_policy.data_policy.authorities.clone(),
         formats: full_policy.data_policy.formats.clone(),
         destinations: narrowed.egress.iter().map(|e| e.host.clone()).collect(),
@@ -313,6 +316,7 @@ pub fn admit_on(
         repository_policy: repository.as_deref(),
         capability: capability.as_ref(),
         task_restrictions_digest: task_digest.as_deref(),
+        governance_digest: governance.as_ref().map(|g| g.digest.as_str()),
     };
     let effective = EffectivePolicy::of(req, &layers, &limit_support());
     if let Some(want) = &req.effective_policy_digest {

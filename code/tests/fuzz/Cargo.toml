@@ -253,3 +253,10 @@ path = "fuzz_targets/accelerators.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "governance"
+path = "fuzz_targets/governance.rs"
+test = false
+doc = false
+bench = false

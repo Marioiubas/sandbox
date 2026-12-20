@@ -282,7 +282,7 @@ pub struct TrifectaSection {
     /// Once a session has read untrusted input, deny writes to public
     /// sinks (write verbs on repositories not known to be private, pushes,
     /// gists, package publishes) unless approved, even without a sensitive
-    /// read: Willison's "[A]+[C] without [B]" (ADR-010). Default off.
+    /// read: Willison's "\[A\]+\[C\] without \[B\]" (ADR-010). Default off.
     #[serde(default)]
     pub deny_public_sinks_after_untrusted_input: bool,
 }

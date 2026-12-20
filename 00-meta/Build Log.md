@@ -750,3 +750,25 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - [[ADR-063 Lifecycle Races Found by the Chronos Model]], [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]] and [[ADR-065 Accelerator Reporting Without Device Exposure]] are now built.
 - [[ADR-058 Restrictive Policy Composition]] stays proposal: its code is merged, but no joint review is recorded.
 - Local fuzzing: `restrictions`, `receipt` and `accelerators` ran 15 min × 3 workers each, clean. These runs do not count toward the 24 h gate.
+
+### 2026-12-20: Phase 11, enterprise governance
+
+- **Scope.** The roadmap ended at Phase 10. The owner chose "Enterprise governance", use case 3 in section 12 of the independent review, as Phase 11. Built on branch `phase11-governance` as [[ADR-066 Managed Governance and Approval Rules]] (proposal until CI passes and the PR merges).
+- **What it does.** The organisation installs `broker.governance/v1` through device management in a root-owned system path. With it the organisation can:
+  - hold named actions for a human approval even when `broker.toml` grants them;
+  - forbid actions outright, with the new reason `governance_forbidden` and no approval offered;
+  - cap how long approvals last, allow single use only, and require a reason, which is recorded on the `approval.granted` row (`broker approve --reason`);
+  - set an isolation floor for `broker exec`;
+  - switch protections on that `broker.toml` may not leave off.
+- **Safety properties.** Governance only narrows: forbids through `Engine::with_forbids`, and floors that only switch protections on. Untrusted or unparseable governance refuses every session and every approval. Approvals are bound to the governance digest. Capabilities and the effective-policy identity name it (feature `governance/v1`), and identities without governance are unchanged.
+- **Also changed.** When several forbids decide a denial, one no approval can lift now names it, so no useless approval is offered.
+- **Honest limits.** Governance is trusted by file ownership: administrators can change it, and it is not signed (G-CRYPTO). Every approver is the host user, so there is no multi-party approval, and no `quorum` field is accepted.
+- **Tests:**
+  - `policy::governance::tests::*` (9, including two property tests);
+  - `brokerd::governance::tests::*` (3);
+  - `m11_governance::*` (3);
+  - the new fuzz target `governance` (added to CI fuzz-smoke and the nightly run): 60 s locally, 968,309 runs, clean.
+  - The full workspace suite passes locally on macOS (78 test binaries), and clippy is clean.
+- **Docs:** `policy-reference.md` ("Managed governance"), the execution-v1 README, `PLATFORM_GUARANTEES.md`, `SANDBOX_MASTER_ROADMAP.md` (Phase 11 row) and `NOETFORM_BOUNDARY_ARCHITECTURE.md`. In the vault: [[Control Plane and Policy Bundles]] (implementation notes), [[I3 Probabilistic Components Only Narrow]], the M4 matrix (`governance` target, 0 h), and Open Questions (multi-party approval, signed governance, MDM fit).
+- **Also:** `broker-cli` subcommand enums moved to `subcmd.rs` to keep `main.rs` under 500 lines.
+

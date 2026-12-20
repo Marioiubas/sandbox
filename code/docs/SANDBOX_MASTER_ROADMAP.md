@@ -24,6 +24,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 8 | Chronos reliability laboratory | ADR-063 | built (merged, PR 9) | vault *Chronos Lifecycle Model*, `tests/conformance/chronos/` |
 | 9 | Evidence and continuous assurance | ADR-064 | built (merged, PR 10); signing waits for G-CRYPTO | [contracts/receipt-v1](contracts/receipt-v1/README.md), [eval/campaigns](../eval/campaigns/README.md) |
 | 10 | Constellation research: accelerators | ADR-065 | built (merged, PR 11); NVIDIA measurements not run | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
+| 11 | Enterprise governance: managed rules for sessions and approvals | ADR-066 | proposal (PR pending); signed governance waits for G-CRYPTO, multi-party approval for a remote mode | [policy-reference.md](policy-reference.md), "Managed governance" |
 
 ## Roadmap deliverables
 
@@ -42,6 +43,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | Hard-isolation feasibility report | ADR-062; vault *Isolation Tier Measurements* |
 | Signed-evidence design and review packet | ADR-064, [contracts/receipt-v1](contracts/receipt-v1/README.md), vault *External Security Review Package*. Design only: signing waits for G-CRYPTO. |
 | Supported-platform and security-guarantee matrix | [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
+| Managed governance and approval rules | ADR-066; `m11_governance` |
 
 ## What remains open
 
@@ -52,4 +54,5 @@ These items are owned by others or need the owner's decision. None is done here:
 - **Release signing and notarisation (E9).** These need the owner's credentials and approval.
 - **A hard isolation tier backend** (microVM or gVisor). Investigated; not shipped.
 - **Accelerator access for sessions.** None today. Any design would need physical validation on the owner's hardware and an independent review first.
+- **Multi-party approval and signed fleet governance.** Approvals come from the host user only; governance is trusted by file ownership. Both need authenticated remote principals and G-CRYPTO.
 - **Sustained fuzzing to at least 24 h** on the targets that are new or changed. The owner runs it on ComputeMesh.

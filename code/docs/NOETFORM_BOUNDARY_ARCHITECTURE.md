@@ -33,9 +33,10 @@ How Sandbox (`broker` and `brokerd`) sits between workloads and everything else,
 
 | Contract | Version | Who uses it | Doc |
 |---|---|---|---|
-| Execution | `broker.exec/v1` with features `effective_policy/v1`, `capability/v1`, `restrictions/v2`, `data_policy/v1`, `exec_evidence/v1`, `console/v1`, `exec_receipt/v1`, `accelerators/v1` | ComputeMesh, CodeProof, NeuralSurgeon workloads | [execution-v1](contracts/execution-v1/README.md) |
+| Execution | `broker.exec/v1` with features `effective_policy/v1`, `capability/v1`, `restrictions/v2`, `data_policy/v1`, `exec_evidence/v1`, `console/v1`, `exec_receipt/v1`, `accelerators/v1`, `governance/v1` | ComputeMesh, CodeProof, NeuralSurgeon workloads | [execution-v1](contracts/execution-v1/README.md) |
 | Capabilities | `broker capabilities --json` | every scheduler, before it submits | execution-v1 |
 | Restrictions | `broker.restrictions/v2` (proposal) | AegisQ issues; the broker only narrows | [restrictions-v2](contracts/restrictions-v2/) |
+| Governance | `broker.governance/v1` (proposal, ADR-066) | The organisation's device management installs it root-owned; it only narrows sessions and approval rules | [policy-reference.md](policy-reference.md), "Managed governance" |
 | Delegation | `broker.capability/v1` | hosts delegate bounded authority | ADR-057 |
 | Console | `broker.events/v1`, approvals, scoped revocation | IntelligenceOS | [console-v1](contracts/console-v1/) |
 | Evidence | `broker.evidence/v1`, `exec-evidence` digest | consoles, verifiers | execution-v1 |

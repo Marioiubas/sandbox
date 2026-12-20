@@ -18,6 +18,7 @@ pub mod exporters;
 pub mod gates;
 pub mod github;
 pub mod glob;
+pub mod governance;
 pub mod l7;
 pub mod mcp;
 pub mod repo;

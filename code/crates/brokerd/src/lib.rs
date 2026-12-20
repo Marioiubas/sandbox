@@ -11,6 +11,7 @@ pub mod delegation;
 pub mod dirs;
 pub mod exec;
 pub mod fetch;
+pub mod governance;
 pub mod harden;
 pub mod identity;
 pub mod kernel_denials;

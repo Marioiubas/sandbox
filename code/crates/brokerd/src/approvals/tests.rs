@@ -62,6 +62,7 @@ fn binding(principal: &str) -> Binding {
         capability: None,
         policy_digest: format!("sha256:{}", "1".repeat(64)),
         not_after: None,
+        governance_digest: None,
         exec: None,
     }
 }

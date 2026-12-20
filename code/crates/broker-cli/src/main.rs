@@ -5,9 +5,11 @@
 //! (I8); everything after `--` goes to the agent verbatim.
 
 mod cmd;
+mod subcmd;
 
 use clap::{Parser, Subcommand};
 use std::ffi::OsString;
+pub use subcmd::{CapabilityCmd, GovernanceCmd, RestrictionsCmd};
 
 const ABOUT: &str = "Run coding agents inside an OS sandbox whose only way out is the broker's egress proxy.";
 
@@ -24,46 +26,6 @@ See docs/threat-model.md.";
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum RestrictionsCmd {
-    Show {
-        #[arg(long)]
-        json: bool,
-    },
-    Approve {
-        /// Approve only if the overlay is exactly this digest.
-        #[arg(long)]
-        sha: Option<String>,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum CapabilityCmd {
-    /// Issue a capability to a principal from an attenuation file (JSON:
-    /// principal, network, mcp_servers, credentials, limits, ttl_secs,
-    /// delegable), bounded by broker.toml.
-    Issue {
-        file: std::path::PathBuf,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Hand on a narrower capability: never more than the parent holds.
-    Delegate {
-        parent: String,
-        file: std::path::PathBuf,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Revoke a capability and everything delegated from it; sessions
-    /// running under any of them end.
-    Revoke { id: String },
-    /// List capabilities in force.
-    List {
-        #[arg(long)]
-        json: bool,
-    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -194,6 +156,10 @@ pub enum Command {
         /// The console's name for the person deciding, recorded as asserted.
         #[arg(long)]
         operator: Option<String>,
+        /// Why it is approved (a change ticket, say), recorded on the row;
+        /// managed governance may require one (ADR-066).
+        #[arg(long)]
+        reason: Option<String>,
     },
     /// Decline a pending approval (ADR-061): nothing is granted, the
     /// request stays denied, and the decision is on the audit record.
@@ -253,6 +219,11 @@ pub enum Command {
     Restrictions {
         #[command(subcommand)]
         action: RestrictionsCmd,
+    },
+    /// The machine's managed governance (ADR-066).
+    Governance {
+        #[command(subcommand)]
+        action: GovernanceCmd,
     },
     /// Manage the per-user daemon.
     Daemon {
@@ -463,9 +434,10 @@ fn main() {
         Command::Login { status } => cmd::login::login(status),
         Command::Logout => cmd::login::logout(),
         Command::Approvals { json } => cmd::approve::list(json),
-        Command::Approve { id, for_session, ttl, yes, operator } => {
-            cmd::approve::approve(&id, for_session, ttl, yes, operator.as_deref())
+        Command::Approve { id, for_session, ttl, yes, operator, reason } => {
+            cmd::approve::approve(&id, for_session, ttl, yes, operator.as_deref(), reason.as_deref())
         }
+        Command::Governance { action: GovernanceCmd::Show { json } } => cmd::governance::show(json),
         Command::Deny { id, operator } => cmd::console::deny(&id, operator.as_deref()),
         Command::Revoke { session, workspace, workload, attempt, operator, ttl } => {
             cmd::console::revoke(cmd::console::RevokeArgs { session, workspace, workload, attempt, operator, ttl })

@@ -7,7 +7,7 @@ tags: [sandbox/architecture, component, topic/policy, topic/identity, topic/audi
 status: proposal
 confidence: medium
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2026-12-20
 summary: "The commercial ee/ control plane (policy repo -> compiler + SymCC gates -> signed bundles; OIDC/SCIM; issuer config; audit ingest to SIEM; review UI; fleet inventory) and the bundle format (schema.cedarschema, policies/*.cedar, entities.json, broker.toml, manifest signed with Ed25519 or cosign, max age offline)."
 related: ["[[SymCC CI Gates]]", "[[Broker CLI and Daemon]]", "[[Okta Cross App Access]]", "[[Entra Agent ID]]", "[[Audit Recorder and Event Schema]]", "[[Policy Learning Loop]]", "[[ADR-014 Apache-2.0 Endpoint with Commercial ee]]", "[[MVP Plan]]", "[[Native Config Exporters]]", "[[Policy Engine and Entity Builder]]", "[[broker.toml Human Policy Layer]]", "[[Broker Cedar Schema]]", "[[Credential Injector and Issuers]]", "[[I2 Fail-Closed Launch]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I4 Repo Policy Only Narrows]]", "[[I5 Config Outside Writable Mounts]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[Local Credential Proxies]]", "[[Tech Stack]]", "[[Repository Layout]]", "[[Architecture Overview]]", "[[M2 Policy Audit and Learn]]", "[[Risk Register]]", "[[Open Questions and Unverified Claims]]"]
 sources: ["https://docs.rs/cedar-policy-symcc", "https://workos.com/blog/id-jag-cross-app-access", "https://developer.okta.com/blog/2026/08/24/xaa-oidc-resource", "https://learn.microsoft.com/en-us/entra/agent-id/agent-on-behalf-of-oauth-flow", "https://startwithidentity.com/blog/agent-identity-gets-a-protocol/", "https://github.com/Infisical/agent-vault", "https://bex.co/blog/2026/09/12/daytona-closed-source-agent-sandbox-oss-risk", "https://code.claude.com/docs/en/sandboxing", "https://codex.danielvaughan.com/2026/03/31/codex-cli-network-security-requirements-toml/"]
@@ -193,3 +193,11 @@ Bundles are pulled and verified by [[Broker CLI and Daemon]].
 - https://code.claude.com/docs/en/sandboxing
 - https://codex.danielvaughan.com/2026/03/31/codex-cli-network-security-requirements-toml/
 - Report: control-plane box of the component diagram, bundle list, "Later phases", licence decision, tech stack; research note 05 §3.3, §5.3 and §5.4.
+
+## Implementation notes
+
+- 2026-12-20: the endpoint half of central policy and approval rules is built without a server or signatures. It is [[ADR-066 Managed Governance and Approval Rules]]: a root-owned `governance.json` (`broker.governance/v1`) installed by device management. It requires or forbids approvals for named actions, bounds how approvals are granted, sets an isolation floor and locks protections on. It only narrows, and untrusted governance refuses every session. This file is the content a signed bundle would carry once G-CRYPTO settles signatures. Slack or Teams approvals and multi-party approval still need the control plane and authenticated remote principals.
+
+## Build log
+
+- 2026-12-20: managed governance on the endpoint ([[ADR-066 Managed Governance and Approval Rules]]); the bundle format, its signature and the control plane remain proposals.

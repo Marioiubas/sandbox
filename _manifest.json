@@ -5311,5 +5311,32 @@
       "Phase 10 measurements"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-066 Managed Governance and Approval Rules.md",
+    "title": "ADR-066 Managed Governance and Approval Rules",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 11: a root-owned broker.governance/v1 file requires or forbids approvals for named actions, caps approval TTL and scope, requires a recorded reason, sets an isolation floor and locks protections on; it only narrows, untrusted governance refuses every session, approvals are bound to its digest; no signatures (G-CRYPTO) and no multi-party approval.",
+    "links_to": [
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "ADR-055 Effective-Policy Identity in the Execution Contract",
+      "Control Plane and Policy Bundles",
+      "Fatigue-Resistant Approval Interfaces",
+      "I2 Fail-Closed Launch",
+      "I3 Probabilistic Components Only Narrow",
+      "I5 Config Outside Writable Mounts",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-066",
+      "enterprise governance",
+      "broker.governance/v1",
+      "governance/v1",
+      "managed governance"
+    ],
+    "sources": []
   }
 ]

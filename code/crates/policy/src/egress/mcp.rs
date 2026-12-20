@@ -30,6 +30,14 @@ impl EgressPolicy {
         Ok(self)
     }
 
+    /// Add the organisation's managed governance forbids (ADR-066): forbids
+    /// only, so it can only narrow (I3).
+    pub fn with_governance(mut self, g: &crate::governance::Governance) -> Result<Self, CompileError> {
+        self.engine = self.engine.with_forbids(&g.policies).map_err(CompileError::Cedar)?;
+        self.options.extend(g.policies.iter().cloned());
+        Ok(self)
+    }
+
     /// Decide one `tools/call` to a pinned server: the manifest must be
     /// approved (`pinned`), the server's permit must cover the tool, and a
     /// write tool is subject to the Rule of Two.

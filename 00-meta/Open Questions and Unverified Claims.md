@@ -72,6 +72,9 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] Linux sessions can read host PCI IDs through the read-only `/sys`; whether to mask `/sys/bus/pci` is open (metadata only, no access).
 - [ ] Intel Macs report no accelerator inventory (ADR-065).
 - [ ] Fencing attempts: Sandbox runs two attempts of one workload if both are sent (the model's H3), and a stale retry runs once its revocation lapses (H1). Whether a scheduler-supplied fencing token should move into `broker.exec/v1` needs its own ADR. → [[ADR-050 Execution Contract for Schedulers]] (2026-12-20)
+- [ ] Multi-party approval and remote approvers ([[ADR-066 Managed Governance and Approval Rules]]): governance cannot require two different people, because the control socket authenticates only the host user. This needs authenticated remote principals (the remote mode of ADR-044) and a control plane. No `quorum` field is accepted until then.
+- [ ] Signed governance ([[ADR-066 Managed Governance and Approval Rules]]): `governance.json` is trusted by root ownership only. Carrying it in a signed fleet bundle ([[Control Plane and Policy Bundles]]) waits for G-CRYPTO.
+- [ ] Whether a fixed system path for governance fits every MDM: Jamf and Intune can install root-owned files on macOS; Linux fleet tools vary. Not verified with a design partner.
 
 ## Source conflicts
 
