@@ -94,11 +94,23 @@ fn refusals_are_results_and_run_nothing() {
     let h = Harness::new("version = 1\n");
     let ws = workspace();
     let touch = ["sh", "-c", "touch ran"];
-    let cases: Vec<Case> = vec![
+    // A limit this host does not enforce (ADR-056: a delegated cgroup makes
+    // processes enforceable on Linux, so pick from what the host reports).
+    let caps = h.broker(&["capabilities", "--json"]);
+    let caps: execspec::Capabilities = serde_json::from_str(caps.stdout.trim()).unwrap();
+    let unenforced = [
+        ("processes", caps.limits.processes),
+        ("cpu_millicores", caps.limits.cpu_millicores),
+        ("session_memory_bytes", caps.limits.session_memory_bytes),
+        ("memory_bytes", caps.limits.memory_bytes),
+    ]
+    .into_iter()
+    .find(|(_, e)| *e == execspec::Enforcement::Unsupported)
+    .map(|(name, _)| name);
+    let mut cases: Vec<Case> = vec![
         ("microvm", Box::new(|r| r["isolation"] = json!("microvm")), FailureReason::IsolationUnavailable),
         ("native", Box::new(|r| r["isolation"] = json!("native")), FailureReason::IsolationUnavailable),
         ("gpu", Box::new(|r| r["limits"] = json!({"gpus": 1})), FailureReason::GpuIsolationUnsupported),
-        ("nproc", Box::new(|r| r["limits"] = json!({"processes": 16})), FailureReason::LimitUnsupported),
         (
             "stale",
             Box::new(|r| r["policy_digest"] = json!(execspec::policy_digest(b"version = 1\n# other\n"))),
@@ -109,6 +121,15 @@ fn refusals_are_results_and_run_nothing() {
         ("field", Box::new(|r| r["sudo"] = json!(true)), FailureReason::InvalidRequest),
         ("secret", Box::new(|r| r["env"] = json!({"AWS_SECRET_ACCESS_KEY": "x"})), FailureReason::SecretEnvironment),
     ];
+    if let Some(name) = unenforced {
+        cases.push((
+            "unenforced",
+            Box::new(move |r| r["limits"] = json!({ name: 64u64 << 20 })),
+            FailureReason::LimitUnsupported,
+        ));
+    } else {
+        eprintln!("every limit is enforced here; refusal of unsupported limits is covered by m5_aggregate");
+    }
     let n0 = h.events().iter().filter(|e| e.kind == EventKind::LaunchRefused).count();
     let mut daemon_refusals = 0;
     for (tag, change, reason) in cases {
