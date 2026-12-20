@@ -4971,5 +4971,33 @@
       "Release-Gate Evidence"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-056 Aggregate Session Limits via Delegated cgroup v2.md",
+    "title": "ADR-056 Aggregate Session Limits via Delegated cgroup v2",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "On Linux, broker exec sessions get kernel-enforced whole-session limits (session_memory_bytes, processes, cpu_millicores) from a cgroup v2 subtree delegated to brokerd's user via systemd-run --user --scope -p Delegate=yes; each written and read back; undelegated controls are reported unsupported and refused; per-process rlimits unchanged; macOS refuses aggregate limits; I/O, storage quotas and network budgets are not provided.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-055 Effective-Policy Identity in the Execution Contract",
+      "ADR-049 Teardown Finds Session Processes by Seatbelt Profile",
+      "ADR-013 Seatbelt for macOS MVP with VZ Hedge",
+      "I2 Fail-Closed Launch",
+      "I5 Config Outside Writable Mounts",
+      "I8 No Flag Disables Isolation",
+      "Sandbox Launcher",
+      "M4 Release-Gate Evidence Matrix",
+      "MOC Decisions"
+    ],
+    "source_hints": "Noetform Boundary roadmap Phase 2 (owner-authorized 2026-12-20); delegation measured on GitHub ubuntu-22.04 and ubuntu-24.04 runners (cgroup-probe branch); kernel cgroup-v2 and systemd delegation docs.",
+    "aliases": [
+      "ADR-056",
+      "aggregate limits"
+    ],
+    "sources": [
+      "https://docs.kernel.org/admin-guide/cgroup-v2.html",
+      "https://systemd.io/CGROUP_DELEGATION/"
+    ]
   }
 ]
