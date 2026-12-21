@@ -148,7 +148,7 @@ impl Running {
         // from a member: stopped first, then killed.
         self.kill_all();
         for p in &self.placeholders {
-            launcher::fs_compile::remove_placeholder(p);
+            launcher::placeholders::release(p);
         }
         // A repository the session created below the root (Linux cannot
         // refuse it): renamed aside before anyone's git reads it (ADR-046).

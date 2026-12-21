@@ -17,9 +17,13 @@ use std::time::{Duration, Instant};
 
 const WORKSPACE: &str = "ws-fence";
 const WORKLOAD: &str = "wl";
-/// Beats until `exit-ATTEMPT` appears.
+/// Beats until `exit-ATTEMPT` appears. Once `probe-ATTEMPT` appears, it
+/// tries to replace `.mcp.json` and reports in `probed-ATTEMPT`.
 const WORKLOAD_SH: &str = "n=0; while [ ! -e \"exit-$1\" ]; do n=$((n+1)); echo $n > \"beat-$1.t\" && \
-                           mv \"beat-$1.t\" \"beat-$1\"; sleep 0.1; done";
+                           mv \"beat-$1.t\" \"beat-$1\"; \
+                           if [ -e \"probe-$1\" ]; then rm -f \"probe-$1\"; \
+                           if (rmdir .mcp.json || rm -f .mcp.json; echo '{}' > .mcp.json) 2>/dev/null; \
+                           then echo wrote; else echo denied; fi > \"probed-$1\"; fi; sleep 0.1; done";
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -61,11 +65,15 @@ impl Lab {
     /// Send an attempt; return once it beats (started) or its CLI ends
     /// (refused).
     fn start(&self, attempt: &str, fence: Option<u64>) -> Launch {
+        self.start_as(WORKLOAD, attempt, fence)
+    }
+
+    fn start_as(&self, workload: &str, attempt: &str, fence: Option<u64>) -> Launch {
         let policy = std::fs::read(self.h.config_dir().join("broker.toml")).unwrap_or_default();
         let mut req = json!({
             "version": "broker.exec/v1",
             "workspace_id": WORKSPACE,
-            "workload_id": WORKLOAD,
+            "workload_id": workload,
             "attempt_id": attempt,
             "argv": ["sh", "-c", WORKLOAD_SH, "sh", attempt],
             "workspace": self.ws.display().to_string(),
@@ -113,7 +121,7 @@ impl Lab {
 
 impl Drop for Lab {
     fn drop(&mut self) {
-        for a in ["a5", "a7", "a1", "a2"] {
+        for a in ["a5", "a7", "a1", "a2", "pa", "pb", "pc"] {
             let _ = std::fs::write(self.ws.join(format!("exit-{a}")), b"");
         }
         for mut c in std::mem::take(&mut self.running) {
@@ -214,4 +222,44 @@ fn doctor_reports_unreadable_lifecycle_records() {
     let refused = lab.start("a2", Some(2));
     let r = lab.result(refused);
     assert_eq!((r.state, reason(&r)), (State::Refused, Some(FailureReason::BrokerUnavailable)), "{r:?}");
+}
+
+/// ADR-069 (Linux): sessions of different workloads in one workspace share
+/// the placeholders for missing protected names. The first to end leaves
+/// them for the others: one still running cannot replace `.mcp.json`, and
+/// another can launch meanwhile.
+#[cfg(target_os = "linux")]
+#[test]
+fn concurrent_sessions_in_one_workspace_share_placeholders() {
+    let mut lab = Lab::new();
+    let mcp = lab.ws.join(".mcp.json");
+    let pa = lab.start_as("wl-a", "pa", None);
+    assert!(lab.ws.join("beat-pa").exists(), "pa started");
+    let pb = lab.start_as("wl-b", "pb", None);
+    if !lab.ws.join("beat-pb").exists() {
+        panic!("pb did not start: {:?}", lab.result(pb));
+    }
+    assert!(mcp.is_dir(), "the placeholder is there");
+    lab.finish("pa");
+    let ra = lab.result(pa);
+    assert_eq!(ra.state, State::Succeeded, "{ra:?}");
+    assert!(mcp.is_dir(), "pb still holds the placeholder");
+    let pc = lab.start_as("wl-c", "pc", None);
+    if !lab.ws.join("beat-pc").exists() {
+        panic!("pc did not launch after pa's teardown: {:?}", lab.result(pc));
+    }
+    std::fs::write(lab.ws.join("probe-pb"), b"").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !lab.ws.join("probed-pb").exists() {
+        assert!(Instant::now() < deadline, "pb never probed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(std::fs::read_to_string(lab.ws.join("probed-pb")).unwrap().trim(), "denied");
+    assert!(mcp.is_dir(), "still the placeholder");
+    for (a, l) in [("pb", pb), ("pc", pc)] {
+        lab.finish(a);
+        let r = lab.result(l);
+        assert_eq!(r.state, State::Succeeded, "{r:?}");
+    }
+    assert!(!mcp.exists(), "the last session removed it");
 }

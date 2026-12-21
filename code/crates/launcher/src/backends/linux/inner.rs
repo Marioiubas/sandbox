@@ -155,25 +155,14 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
         anyhow::bail!("linux-native requires a UDS egress endpoint");
     };
     check_outside_writable(&spec.shim, &spec.fs.writable)?;
-    let mut placeholders = Vec::new();
-    for p in &spec.fs.missing_protected {
-        // A directory, or for git's `commondir`/`config.worktree` a file that
-        // git reads as harmless (ADR-046); bound read-only below.
-        let made = match crate::fs_compile::placeholder_file(p) {
-            Some(content) => std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(p)
-                .and_then(|mut f| std::io::Write::write_all(&mut f, content.as_bytes()))
-                .is_ok(),
-            None => std::fs::create_dir(p).is_ok(),
-        };
-        if made {
-            placeholders.push(p.clone());
-        }
-    }
+    // A directory, or for git's `commondir`/`config.worktree` a file that git
+    // reads as harmless (ADR-046), shared with this process's other sessions
+    // (ADR-069); bound read-only below.
+    let placeholders: Vec<PathBuf> =
+        spec.fs.missing_protected.iter().filter(|p| crate::placeholders::acquire(p)).cloned().collect();
+    let release = |ps: &[PathBuf]| ps.iter().for_each(|p| crate::placeholders::release(p));
     let canary = spec.session_dir.join("canary");
-    std::fs::write(&canary, "broker-canary")?;
+    std::fs::write(&canary, "broker-canary").inspect_err(|_| release(&placeholders))?;
     let mut deny_read = vec![canary];
     deny_read.extend(spec.fs.deny_read.iter().filter(|p| p.is_file()).take(4).cloned());
     let mut deny_create_in: Vec<PathBuf> = spec
@@ -212,7 +201,7 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
     // seccomp check already waits for brokerd's answer. Fault
     // `seccomp_notify`: brokerd does not take the listener (the launch must
     // then be refused).
-    let (ours, theirs) = notify::channel()?;
+    let (ours, theirs) = notify::channel().inspect_err(|_| release(&placeholders))?;
     let take = !shim_spec.faults.iter().any(|f| f == "seccomp_notify");
     let feed = notify::spawn_feed(ours, Duration::from_secs(20), take);
     let encoded = shim_spec.encode();
@@ -234,9 +223,7 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
             Ok(c) => Some(c),
             Err(e) => {
                 drop(feed);
-                for p in &placeholders {
-                    let _ = std::fs::remove_dir(p);
-                }
+                release(&placeholders);
                 return Err(e);
             }
         }
@@ -260,9 +247,7 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
         }
         Err(e) => {
             drop(feed);
-            for p in &placeholders {
-                let _ = std::fs::remove_dir(p);
-            }
+            release(&placeholders);
             Err(e)
         }
     }

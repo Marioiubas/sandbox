@@ -813,3 +813,16 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - the `exec_request` fuzz target gained a fence oracle and a fenced seed: 60 s locally, 6,726,281 runs, clean. Its hours restart.
 - **Docs:** the execution-v1 README ("Attempt fencing", `fence`, `superseded`), `PLATFORM_GUARANTEES.md`, `SANDBOX_MASTER_ROADMAP.md` (Phase 12 built, Phase 13 row) and `NOETFORM_BOUNDARY_ARCHITECTURE.md`. In the vault: ADR-050, ADR-063, [[Chronos Lifecycle Model]], the M4 matrix (`exec_request` hours restart), and Open Questions (fencing and the doctor gap resolved).
 - **CI fix (Linux).** The first push failed `m13_fencing` on Ubuntu 22.04 and 24.04. The newer attempt launched while the older one was being torn down. That teardown removed read-only placeholders the older session had made in the shared workspace, and the newer sandbox was binding them, so its launch failed (`launch_refused`). The newer start now waits until the older session has been torn down (`brokerd::fence::slots`, at most 30 s), so the two never run at once. The same race affects any two concurrent sessions in one workspace on Linux; it is recorded in Open Questions.
+
+### 2026-12-21: Shared placeholders for concurrent sessions (ADR-069)
+
+- **What.** Linux covers each missing protected name in the workspace (`.mcp.json`, `.envrc`, `.git`, ...) with an empty read-only placeholder. Placeholders are now reference-counted across the daemon's sessions (`launcher::placeholders`), and only the last session holding one removes it.
+- **Why.** Phase 13's CI found that one session's teardown removed placeholders another session in the workspace relied on:
+  - a session launching at that moment failed;
+  - a running session could lose the read-only mount over the name, because removing a directory detaches mounts on it in other namespaces (inferred, not observed);
+  - a second session bound the first session's `.git` placeholder with writable contents.
+- **Also.** The launch's error paths now release placeholders, including two early returns that leaked them. They also remove file placeholders, not only directories.
+- **Tests.**
+  - `launcher::placeholders::tests::the_last_session_removes_a_shared_placeholder`;
+  - `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` (Linux, CI).
+- **Branch.** `phase13b-placeholders`, stacked on PR 15.
