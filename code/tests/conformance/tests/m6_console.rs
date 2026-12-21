@@ -109,8 +109,12 @@ fn an_operator_revokes_an_attempt_and_the_console_sees_it() {
     assert_eq!(h.broker(&["revoke", "--session", "01JZZZZZZZZZZZZZZZZZZZZZZZ"]).code, 0);
     let after = events(&h, &["--after", &seq.to_string(), "--expect", &hash]);
     let new: Vec<&Value> = after.iter().filter(|v| v.get("seq").is_some()).collect();
+    assert!(new.iter().all(|r| r["seq"].as_i64().unwrap() > seq), "{after:?}");
+    // Kernel denials are reported asynchronously (ADR-041; on macOS from the
+    // unified log), so the earlier session's may land after the checkpoint.
+    let new: Vec<&&Value> = new.iter().filter(|r| r["kind"] != "kernel.denied").collect();
     assert_eq!(new.len(), 1, "{after:?}");
-    assert_eq!((new[0]["seq"].as_i64().unwrap(), new[0]["kind"].as_str()), (seq + 1, Some("session.revoked")));
+    assert_eq!(new[0]["kind"].as_str(), Some("session.revoked"));
     let wrong = h.broker(&["events", "--after", &seq.to_string(), "--expect", &"00".repeat(32)]);
     assert_ne!(wrong.code, 0, "a cursor that is not this chain's is refused");
 
