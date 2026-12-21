@@ -134,6 +134,10 @@ fn a_newer_fence_supersedes_the_running_attempt_and_refuses_stale_ones() {
     let a5 = lab.start("a5", Some(5));
     assert!(lab.ws.join("beat-a5").exists(), "a5 started");
     let a7 = lab.start("a7", Some(7));
+    if !lab.ws.join("beat-a7").exists() {
+        let r7 = lab.result(a7);
+        panic!("a7 did not start: {r7:?}; a5: {:?}", lab.result(a5));
+    }
     let r5 = lab.result(a5);
     assert_eq!((r5.state, reason(&r5)), (State::Cancelled, Some(FailureReason::Superseded)), "{r5:?}");
     assert!(r5.outputs.is_empty());
