@@ -352,6 +352,7 @@ impl Daemon {
             effective: None,
             executable: None,
             cgroup: handle.cgroup,
+            workload_slot: None,
         })
     }
 }

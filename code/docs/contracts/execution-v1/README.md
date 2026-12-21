@@ -99,9 +99,10 @@ highest fence a start has consumed:
   stale lease's retry, or the older of two attempts sent at once.
 - Once a workload is fenced, a start without `fence` is refused
   `superseded` too.
-- A running attempt with a lower fence is ended as the newer one starts.
-  Its result is `cancelled`/`superseded`, with no outputs. The two overlap
-  only from the newer session's launch to the older one's kill.
+- A running attempt with a lower fence is ended. Its result is
+  `cancelled`/`superseded`, with no outputs. The newer attempt launches
+  only after the older one has been torn down, so the two never run at
+  once. The wait is at most 30 s, else `broker_unavailable`.
 - A fence is consumed whether or not the launch then succeeds. Retry with a
   higher one.
 - A fence is held for 7 days after the start that consumed it. A fenced

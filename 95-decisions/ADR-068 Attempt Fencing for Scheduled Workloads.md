@@ -8,7 +8,7 @@ status: proposal
 confidence: medium
 created: 2026-12-21
 updated: 2026-12-21
-summary: "Roadmap Phase 13. An optional fence (a scheduler's fencing token, 1 to 2^53) on broker.exec/v1 requests. Per workload the broker keeps the highest fence a start consumed: an equal or lower fence, or none once the workload is fenced, is refused superseded; a running attempt with a lower fence is ended as the newer starts and reported cancelled/superseded. Fences are held 7 days, and a fenced request's not_after is at most 7 days ahead. Closes the Chronos model's H1 (stale retry after a revocation expires) and H3 (two attempts both run) for schedulers that opt in. Feature fencing/v1. broker doctor reports an unreadable revocation or fence record."
+summary: "Roadmap Phase 13. An optional fence (a scheduler's fencing token, 1 to 2^53) on broker.exec/v1 requests. Per workload the broker keeps the highest fence a start consumed: an equal or lower fence, or none once the workload is fenced, is refused superseded; a running attempt with a lower fence is ended and reported cancelled/superseded, and the newer launches only once it is torn down. Fences are held 7 days, and a fenced request's not_after is at most 7 days ahead. Closes the Chronos model's H1 (stale retry after a revocation expires) and H3 (two attempts both run) for schedulers that opt in. Feature fencing/v1. broker doctor reports an unreadable revocation or fence record."
 related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
@@ -42,7 +42,7 @@ Both are the classic lease problem. A process that believes it holds a lease aft
 For each `(workspace_id, workload_id)` the broker keeps the highest fence a start has consumed: the *mark*.
 - **Admission** refuses `superseded` when the workload has a mark and the request's fence is equal or lower, or absent. `broker exec --plan` reports the same.
 - **Start** checks and consumes the fence in one step under a lock, before the session launches. A fence is spent whether or not the launch then succeeds. A retry carries a higher one.
-- **Running attempts.** Consuming a fence wakes every running session, as a revocation does. A `broker exec` session whose workload now has a higher mark is ended: state `cancelled`, reason `superseded`, no outputs. An unfenced running attempt is ended too once its workload becomes fenced. The newer session has launched by then, so the two overlap from the newer one's launch to the older one's kill: milliseconds, not a whole run.
+- **Running attempts.** Consuming a fence wakes every running session, as a revocation does. A `broker exec` session whose workload now has a higher mark is ended: state `cancelled`, reason `superseded`, no outputs. An unfenced running attempt is ended too once its workload becomes fenced. The newer start waits, before it launches, until every other `broker exec` session of its workload on this daemon has been torn down (at most 30 s, else `broker_unavailable`; refused `superseded` if a still newer fence is taken meanwhile). The two attempts never run at once.
 - **The fence is recorded** on the `session.start` row (the `execution` detail). A superseded attempt's `session.stop` row carries the `superseded` reason.
 
 `superseded` is a new failure reason in the `cancelled` class: the attempt did not finish, and it is not the workload's fault.
@@ -63,7 +63,7 @@ The record is `fences.json` in the broker's state directory, outside every sandb
 
 - **Opt-in.** A scheduler that sends no `fence` keeps today's behaviour, H1 and H3 included.
 - **Per host.** Marks are kept by one broker. A scheduler that may send one workload to two hosts must fence across hosts itself.
-- **A short overlap.** The older attempt ends after the newer one has launched, not before. Fencing ensures no older attempt runs on; it does not make two attempts mutually exclusive at every instant. A workload that must never overlap with itself, even for milliseconds, needs its own lock.
+- **Exclusion is per daemon.** The newer attempt waits for the older one's teardown on the same broker daemon. An attempt left running by a daemon that crashed is swept at the next daemon's start (ADR-063), before anything launches.
 - **The horizon is a contract.** A scheduler that issues a fenced request more than 7 days before its `not_after` can see a stale request outlive its mark.
 - **The model.** The Chronos lifecycle model (Chronos ADR-0055) still awaits its owner's acceptance, and its predictions do not include fences. `m8_lifecycle` still agrees with them because its scenarios send no fence. A fenced configuration for the model is a question for its owner.
 - **Scope.** This limits which attempt runs. It does not limit what a running attempt may do with the authority its request grants ([[Threat Model Non-Goals]]).
@@ -75,7 +75,7 @@ The record is `fences.json` in the broker's state directory, outside every sandb
 | Leave fencing to schedulers (ADR-063's position) | A scheduler cannot recall a request already in flight. Only the resource that runs attempts can refuse a stale one. |
 | Make revocations permanent | Revocations would grow without bound, and an operator's revocation would mean "never again" for a workload id. |
 | Fence on `attempt_id` order | Attempt ids are opaque strings, often random. Schedulers already have lease numbers. |
-| Make the newer attempt wait until the older has ended | It removes the overlap but adds a wait that depends on the older attempt's grace period. It is also a new deadlock surface. It may follow if a consumer needs strict exclusion. |
+| Launch the newer attempt at once, ending the older one alongside | The first design. Linux CI showed it unsafe: the older session's teardown removed the read-only placeholders it had made in the shared workspace while the newer sandbox was binding them, so the newer launch failed (`launch_refused`). Waiting for teardown removes both that race and the overlap. The older attempt is killed with SIGKILL, so the wait is bounded by its teardown, not a grace period. |
 | Refuse unfenced starts only when they arrive with a fence lower than the mark | An unfenced start would then bypass fencing for a fenced workload. |
 
 ## Consequences
@@ -111,5 +111,6 @@ None is weakened. The change only narrows: it refuses starts and ends attempts, 
 
 - 2026-12-21: built on branch `phase13-fencing`.
   - **Code:** `brokerd::fence`, `brokerd::state_file` (shared with `revocation`), `execspec` (`fence`, `bounds::{MAX_FENCE, FENCE_HORIZON_SECS}`, `FailureReason::Superseded`, `features::FENCING`), and admission, start and the session loop in `brokerd`. Also `broker doctor`.
+  - **CI fix (Linux):** the first push launched the newer attempt alongside the older one's teardown, and on Ubuntu 22.04/24.04 the newer launch failed ("sandbox did not report readiness"): the older session's teardown removed placeholders in the shared workspace that the newer sandbox was binding. The newer start now waits for the older session's teardown (`brokerd::fence::slots`), and `m13_fencing` asserts the older attempt's last heartbeat is no later than the newer one's first.
   - **Also:** `settle`, `Ending` and `result` moved to `brokerd/src/exec/ending.rs` so `exec.rs` stays under 500 lines.
   - **Local results (macOS 26):** full workspace suite (80 test binaries) passes, clippy clean; `m13_fencing` 4/4; `m8_lifecycle` 8/8 unchanged; `exec_request` fuzz smoke clean (6,726,281 runs in 61 s).

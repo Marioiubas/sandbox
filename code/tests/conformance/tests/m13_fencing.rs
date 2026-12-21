@@ -4,9 +4,9 @@
 //! - H3: two attempts of one workload both ran;
 //! - H1: a stale retry ran once its revocation expired.
 //!
-//! With fences, the newer lease ends the older attempt as it starts (the
-//! older is reported `superseded`), and a stale or unfenced retry is
-//! refused.
+//! With fences, the newer lease ends the older attempt (reported
+//! `superseded`) and launches only once it is torn down, and a stale or
+//! unfenced retry is refused.
 
 use conformance::Harness;
 use execspec::{ExecutionResult, FailureReason, State};
@@ -138,6 +138,12 @@ fn a_newer_fence_supersedes_the_running_attempt_and_refuses_stale_ones() {
         let r7 = lab.result(a7);
         panic!("a7 did not start: {r7:?}; a5: {:?}", lab.result(a5));
     }
+    // a5 was torn down before a7 launched: its last beat is no later than
+    // a7's first (they never ran at once, and a5's teardown cannot race
+    // a7's launch).
+    let mtime = |n: &str| std::fs::metadata(lab.ws.join(n)).unwrap().modified().unwrap();
+    let first_a7 = mtime("beat-a7");
+    assert!(mtime("beat-a5") <= first_a7, "a5 beat on after a7 started");
     let r5 = lab.result(a5);
     assert_eq!((r5.state, reason(&r5)), (State::Cancelled, Some(FailureReason::Superseded)), "{r5:?}");
     assert!(r5.outputs.is_empty());

@@ -5368,7 +5368,7 @@
     "title": "ADR-068 Attempt Fencing for Scheduled Workloads",
     "type": "decision",
     "section": "decisions",
-    "summary": "Phase 13: optional fencing token on broker.exec/v1; stale, equal or unfenced retries of a fenced workload are refused superseded and an older running attempt is ended as the newer starts; fences held 7 days; closes the Chronos model's H1 and H3 for schedulers that opt in; feature fencing/v1.",
+    "summary": "Phase 13: optional fencing token on broker.exec/v1; stale, equal or unfenced retries of a fenced workload are refused superseded and an older running attempt is ended before the newer launches; fences held 7 days; closes the Chronos model's H1 and H3 for schedulers that opt in; feature fencing/v1.",
     "links_to": [
       "ADR-050 Execution Contract for Schedulers",
       "ADR-063 Lifecycle Races Found by the Chronos Model",

@@ -6,9 +6,9 @@
 //! - a start must carry a fence above it, or it is refused `superseded`
 //!   (a stale lease's retry, or the older of two attempts sent at once);
 //! - once a workload has a fence, a start without one is refused too;
-//! - a running attempt whose fence is below it is ended as the newer one
-//!   starts, reported `superseded`. The two overlap only from the newer
-//!   session's launch to the older one's kill: no older attempt runs on.
+//! - a running attempt whose fence is below it is ended, reported
+//!   `superseded`, and the newer one launches only once the older one has
+//!   been torn down ([`slots`]): the two never run at once.
 //!
 //! A fence is held for [`execspec::bounds::FENCE_HORIZON_SECS`] after the
 //! start that consumed it, and a fenced request may not start later than
@@ -131,6 +131,8 @@ pub fn superseded(dirs: &BrokerDirs, ws: &str, wl: &str, fence: Option<u64>, now
 pub fn status(dirs: &BrokerDirs, now: i64) -> Result<usize, String> {
     load(dirs).map(|b| b.marks.iter().filter(|m| m.keep_until > now).count())
 }
+
+pub mod slots;
 
 #[cfg(test)]
 mod tests;

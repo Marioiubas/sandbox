@@ -53,6 +53,8 @@ pub struct Daemon {
     /// Bumped on every revocation: sessions under a capability check
     /// whether theirs (or an ancestor) is now revoked (ADR-057).
     pub revocations: tokio::sync::watch::Sender<u64>,
+    /// `broker exec` sessions by workload (ADR-068).
+    pub workloads: Arc<crate::fence::slots::Slots>,
 }
 
 impl Daemon {
@@ -76,6 +78,7 @@ impl Daemon {
             logins: Default::default(),
             approvals: Default::default(),
             revocations: tokio::sync::watch::Sender::new(0),
+            workloads: Default::default(),
         }
     }
 
@@ -134,6 +137,9 @@ pub struct Running {
     /// The session's cgroup when it has aggregate limits (ADR-056);
     /// dropping it kills what is left and removes it.
     pub cgroup: Option<launcher::cgroup::SessionCgroup>,
+    /// `broker exec`: its place among its workload's sessions, left when
+    /// `Running` is dropped, after teardown (ADR-068).
+    pub workload_slot: Option<crate::fence::slots::Slot>,
 }
 
 impl Daemon {
@@ -213,6 +219,7 @@ impl Daemon {
         // `broker exec`: admitted against the policy's exact bytes; the
         // session then enforces the narrowed copy of those bytes (ADR-050).
         let mut executable = None;
+        let mut workload_slot = None;
         let (user_policy, narrowed) = match &params.execution {
             Some(req) => {
                 if params.profile.as_deref().is_some_and(|p| p != "default") || params.mode.is_some() {
@@ -220,10 +227,18 @@ impl Daemon {
                 }
                 let tier = crate::exec::tier_of(self.backend.as_ref());
                 let a = crate::exec::admit_on(&self.dirs, req, &cwd, crate::exec::now(), tier)?;
-                // Consumed now (ADR-068); attempts it supersedes end.
+                // Consumed now (ADR-068); attempts it supersedes end, and
+                // this one launches only once they are torn down.
+                let slot = self.workloads.enter(&req.workspace_id, &req.workload_id, id.as_str());
                 if crate::fence::claim(&self.dirs, req, crate::exec::now())? {
                     self.revocations.send_modify(|n| *n += 1);
+                    let superseded = || {
+                        let (ws, wl) = (&req.workspace_id, &req.workload_id);
+                        crate::fence::superseded(&self.dirs, ws, wl, req.fence, crate::exec::now())
+                    };
+                    self.workloads.wait_alone(&slot, superseded, crate::fence::slots::WAIT).await?;
                 }
+                workload_slot = Some(slot);
                 // As the session will resolve it (ADR-060).
                 let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
                 executable =
@@ -282,6 +297,7 @@ impl Daemon {
         let mut running = started.inspect_err(|_| self.approvals.unregister(id.as_str()))?;
         running.effective = effective;
         running.executable = executable;
+        running.workload_slot = workload_slot;
         Ok(running)
     }
 

@@ -314,6 +314,7 @@ mod review_tests {
             effective: None,
             executable: None,
             cgroup: None,
+            workload_slot: None,
         };
         let mut child = running.take_child().unwrap();
         running.teardown(&daemon, &Exited::default());
