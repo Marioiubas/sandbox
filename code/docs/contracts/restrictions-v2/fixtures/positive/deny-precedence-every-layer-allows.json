@@ -1,0 +1,83 @@
+{
+  "name": "deny-precedence-every-layer-allows",
+  "covers": "deny precedence",
+  "description": "broker.toml, the approved host overlay and the request's restrictions all allow a.example, and the decision has no obligations: it runs.",
+  "host": {
+    "overlay": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "static",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          },
+          {
+            "host": "b.example"
+          }
+        ]
+      }
+    },
+    "approve": true,
+    "required": true,
+    "data_policy": {
+      "required": false,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "network": [
+      "a"
+    ],
+    "restrictions": {
+      "version": "broker.restrictions/v2",
+      "issuer": "aegisq",
+      "id": "synthetic-fixture",
+      "source_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "stage": "static",
+      "data": "synthetic",
+      "persistent": {
+        "allow": [
+          {
+            "host": "a.example"
+          }
+        ]
+      }
+    },
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "d0",
+          "authority": "aegisq",
+          "decision_format": "aegisq.data-decision/1-experimental",
+          "policy_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "destination": "a.example",
+          "route": "direct",
+          "obligations": []
+        }
+      ]
+    }
+  },
+  "expect": {
+    "state": "succeeded"
+  }
+}

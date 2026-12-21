@@ -28,6 +28,8 @@ AegisQ's proposed gateway integrates with Sandbox's egress path. It does not dup
 - **Permissions compose by intersection.** Each layer only removes authority.
 - **Mandatory obligations accumulate by union**, using AegisQ's merge: one obligation per part and kind, with the union of categories (absent means the whole part, which absorbs any list) and of requiring flows.
 - **Incompatible, missing or unverifiable requirements deny.**
+- **A deny in any layer wins** (ADR-072). A data-policy route's final destination must be one that every layer allows: `broker.toml` with the request's `network`, the approved host overlay, and the request's own `restrictions`. Otherwise the route is refused `data_policy_rejected`, before anything runs. No decision can widen what another layer denies. The check is by host; ports are still enforced per connection.
+- **An unavailable authority is never a reason to run ungoverned.** If the authority cannot be reached, what an orchestrator can send instead is refused: no decision on a host that requires one (`data_policy_missing`), a decision from an authority the host does not accept (`data_policy_rejected`), or fulfilment evidence without a decision (`data_policy_rejected`). A host that does not require decisions is not governed by them; requiring them is the host's choice (`[data_policy] required`, or managed governance).
 
 ## 3. Workload-persistent restrictions: `broker.restrictions/v2`
 
@@ -146,7 +148,7 @@ Sandbox checks each binding and names the first that fails. Evidence whose bindi
 
 ## 8. Fixtures
 
-[`fixtures/`](fixtures) holds 37 negative fixtures and 1 positive fixture. [`reference/fixtures.py`](reference/fixtures.py) generates them, computing evidence digests with the reference encoding. They follow [`schemas/fixture.schema.json`](schemas/fixture.schema.json):
+[`fixtures/`](fixtures) holds 43 negative fixtures and 2 positive fixtures. [`reference/fixtures.py`](reference/fixtures.py) generates them, computing evidence digests with the reference encoding. They follow [`schemas/fixture.schema.json`](schemas/fixture.schema.json):
 
 ```json
 {"name": "...", "covers": "reroute", "description": "...",
@@ -174,6 +176,8 @@ Sandbox checks each binding and names the first that fails. Evidence whose bindi
 | missing evidence | `missing-evidence`, `evidence-bound-unauthenticated` |
 | mismatched payload (SB-02) | `evidence-wrong-manifest-digest`, `evidence-wrong-parts`, `evidence-wrong-decision-history-digest`, `evidence-wrong-final-destination`, `evidence-wrong-obligations-digest`, `evidence-wrong-issuer` |
 | gates and malformed input | `gate-production-data`, `gate-live-decisions`, `destination-bound-obligations-in-overlay`, `data-policy-unknown-version` |
+| deny precedence (ADR-072) | `deny-precedence-overlay-excludes-final-destination`, `deny-precedence-task-restrictions-exclude-final-destination`, `deny-precedence-reroute-target-excluded`, `deny-precedence-every-layer-allows` (positive) |
+| unavailable authority | `authority-unavailable-required-host`, `authority-unavailable-orchestrator-substitutes`, `authority-unavailable-evidence-without-decision` |
 | baseline | `direct-no-obligations` (positive) |
 
 All values are synthetic: `*.example` hosts and repeated-digit digests.

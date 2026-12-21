@@ -103,6 +103,21 @@ impl Overlay {
     }
 }
 
+impl Overlay {
+    /// Whether this overlay lets any request reach `host`, an `[[egress]]`
+    /// host pattern: some allow entry covers every name `host` covers.
+    /// Ports are not considered. Anything that does not parse is not
+    /// allowed (fail closed). Used to keep a data-policy route's final
+    /// destination within every layer (ADR-072).
+    pub fn allows_host(&self, host: &str) -> bool {
+        let Ok(want) = HostPattern::parse(host) else { return false };
+        self.restrictions.allow.iter().filter_map(|e| HostPattern::parse(&e.host).ok()).any(|p| match &want {
+            HostPattern::Exact(h) => p.matches(h),
+            HostPattern::Subdomains(b) => p == want || matches!(&p, HostPattern::Subdomains(_)) && p.matches(b),
+        })
+    }
+}
+
 /// Issuer, id and source digest are well-formed; the allow list is bounded.
 fn check_header(r: &Restrictions) -> Result<(), String> {
     for (name, v) in [("issuer", &r.issuer), ("id", &r.id)] {

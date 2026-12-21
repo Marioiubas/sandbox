@@ -9,7 +9,7 @@ confidence: medium
 created: 2026-12-20
 updated: 2026-12-20
 summary: "broker.restrictions/v2 carries only workload-persistent restrictions (allowed destinations, an isolation floor) that bind every request, retry, reroute, fallback and relocation. Request-specific data-policy decisions travel on the request as broker.data-policy/v1, assembled by IntelligenceOS: an ordered payload manifest with immutable part identities, one decision per hop of the route, and evidence placeholders. The broker requires one chain from one direct decision to one final destination, from accepted authorities and formats; the original destination's obligations survive a reroute or kill-switch fallback by union (AegisQ I-24); every obligated request is refused (obligation_unverified), and evidence is checked binding by binding against a cross-language digest encoding (noetform.digest/v1) but never treated as authenticated. Omission denies where a decision is required. Static synthetic only; pending joint review."
-related: ["[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I4 Repo Policy Only Narrows]]", "[[I5 Config Outside Writable Mounts]]", "[[I6 Single Canonicaliser]]", "[[MOC Decisions]]", "[[ADR-050 Execution Contract for Schedulers]]"]
+related: ["[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I4 Repo Policy Only Narrows]]", "[[I5 Config Outside Writable Mounts]]", "[[I6 Single Canonicaliser]]", "[[MOC Decisions]]", "[[ADR-072 Deny Precedence Across Policy Layers]]", "[[ADR-050 Execution Contract for Schedulers]]"]
 sources: []
 superseded_by:
 ---
@@ -200,3 +200,4 @@ It is proposed as a draft PR to `IntelligenceOS/contracts/`, pending joint revie
   - New failure reasons: `data_policy_missing` and `data_policy_rejected`.
   - Status back to `proposal`, pending joint review.
 - 2026-12-20: code merged into main (PR #5) at the owner's request. Status stays proposal: the joint review has not been recorded, and merging is not that review.
+- 2026-12-21: the final-destination check now honours every restriction layer, and seven fixtures were added for deny precedence and unavailable authorities ([[ADR-072 Deny Precedence Across Policy Layers]]).

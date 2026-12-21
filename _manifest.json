@@ -5456,5 +5456,28 @@
       "cross-host fencing"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-072 Deny Precedence Across Policy Layers.md",
+    "title": "ADR-072 Deny Precedence Across Policy Layers",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 16 (Sandbox side): a data-policy route's final destination must be allowed by every restriction layer, so a deny anywhere wins at admission; seven synthetic shared fixtures for deny precedence and unavailable authorities; enforcement of transformations stays gated.",
+    "links_to": [
+      "ADR-058 Restrictive Policy Composition",
+      "ADR-052 External Restriction Overlay",
+      "ADR-066 Managed Governance and Approval Rules",
+      "I3 Probabilistic Components Only Narrow",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-072",
+      "Phase 16",
+      "deny precedence",
+      "unavailable authority",
+      "cross-authority conformance"
+    ],
+    "sources": []
   }
 ]

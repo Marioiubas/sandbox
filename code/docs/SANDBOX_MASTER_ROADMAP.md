@@ -29,6 +29,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 13 | Attempt fencing for scheduled workloads | ADR-068, ADR-069 | built (merged, PR 15; shared Linux placeholders, PR 16); opt-in per request, per host | [contracts/execution-v1](contracts/execution-v1/README.md), "Attempt fencing" |
 | 14 | Crash-safe filesystem and session recovery | ADR-070 | proposal (PR 17, draft) | ADR-070 "Residual windows"; `launcher::placeholders` |
 | 15 | Cross-host fencing: expiring leases the host enforces; per-host exclusion kept apart from the scheduler's cluster-wide authority | ADR-071 | proposal (stacked on PR 17, draft); ComputeMesh and Chronos sides are draft PRs awaiting their owners | [contracts/execution-v1](contracts/execution-v1/README.md) "Leases across hosts" |
+| 16 | Cross-authority policy conformance (Sandbox side): deny precedence across layers; synthetic fixtures for deny precedence and unavailable authorities | ADR-072 | proposal (stacked on PR 18, draft); AegisQ, IntelligenceOS and CodeProof review not yet done; transformation enforcement stays gated | [contracts/restrictions-v2](contracts/restrictions-v2/README.md) §2, §8 |
 
 ## Roadmap deliverables
 
