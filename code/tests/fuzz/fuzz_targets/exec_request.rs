@@ -1,7 +1,8 @@
 //! `broker.exec/v1` requests (ADR-050): parsing never panics; whatever
 //! parses re-serialises to an equal request; whatever validates names only
 //! paths inside its workspace; the effective-policy identity of a valid
-//! request does not depend on the order of its grants (ADR-055).
+//! request does not depend on the order of its grants (ADR-055); a valid
+//! fence is 1 to 2^53 on a request that starts within the horizon (ADR-068).
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
@@ -13,6 +14,9 @@ fuzz_target!(|data: &[u8]| {
         for p in r.inputs.iter().map(|a| &a.path).chain(r.outputs.iter().map(|o| &o.path)) {
             assert!(!p.starts_with('/') && p.split('/').all(|s| !s.is_empty() && s != "." && s != ".."), "{p}");
         }
+        assert!(r.fence.is_none_or(|f| {
+            (1..=execspec::bounds::MAX_FENCE).contains(&f) && r.not_after <= execspec::bounds::FENCE_HORIZON_SECS
+        }));
         // ADR-055 bindings, when present, are digests (or `none`), and the
         // identity of a valid request is deterministic and order-free.
         let digest = |d: &str| d.len() == 71 && d.starts_with("sha256:");

@@ -220,6 +220,10 @@ impl Daemon {
                 }
                 let tier = crate::exec::tier_of(self.backend.as_ref());
                 let a = crate::exec::admit_on(&self.dirs, req, &cwd, crate::exec::now(), tier)?;
+                // Consumed now (ADR-068); attempts it supersedes end.
+                if crate::fence::claim(&self.dirs, req, crate::exec::now())? {
+                    self.revocations.send_modify(|n| *n += 1);
+                }
                 // As the session will resolve it (ADR-060).
                 let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
                 executable =

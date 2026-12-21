@@ -39,6 +39,7 @@ result goes to `--result` (or stderr).
 | `restrictions` | Optional. A `broker.restrictions/v2` overlay the workload carries (below). |
 | `data_policy` | Optional. Data-policy decisions on the request's route, its payload manifest and any fulfilment evidence (below). Any effective obligation refuses the request (`obligation_unverified`). |
 | `challenge` | Optional (feature `exec_receipt/v1`). A verifier's fresh nonce, 32 to 128 lowercase hex digits (an even count). It is recorded on the session's `session.start` row and bound by the receipt. A malformed one refuses the request (`invalid_request`). |
+| `fence` | Optional (feature `fencing/v1`). The scheduler's fencing token for this workload, an integer from 1 to 2^53, higher for each newer lease. A fenced request's `not_after` is at most 7 days ahead. See "Attempt fencing" below. |
 
 A request **only narrows** the host's policy. It never carries a secret:
 credentials stay in the broker and reach the workload as sentinels.
@@ -82,10 +83,38 @@ a deadline, 130 when cancelled, and 125 when refused or on error.
   Linux the sandbox ends with the daemon). The message states only what
   that stop found. If the CLI died too, the next brokerd to start stops
   what was left before it launches anything.
-- Sandbox does not fence attempts. Two attempts of one workload sent at
-  once both run; a scheduler must not send a retry while it may still
-  hold the earlier lease. A revocation lasts its TTL; after that, a stale
-  retry of the same attempt runs.
+- Without `fence`, Sandbox does not fence attempts. Two attempts of one
+  workload sent at once both run; a scheduler must not send a retry while
+  it may still hold the earlier lease. A revocation lasts its TTL; after
+  that, a stale retry of the same attempt runs. With `fence`, see below.
+
+### Attempt fencing (ADR-068, feature `fencing/v1`)
+
+A scheduler that leases workloads sends each lease's fencing token as
+`fence`. For each `(workspace_id, workload_id)` the broker keeps the
+highest fence a start has consumed:
+
+- A start consumes its fence. Another start must carry a higher fence; an
+  equal or lower one is refused `superseded` (state `refused`). This is a
+  stale lease's retry, or the older of two attempts sent at once.
+- Once a workload is fenced, a start without `fence` is refused
+  `superseded` too.
+- A running attempt with a lower fence is ended as the newer one starts.
+  Its result is `cancelled`/`superseded`, with no outputs. The two overlap
+  only from the newer session's launch to the older one's kill.
+- A fence is consumed whether or not the launch then succeeds. Retry with a
+  higher one.
+- A fence is held for 7 days after the start that consumed it. A fenced
+  request may not have `not_after` more than 7 days ahead. Issue each fenced
+  request at most 7 days before its `not_after`; then every stale request has
+  expired before its workload's fence is dropped.
+- Fences are per host. A scheduler that may send one workload to two
+  hosts must fence across hosts itself.
+- The record is in the broker's state directory. If it is unreadable, every
+  `broker exec` is refused and running ones end (`broker doctor` says so).
+
+`superseded` is in the `cancelled` failure class: the attempt did not
+finish, and it is not the workload's fault.
 
 ## Binding the effective policy (ADR-055)
 
@@ -186,7 +215,7 @@ happened as a failing test. Each `failure.reason` belongs to one class:
 |---|---|---|
 | `workload` | `nonzero_exit`, `signalled`, `output_invalid` | Yes: it ran and failed. |
 | `limit` | `memory_limit`, `deadline` | No: it did not finish. |
-| `cancelled` | `cancelled`, `revoked` | No: it did not finish. |
+| `cancelled` | `cancelled`, `revoked`, `superseded` | No: it did not finish. |
 | `host` | `isolation_unavailable`, `gpu_isolation_unsupported`, `limit_unsupported`, `launch_refused`, `broker_unavailable` | No: this host cannot run it as asked. |
 | `request` | every other reason, including `executable_missing` | No: nothing ran. |
 

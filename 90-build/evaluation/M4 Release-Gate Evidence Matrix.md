@@ -23,7 +23,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
 | E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run; the new surfaces are tested but not yet rows in [[Conformance Probe Matrix]] | build |
 | E3 latency | no | met, one item documented | added wall-clock per task needs L3 | follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
@@ -42,7 +42,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | canon, connect, socks5, sni, jsonrpc, pktline, pack, delta, filter, github_route, mcp_frame, jwt, s3_route, device_flow, path_differential, graphql | 140-164 | yes | |
 | remote_url, foreign, http_head, fetch_url, repo_policy, sts_xml, app_token, git_route, shim_spec, kernel_report | 130-152 | yes | |
 | sentinel | 136 | yes, see below | the 2026-12-15 crash is resolved |
-| exec_request | 10 | **no** | the request grammar changed 2026-12-20 (ADR-055); hours count again from that change |
+| exec_request | 10 | **no** | the request grammar changed 2026-12-20 (ADR-055) and 2026-12-21 (ADR-068 `fence`); hours count again from the last change. 60 s local smoke after `fence` clean (6.7M runs) |
 | restrictions (new) | 0 | **no** | the overlay parser ([[ADR-052 External Restriction Overlay]]) had no target until 2026-12-20; 2026-12-20 local 15 min × 3 workers clean, no crash artifacts (does not count toward 24 h) |
 | accelerators (new) | 0 | **no** | accelerator report and sysfs parsers ([[ADR-065 Accelerator Reporting Without Device Exposure]]); 60 s local smoke clean (10.7M runs); 2026-12-20 local 15 min × 3 workers clean, no crash artifacts (does not count toward 24 h) |
 | governance (new) | 0 | **no** | managed governance parser ([[ADR-066 Managed Governance and Approval Rules]]) |
@@ -143,4 +143,5 @@ The code they describe is built and tested with fakes, as each note's build log 
 - 2026-12-20: Phase 10 — new `accelerators` target (0 h).
 - 2026-12-20: Phase 11 — new `governance` target (0 h).
 - 2026-12-21: Phase 12 — new `audit_proofs` target (0 h).
+- 2026-12-21: Phase 13 — `exec_request` gains the ADR-068 `fence` field and its bounds oracle; its hours restart (no coverage rationale is claimed).
 - 2026-12-20: local 15-minute, 3-worker runs of `restrictions`, `receipt` and `accelerators` (Apple M4): all clean, no crash artifacts. Per-target run counts were not kept, because the concurrent runs shared worker log names. These runs do not count toward the 24 h gate.

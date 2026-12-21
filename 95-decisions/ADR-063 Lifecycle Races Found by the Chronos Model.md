@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/lifecycle, invariant/i9, invariant/i2,
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 summary: "Roadmap Phase 8. The Chronos lifecycle model (Chronos ADR-0055, proposed) found five candidate races at ee6ab8b, and a real SIGKILL confirmed the first. (1) On macOS a workload outlived a killed brokerd while the CLI reported 'the session was stopped'. (2) The next attempt could run beside that orphan. (3) A revoked attempt could be reported succeeded. (4) An approval could be granted after its session was revoked. (5) An approval.granted row could be written for a grant that never took effect. Four fixes: the CLI sweeps a lost session before it reports, and says only what it found; a starting daemon sweeps sessions earlier ones left; a revocation on record when the result is written decides it; a grant checks scoped revocation and cannot be split from its row by the session ending. Each fix has a test that fails without it. The real system matches the model's predictions for 8 replayable scenarios."
 related: ["[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
 sources: []
@@ -140,3 +140,4 @@ Every test below fails without its fix, except the agreement replays, which comp
   - `daemon-crash-restart-next-attempt` and `daemon-and-cli-crash-then-next-attempt`: 2 workloads live at the end.
   - **Harness triage.** In the first run, `revocation-expires-then-stale-retry` saw `refused/expired` where the model predicts `succeeded`. Model time passes only at ticks, but each real step also takes time. The retry came 16 s after the start, past a 15 s `not_after`. `not_after` now gets 2 s of slack per untimed event. This was a harness error, not a model or Sandbox defect.
 - 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.
+- 2026-12-21: H1 and H3 are closed for schedulers that send a fencing token: [[ADR-068 Attempt Fencing for Scheduled Workloads]] (feature `fencing/v1`). Unfenced requests behave as above, so `m8_lifecycle` and its predictions are unchanged (8/8 still agree).

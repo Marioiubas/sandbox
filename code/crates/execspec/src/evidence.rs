@@ -66,7 +66,7 @@ impl FailureReason {
         match self {
             NonzeroExit | Signalled | OutputInvalid => FailureClass::Workload,
             MemoryLimit | Deadline => FailureClass::Limit,
-            Cancelled | Revoked => FailureClass::Cancelled,
+            Cancelled | Revoked | Superseded => FailureClass::Cancelled,
             IsolationUnavailable | GpuIsolationUnsupported | LimitUnsupported | LaunchRefused | BrokerUnavailable => {
                 FailureClass::Host
             }

@@ -52,6 +52,7 @@ fn request(c: &Capability) -> ExecutionRequest {
         restrictions: None,
         data_policy: None,
         challenge: None,
+        fence: None,
     }
 }
 

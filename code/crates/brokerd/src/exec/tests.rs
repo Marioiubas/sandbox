@@ -69,6 +69,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         restrictions: None,
         data_policy: None,
         challenge: None,
+        fence: None,
     }
 }
 
@@ -170,6 +171,7 @@ fn results_follow_the_ending() {
         signal,
         ended_by,
         revoked: false,
+        superseded: false,
         usage: None,
     };
     let ok = result(&r, &end(Some(0), None, None), None, None);
@@ -191,7 +193,7 @@ fn a_revocation_on_record_before_the_result_decides_it() {
     let f = fx(POLICY);
     let mut r = req(&f);
     r.outputs = vec![OutputSpec { path: "in.txt".into() }];
-    let report = |ended_by, revoked| {
+    let report_as = |ended_by, revoked, superseded| {
         let end = Ending {
             session_id: "s".into(),
             started_at: 1,
@@ -199,10 +201,12 @@ fn a_revocation_on_record_before_the_result_decides_it() {
             signal: None,
             ended_by,
             revoked,
+            superseded,
             usage: None,
         };
         result(&r, &end, None, None)
     };
+    let report = |ended_by, revoked| report_as(ended_by, revoked, false);
     // The loop saw only the exit; a revocation is on record now.
     let (ended_by, revoked) = settle(None, false, || true);
     let res = report(ended_by, revoked);
@@ -214,6 +218,25 @@ fn a_revocation_on_record_before_the_result_decides_it() {
     // Already decided by the loop: not asked again, unchanged.
     assert_eq!(settle(Some(State::Cancelled), true, || panic!("asked again")), (Some(State::Cancelled), true));
     assert_eq!(settle(Some(State::TimedOut), false, || false), (Some(State::TimedOut), false));
+    // Ended by a newer attempt's fence (ADR-068): named, outputs withheld.
+    let res = report_as(Some(State::Cancelled), true, true);
+    assert_eq!((res.state, res.failure.unwrap().reason), (State::Cancelled, FailureReason::Superseded));
+    assert!(res.outputs.is_empty());
+}
+
+/// ADR-068: admission refuses an attempt whose workload a newer fence holds.
+#[test]
+fn admission_refuses_a_superseded_attempt() {
+    let f = fx(POLICY);
+    let mut r = req(&f);
+    r.fence = Some(3);
+    admit(&f.dirs, &r, &f.ws, now()).unwrap();
+    crate::fence::claim(&f.dirs, &r, now()).unwrap();
+    assert_eq!(refused(&f, &r), FailureReason::Superseded, "a fence is consumed once");
+    r.fence = None;
+    assert_eq!(refused(&f, &r), FailureReason::Superseded, "a fenced workload needs a fence");
+    r.fence = Some(4);
+    admit(&f.dirs, &r, &f.ws, now()).unwrap();
 }
 
 #[test]
@@ -319,6 +342,7 @@ fn the_result_names_the_identity() {
         signal: None,
         ended_by: None,
         revoked: false,
+        superseded: false,
         usage: None,
     };
     let res = result(&r, &end, Some(&eff), None);
@@ -348,6 +372,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         signal: Some(9),
         ended_by: None,
         revoked: false,
+        superseded: false,
         usage: Some(usage),
     };
     let res = result(&r, &end, None, None);

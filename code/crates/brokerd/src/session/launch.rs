@@ -263,7 +263,7 @@ impl Daemon {
                     "version": r.version, "workspace_id": r.workspace_id, "workload_id": r.workload_id,
                     "attempt_id": r.attempt_id, "policy_digest": r.policy_digest, "isolation": r.isolation,
                     "network": r.network, "mcp_servers": r.mcp_servers, "credentials": r.credentials,
-                    "limits": r.limits, "not_after": r.not_after, "challenge": r.challenge,
+                    "limits": r.limits, "not_after": r.not_after, "challenge": r.challenge, "fence": r.fence,
                     "inputs": r.inputs.len(), "outputs": r.outputs.len(),
                 }),
             );

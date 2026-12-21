@@ -56,6 +56,10 @@ pub mod bounds {
     pub const MIN_PROCESSES: u64 = 8;
     pub const MIN_SESSION_MEMORY: u64 = 16 << 20;
     pub const MAX_MILLICORES: u64 = 1 << 20;
+    /// Fencing tokens are 1 to 2^53, exact in every JSON reader (ADR-068).
+    pub const MAX_FENCE: u64 = 1 << 53;
+    /// A fenced request starts within 7 days; a fence is held that long.
+    pub const FENCE_HORIZON_SECS: i64 = 7 * 24 * 3600;
 }
 
 /// Where a workload runs. A host runs only the tiers it reports; a request
@@ -229,6 +233,11 @@ pub struct ExecutionRequest {
     /// chained on `session.start` and bound by the receipt: replay resistance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub challenge: Option<String>,
+    /// The scheduler's fencing token for this workload (ADR-068), higher for
+    /// each newer lease. A start consumes it: an equal or lower one is
+    /// refused `superseded`, and a running attempt with a lower one ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fence: Option<u64>,
 }
 
 impl ExecutionRequest {
@@ -324,6 +333,9 @@ pub enum FailureReason {
     ExecutableMissing,
     /// The session's capability (or an ancestor) was revoked while it ran.
     Revoked,
+    /// A newer attempt of the workload holds its fence (ADR-068): refused
+    /// at admission, or ended while it ran.
+    Superseded,
     NonzeroExit,
     Signalled,
     Deadline,
