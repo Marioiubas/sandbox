@@ -33,6 +33,9 @@ pub struct Binding {
     pub policy_digest: String,
     /// The session's own end (its capability's or request's `not_after`).
     pub not_after: Option<i64>,
+    /// The managed governance the session enforces (ADR-066): a grant is
+    /// checked against it, and refused if the machine's has changed.
+    pub governance_digest: Option<String>,
     /// `(workspace_id, workload_id, attempt_id)` of a `broker exec`, for
     /// the scoped revocations a grant checks (ADR-061, ADR-063).
     pub exec: Option<(String, String, String)>,
@@ -258,11 +261,26 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
         "session" => Scope::Session,
         other => return Err(format!("scope must be once or session, not {other:?}")),
     };
-    let ttl = params.get("ttl_secs").and_then(|v| v.as_i64()).unwrap_or(DEFAULT_GRANT_SECS);
+    let requested_ttl = params.get("ttl_secs").and_then(|v| v.as_i64());
     let operator = crate::revocation::operator(params)?;
-    if !(1..=MAX_GRANT_SECS).contains(&ttl) {
+    if requested_ttl.is_some_and(|t| !(1..=MAX_GRANT_SECS).contains(&t)) {
         return Err(format!("ttl_secs is 1 to {MAX_GRANT_SECS}"));
     }
+    let reason = match params.get("reason") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) => {
+            let r = v.as_str().ok_or("reason must be a string")?;
+            policy::governance::check_reason(r)?;
+            Some(r.to_string())
+        }
+    };
+    // Managed governance (ADR-066) decides how approvals may be granted.
+    // One that cannot be trusted grants nothing.
+    let governance = crate::governance::load().map_err(|e| format!("governance: {e}; no approval is granted"))?;
+    let ttl = match &governance {
+        Some(g) => g.check_grant(scope, requested_ttl, DEFAULT_GRANT_SECS, reason.as_deref())?,
+        None => requested_ttl.unwrap_or(DEFAULT_GRANT_SECS),
+    };
     let _one_at_a_time = d.approvals.granting.lock().unwrap_or_else(|p| p.into_inner());
     let p = d
         .approvals
@@ -273,6 +291,11 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     let binding = d.approvals.binding(&p.session).ok_or("the session is not running")?;
     if p.binding.as_ref() != Some(&binding) {
         return Err(format!("{id} was asked for under another principal or policy; it cannot be granted"));
+    }
+    if governance.as_ref().map(|g| &g.digest) != binding.governance_digest.as_ref() {
+        return Err(format!(
+            "the managed governance changed since the session of {id} started; it cannot be granted (restart the session)"
+        ));
     }
     if let Some(cap) = &binding.capability
         && crate::delegation::any_revoked(&d.dirs, std::slice::from_ref(cap))
@@ -307,7 +330,9 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
         .detail("capability", binding.capability.clone())
         .detail("policy_digest", binding.policy_digest.as_str())
         .detail("subject", p.subject.as_ref().map(audit_subject))
-        .detail("not_after", not_after);
+        .detail("not_after", not_after)
+        .detail("governance", binding.governance_digest.clone())
+        .detail("approval_reason", reason.clone());
     // The console's name for the person who decided (ADR-061): asserted by
     // the console, which authorises its users; not checked here.
     if let Some(o) = &operator {

@@ -25,11 +25,15 @@ pub fn read(dirs: &BrokerDirs) -> Result<Option<Overlay>, String> {
 /// A policy that cannot be read or parsed counts as requiring one: the
 /// session fails on it anyway, and never for want of this check.
 pub fn required(dirs: &BrokerDirs) -> bool {
-    match std::fs::read_to_string(dirs.config_file()) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(_) => true,
-        Ok(t) => policy::config::parse_policy_str(&t).map_or(true, |p| p.restrictions.required),
-    }
+    // Managed governance may require one too (ADR-066); governance that
+    // cannot be trusted counts as requiring one.
+    let managed = crate::governance::load().map_or(true, |g| g.is_some_and(|g| g.file.require.restrictions));
+    managed
+        || match std::fs::read_to_string(dirs.config_file()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(_) => true,
+            Ok(t) => policy::config::parse_policy_str(&t).map_or(true, |p| p.restrictions.required),
+        }
 }
 
 /// The overlay to enforce: a v2 overlay must be approved by digest, and a

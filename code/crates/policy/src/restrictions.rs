@@ -22,7 +22,7 @@ pub use v2::{Composition, VERSION_V2};
 const MAX_ENTRIES: usize = 1024;
 const MAX_TEXT: usize = 256;
 
-mod v2;
+pub(crate) mod v2;
 
 /// One permitted destination: a host pattern as in `[[egress]]` and,
 /// optionally, its ports (absent: any port the policy grants).

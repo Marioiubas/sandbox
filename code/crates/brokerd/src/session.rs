@@ -259,13 +259,19 @@ impl Daemon {
                     None => execspec::policy_digest(&crate::exec::policy_bytes(&self.dirs).unwrap_or_default()),
                 },
                 not_after: exec_not_after,
+                governance_digest: crate::governance::load().ok().flatten().map(|g| g.digest),
                 exec: params
                     .execution
                     .as_ref()
                     .map(|r| (r.workspace_id.clone(), r.workload_id.clone(), r.attempt_id.clone())),
             },
         );
+        let bound_governance = self.approvals.binding(id.as_str()).and_then(|b| b.governance_digest);
         let started = match self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed) {
+            // Approvals are bound to the governance the session enforces.
+            Ok(a) if a.governance_digest != bound_governance => {
+                Err("the managed governance changed while the session was starting; start it again".to_string().into())
+            }
             Ok(a) => self.start_assembled(id, params, cwd, &home, &user.name, a, stdio).await,
             Err(e) => Err(e),
         };
@@ -299,6 +305,7 @@ impl Daemon {
             labels_attribution,
             restrictions_digest: _,
             repository_policy: _,
+            governance_digest: _,
         } = assembled;
 
         // Session directories.

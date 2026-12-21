@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const VERSION_V2: &str = "broker.restrictions/v2";
-const TIERS: [&str; 3] = ["broker", "container", "microvm"];
+pub(crate) const TIERS: [&str; 3] = ["broker", "container", "microvm"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

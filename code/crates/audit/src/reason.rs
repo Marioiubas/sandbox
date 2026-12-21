@@ -158,6 +158,9 @@ pub enum Reason {
     /// example issued from AegisQ data policy) does not permit the
     /// destination; it only narrows (ADR-052).
     ExternalRestriction,
+    /// The organisation's managed governance policy forbids the action
+    /// outright; no approval on this machine can allow it (ADR-066).
+    GovernanceForbidden,
     /// The request could not be evaluated (schema-invalid or an error): deny.
     PolicyError,
     /// The task's grants have expired.
@@ -269,6 +272,7 @@ impl Reason {
         Reason::PolicyDenied,
         Reason::RepoPolicyDenied,
         Reason::ExternalRestriction,
+        Reason::GovernanceForbidden,
         Reason::PolicyError,
         Reason::TaskExpired,
         Reason::CredentialHostCeiling,
@@ -357,6 +361,7 @@ impl Reason {
             Reason::PolicyDenied => "policy_denied",
             Reason::RepoPolicyDenied => "repo_policy_denied",
             Reason::ExternalRestriction => "external_restriction",
+            Reason::GovernanceForbidden => "governance_forbidden",
             Reason::PolicyError => "policy_error",
             Reason::TaskExpired => "task_expired",
             Reason::CredentialHostCeiling => "credential_host_ceiling",
@@ -425,6 +430,7 @@ impl Reason {
             PolicyDenied
             | RepoPolicyDenied
             | ExternalRestriction
+            | GovernanceForbidden
             | PolicyError
             | TaskExpired
             | CredentialHostCeiling

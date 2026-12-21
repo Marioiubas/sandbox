@@ -94,6 +94,9 @@ impl Reason {
             ExternalRestriction => {
                 "policy allows this, but the external restriction overlay (restrictions.json) does not permit the destination"
             }
+            GovernanceForbidden => {
+                "your organisation's managed governance policy (governance.json) forbids this action; it cannot be approved on this machine"
+            }
             PolicyError => "the request could not be evaluated against the policy, so it was denied",
             TaskExpired => "the task's grants have expired",
             CredentialHostCeiling => "the credential may not be attached to this host (org ceiling)",

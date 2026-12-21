@@ -64,6 +64,10 @@ pub struct EffectivePolicy {
     /// without any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_restrictions_digest: Option<String>,
+    /// `sha256:` of the machine's managed governance (ADR-066); absent
+    /// without one, so identities without governance are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub governance_digest: Option<String>,
 }
 
 /// Which capability, held by whom, delegated through which ancestors.
@@ -90,6 +94,7 @@ pub struct Layers<'a> {
     pub repository_policy: Option<&'a str>,
     pub capability: Option<&'a crate::Capability>,
     pub task_restrictions_digest: Option<&'a str>,
+    pub governance_digest: Option<&'a str>,
 }
 
 impl EffectivePolicy {
@@ -129,6 +134,7 @@ impl EffectivePolicy {
                 not_after: c.not_after,
             }),
             task_restrictions_digest: layers.task_restrictions_digest.map(Into::into),
+            governance_digest: layers.governance_digest.map(Into::into),
         }
     }
 

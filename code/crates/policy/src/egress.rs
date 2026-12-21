@@ -318,8 +318,15 @@ impl EgressPolicy {
         if !v.errors.is_empty() {
             return Reason::PolicyError;
         }
-        if let Some(r) = v.determining.iter().find_map(|id| self.engine.reason_of(id)) {
-            let r = reason_from(r);
+        let reasons: Vec<Reason> =
+            v.determining.iter().filter_map(|id| self.engine.reason_of(id)).map(reason_from).collect();
+        // A forbid no approval lifts (governance, a restriction) names the
+        // denial before an approval-conditional one: asking for an approval
+        // that could not help would only add a prompt (ADR-066).
+        if let Some(r) = reasons.iter().find(|r| !crate::approvals::is_approval_reason(**r)) {
+            return *r;
+        }
+        if let Some(&r) = reasons.first() {
             if matches!(r, Reason::NeedsApproval | Reason::RuleOfTwo | Reason::PublicSinkAfterUntrustedInput) {
                 let e = explain();
                 if e != Reason::PolicyDenied {
