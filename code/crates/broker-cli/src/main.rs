@@ -9,7 +9,7 @@ mod subcmd;
 
 use clap::{Parser, Subcommand};
 use std::ffi::OsString;
-pub use subcmd::{CapabilityCmd, GovernanceCmd, RestrictionsCmd};
+pub use subcmd::{AuditCmd, CapabilityCmd, GovernanceCmd, RestrictionsCmd};
 
 const ABOUT: &str = "Run coding agents inside an OS sandbox whose only way out is the broker's egress proxy.";
 
@@ -233,72 +233,6 @@ pub enum Command {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum AuditCmd {
-    /// Verify the hash chain; exits non-zero at the first broken row. With
-    /// `--witness`, also against checkpoints kept off the host (ADR-064).
-    Verify {
-        #[arg(long)]
-        witness: Option<std::path::PathBuf>,
-    },
-    /// Print the verified head as a `broker.checkpoint/v1` line for a witness.
-    Checkpoint,
-    /// Export decisions as OCSF 1.9.0 events: NDJSON to stdout, or to a SIEM
-    /// (`--format hec` for a Splunk HEC-style collector, `--format otlp` for
-    /// an OTLP/HTTP logs endpoint). Every event is validated first.
-    Export {
-        #[arg(long, default_value = "ocsf")]
-        format: String,
-        /// Sink URL (https://, or http:// on loopback only).
-        #[arg(long)]
-        to: Option<String>,
-        /// Sink token as a secret reference (keychain:, env:, file:).
-        #[arg(long)]
-        token: Option<String>,
-        /// Only events after this chain sequence number.
-        #[arg(long, default_value_t = 0)]
-        from_seq: i64,
-    },
-    /// Per-session counts: allows, denies by reason, approval prompts and
-    /// grants, kernel denials, labels raised (from the audit log).
-    Stats {
-        #[arg(long)]
-        session: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Show the most recent events.
-    Tail {
-        #[arg(short = 'n', default_value_t = 20)]
-        n: u32,
-    },
-    /// Filtered rows via the daemon's `audit.query` (every filter is
-    /// validated; hosts go through the canonicaliser).
-    Query {
-        #[arg(long)]
-        session: Option<String>,
-        /// Event kind, e.g. request.decision or session.start.
-        #[arg(long)]
-        kind: Option<String>,
-        /// allow or deny.
-        #[arg(long)]
-        decision: Option<String>,
-        /// A deny reason code, e.g. host_not_allowed.
-        #[arg(long)]
-        reason: Option<String>,
-        #[arg(long)]
-        host: Option<String>,
-        /// Only rows after this sequence number.
-        #[arg(long)]
-        after: Option<i64>,
-        #[arg(long)]
-        limit: Option<u32>,
-        /// One JSON object per row (with seq and chain hash).
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand, Debug)]
 pub enum PolicyCmd {
     /// Show whether this repository's policy is present and approved.
     Status,
@@ -389,9 +323,15 @@ fn main() {
         Command::Suggest { min_runs, out } => cmd::suggest::suggest(min_runs, out),
         Command::Doctor => cmd::doctor::doctor(),
         Command::Why { request_id } => cmd::why::why(&request_id),
-        Command::Audit { action: AuditCmd::Verify { witness: None } } => cmd::audit::verify(),
-        Command::Audit { action: AuditCmd::Verify { witness: Some(w) } } => cmd::receipt::verify_witness(w, None),
+        Command::Audit { action: AuditCmd::Verify { witness: None, tree_heads: None } } => cmd::audit::verify(),
+        Command::Audit { action: AuditCmd::Verify { witness: Some(w), .. } } => cmd::receipt::verify_witness(w, None),
+        Command::Audit { action: AuditCmd::Verify { tree_heads: Some(t), .. } } => cmd::proofs::verify_heads(t, None),
         Command::Audit { action: AuditCmd::Checkpoint } => cmd::receipt::checkpoint(None),
+        Command::Audit { action: AuditCmd::TreeHead } => cmd::proofs::tree_head(None),
+        Command::Audit { action: AuditCmd::Consistency { from, to } } => cmd::proofs::consistency(from, to, None),
+        Command::Audit { action: AuditCmd::VerifyConsistency { proof, tree_heads } } => {
+            cmd::proofs::verify_consistency(proof, tree_heads)
+        }
         Command::Audit { action: AuditCmd::Tail { n } } => cmd::audit::tail(n),
         Command::Audit { action: AuditCmd::Stats { session, json } } => cmd::audit_stats::stats(session, json),
         Command::Audit { action: AuditCmd::Query { session, kind, decision, reason, host, after, limit, json } } => {

@@ -27,8 +27,12 @@ pub const ACCELERATORS: &str = "accelerators/v1";
 /// `governance_digest` in capabilities and the effective-policy identity:
 /// the machine's managed governance (ADR-066).
 pub const GOVERNANCE: &str = "governance/v1";
+/// `broker audit tree-head`, consistency and inclusion proofs
+/// (`broker.tree-head/v1`, `broker.consistency/v1`, `broker.inclusion/v1`):
+/// a receipt checked without the host's log (ADR-067).
+pub const AUDIT_PROOFS: &str = "audit_proofs/v1";
 /// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 9] = [
+pub const ALL: [&str; 10] = [
     EFFECTIVE_POLICY,
     CAPABILITY,
     RESTRICTIONS_V2,
@@ -38,4 +42,5 @@ pub const ALL: [&str; 9] = [
     EXEC_RECEIPT,
     ACCELERATORS,
     GOVERNANCE,
+    AUDIT_PROOFS,
 ];

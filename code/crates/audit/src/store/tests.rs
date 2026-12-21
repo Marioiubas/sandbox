@@ -228,3 +228,24 @@ fn the_stream_never_hands_out_an_unverified_row() {
     conn.execute("UPDATE events SET body = ?1 WHERE seq = 4", params![tampered.into_bytes()]).unwrap();
     assert_eq!(read_verified(&path, c.seq, Some(c.hash), None, 100).unwrap_err(), VerifyError::HashMismatch(4));
 }
+
+#[test]
+fn leaves_are_the_chain_and_rows_recompute() {
+    let (_d, path) = fresh(6);
+    let l = verify_leaves(&path, &[1, 4]).unwrap();
+    assert_eq!(l.hashes.len(), 6);
+    let tail = SqliteRecorder::open_read_only(&path).unwrap().tail(6).unwrap();
+    for (i, row) in tail.iter().enumerate() {
+        assert_eq!(l.hashes[i], row.hash.0);
+    }
+    let (prev, body) = &l.rows[&1];
+    assert_eq!(*prev, l.genesis.0, "row 1 follows the genesis");
+    assert_eq!(hash_link(prev, body), l.hashes[0]);
+    let (prev, body) = &l.rows[&4];
+    assert_eq!(*prev, l.hashes[2]);
+    assert_eq!(hash_link(prev, body), l.hashes[3]);
+    // A broken chain yields no leaves.
+    let conn = Connection::open(&path).unwrap();
+    conn.execute("UPDATE events SET body = CAST('{}' AS BLOB) WHERE seq = 2", []).unwrap();
+    assert!(verify_leaves(&path, &[]).is_err());
+}

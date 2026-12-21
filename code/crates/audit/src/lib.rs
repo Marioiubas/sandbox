@@ -21,7 +21,10 @@ pub mod time;
 pub use event::{AuditEvent, Decision, DecisionResult, Dest, EventKind, Mode};
 pub use ids::{RequestId, SessionId};
 pub use reason::Reason;
-pub use store::{Checked, Cursor, Query, SqliteRecorder, StoredEvent, VerifyError, read_verified, verify_witnessed};
+pub use store::{
+    Checked, Cursor, Leaves, Query, SqliteRecorder, StoredEvent, VerifyError, read_verified, verify_leaves,
+    verify_witnessed,
+};
 
 /// SHA-256 chain hash of a stored event: `H(prev || canonical_json(ev))`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

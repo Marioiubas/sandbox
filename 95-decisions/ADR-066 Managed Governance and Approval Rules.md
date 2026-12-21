@@ -4,10 +4,10 @@ aliases: ["ADR-066", "Phase 11 governance", "enterprise governance", "broker.gov
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/policy, topic/approval, topic/identity, invariant/i2, invariant/i3, invariant/i5, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 summary: "Roadmap Phase 11 (enterprise governance, use case 3 of the independent review). The organisation installs broker.governance/v1 through device management in a root-owned system path (/Library/Application Support/Broker or /etc/broker). It names actions that always need a human approval, actions no approval can allow (reason governance_forbidden), how approvals may be granted (TTL cap, single use only, a recorded reason), an isolation floor for broker exec, and protections broker.toml may not leave off. It compiles to Cedar forbids and floors that only narrow (I3). Governance that is untrusted or unparseable refuses every session and grants no approval. Approvals are bound to the governance digest; capabilities and the effective-policy identity name it (feature governance/v1). Trust comes from file ownership, not signatures (G-CRYPTO); the approver is still the host user; multi-party approval waits for a remote mode."
 related: ["[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-058 Restrictive Policy Composition]]", "[[ADR-037 Step-Up Approvals as Built]]", "[[ADR-014 Apache-2.0 Endpoint with Commercial ee]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Control Plane and Policy Bundles]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[I2 Fail-Closed Launch]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I5 Config Outside Writable Mounts]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
 sources: []
@@ -21,7 +21,7 @@ code: ["code/crates/policy/src/governance.rs", "code/crates/brokerd/src/governan
 
 ## Status
 
-Proposal (2026-12-20). This is Phase 11 of the Noetform Boundary roadmap, which the owner chose as "Enterprise governance", the third use case in section 12 of the independent review. It moves to `built` when CI passes on Linux and macOS and the PR merges, like ADR-063 to ADR-065.
+Built (2026-12-21: merged as PR #13 with CI green on macOS 15/26 and Ubuntu 22.04/24.04). Proposed 2026-12-20. This is Phase 11 of the Noetform Boundary roadmap, which the owner chose as "Enterprise governance", the third use case in section 12 of the independent review. It moves to `built` when CI passes on Linux and macOS and the PR merges, like ADR-063 to ADR-065.
 
 ## Context
 
@@ -166,3 +166,4 @@ The `approval.granted` row records `governance` (the digest) and `approval_reaso
   - `m11_governance` 3/3;
   - fuzz smoke of `governance` clean: 968,309 runs in 61 s.
 - 2026-12-20: fixed a doc comment in `config.rs` that was already breaking rustdoc (unescaped `[A]`).
+- 2026-12-21: merged into main as PR #13 (`990fb79`); CI green on macOS 15/26 and Ubuntu 22.04/24.04, including fuzz-smoke. Status set to built.
