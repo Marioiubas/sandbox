@@ -78,10 +78,32 @@ The output says whether a checkpoint at or after the anchor covers it, whether t
   - a checkpoint is from another log.
 - **An empty witness file verifies nothing** and is refused.
 
+## Merkle proofs: checking without the log (ADR-067, feature `audit_proofs/v1`)
+
+The audit log's chain hashes are the leaves of an RFC 9162 Merkle tree: leaf `i` is the chain hash of row `i + 1`. The tree is computed from the verified log; the log's format is unchanged.
+
+- **`broker audit tree-head`** prints the tree over the whole log for a witness to keep:
+
+  ```json
+  {"version":"broker.tree-head/v1","genesis":"<64 hex>","size":1234,"root":"<64 hex>","at":1797260000}
+  ```
+
+- **`broker receipt prove FILE [--size N]`** writes a `broker.inclusion/v1` proof. It carries the session's `session.start` and `session.stop` rows (each row's previous chain hash and its exact chained body) and their audit paths to the tree of size `N` (default: the whole log).
+- **`broker receipt verify FILE --proof P --tree-heads W [--challenge C]`** reads nothing from the host. It requires all of these:
+  - the proof's head is one in `W`;
+  - each row hashes into that root;
+  - the anchor is the receipt's session's stop row;
+  - both rows record exactly what the receipt claims.
+- **`broker audit consistency --from N [--to M]`** writes a `broker.consistency/v1` proof that the tree of size `M` extends the tree of size `N`.
+- **`broker audit verify-consistency PROOF --tree-heads W`** checks such a proof without the log. Its old head must be in `W`, and no head in `W` may have the new size with another root (a fork). On success it prints the new head to append to `W`. Rewrites, rollbacks and forks are refused.
+- **`broker audit verify --tree-heads W`** checks the host's own log against every witnessed head.
+
+The heads and proofs are unsigned, like everything here.
+
 ## Limits
 
 - **No authenticity before G-CRYPTO.** A witness proves what the host showed it, over whatever channel it used. It does not prove who the host was.
-- **Verifying an anchor needs the log.** The verifier needs the host's log or a copy of it. A hash chain has no compact inclusion proof; a remote verifier without the log can check only the receipt's internal consistency. A Merkle log would give compact proofs, which is a later design.
+- **Without a witnessed tree head, verifying an anchor needs the log.** A verifier holding a witnessed `broker.tree-head/v1` can check a receipt with a `broker.inclusion/v1` proof and nothing else (ADR-067). A verifier with neither the log nor a head can check only the receipt's internal consistency.
 - **Coverage is limited to what was witnessed.** A rewrite after the last witnessed checkpoint is not detected until the next one. Witness often.
 - **Content is bound at the time it was hashed.** Output files the workload may write can change after they were hashed. The receipt binds their hashes, not the files.
 - **A receipt is not a verdict.** Use the failure classes (ADR-060): only `succeeded` and the `workload` class say anything about the workload.

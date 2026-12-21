@@ -33,14 +33,14 @@ How Sandbox (`broker` and `brokerd`) sits between workloads and everything else,
 
 | Contract | Version | Who uses it | Doc |
 |---|---|---|---|
-| Execution | `broker.exec/v1` with features `effective_policy/v1`, `capability/v1`, `restrictions/v2`, `data_policy/v1`, `exec_evidence/v1`, `console/v1`, `exec_receipt/v1`, `accelerators/v1`, `governance/v1` | ComputeMesh, CodeProof, NeuralSurgeon workloads | [execution-v1](contracts/execution-v1/README.md) |
+| Execution | `broker.exec/v1` with features `effective_policy/v1`, `capability/v1`, `restrictions/v2`, `data_policy/v1`, `exec_evidence/v1`, `console/v1`, `exec_receipt/v1`, `accelerators/v1`, `governance/v1`, `audit_proofs/v1` | ComputeMesh, CodeProof, NeuralSurgeon workloads | [execution-v1](contracts/execution-v1/README.md) |
 | Capabilities | `broker capabilities --json` | every scheduler, before it submits | execution-v1 |
 | Restrictions | `broker.restrictions/v2` (proposal) | AegisQ issues; the broker only narrows | [restrictions-v2](contracts/restrictions-v2/) |
 | Governance | `broker.governance/v1` (proposal, ADR-066) | The organisation's device management installs it root-owned; it only narrows sessions and approval rules | [policy-reference.md](policy-reference.md), "Managed governance" |
 | Delegation | `broker.capability/v1` | hosts delegate bounded authority | ADR-057 |
 | Console | `broker.events/v1`, approvals, scoped revocation | IntelligenceOS | [console-v1](contracts/console-v1/) |
 | Evidence | `broker.evidence/v1`, `exec-evidence` digest | consoles, verifiers | execution-v1 |
-| Receipts and checkpoints | `broker.receipt/v1`, `broker.checkpoint/v1` (unauthenticated) | verifiers, witnesses | [receipt-v1](contracts/receipt-v1/README.md) |
+| Receipts and checkpoints | `broker.receipt/v1`, `broker.checkpoint/v1`; Merkle `broker.tree-head/v1`, `broker.inclusion/v1`, `broker.consistency/v1` (ADR-067); all unauthenticated | verifiers, witnesses | [receipt-v1](contracts/receipt-v1/README.md) |
 | Accelerator report | `broker.accelerators/v1` (inventory; exposure `none`) | schedulers placing GPU work elsewhere | execution-v1 |
 
 **Rules every contract follows:**
@@ -57,7 +57,7 @@ How Sandbox (`broker` and `brokerd`) sits between workloads and everything else,
 3. **Launch.** It starts the sandbox with every required layer, or it does not launch at all (I2). The `session.start` row is chained, and carries the request ids and any challenge.
 4. **Run.** Egress goes through the broker, which authorizes each request, mints a credential just before forwarding, and records the decision.
 5. **Stop.** Teardown ends every process of the session. A revocation on record decides the result (ADR-063). The `session.stop` row binds the evidence digest.
-6. **Prove (optional).** A receipt binds the result to the chained rows. A witness checkpoint anchors the log off the host (ADR-064).
+6. **Prove (optional).** A receipt binds the result to the chained rows. A witness checkpoint anchors the log off the host (ADR-064); a witnessed tree head lets a verifier check the receipt without the log (ADR-067).
 
 ## Who owns what outside Sandbox
 

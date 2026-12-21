@@ -65,7 +65,7 @@ mod follow;
 mod group;
 mod witness;
 pub use follow::{Cursor, read_verified};
-pub use witness::{Checked, verify_witnessed};
+pub use witness::{Checked, Leaves, verify_leaves, verify_witnessed};
 
 fn hash_link(prev: &[u8; 32], body: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();

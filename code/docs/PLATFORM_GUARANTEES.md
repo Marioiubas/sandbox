@@ -24,6 +24,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Policy, config and hooks cannot be written from inside (I5) | yes | yes | `invariants` |
 | Every decision goes to a hash-chained log outside the session (I9) | yes | yes | `invariants`, `m9_receipts` |
 | A rewritten or rolled-back log is detected against a witness | yes | yes | `m9_receipts` |
+| A receipt is checked, and a log's growth followed, without the log: Merkle proofs against witnessed tree heads (ADR-067) | yes | yes | `m12_proofs` |
 | Per-process CPU, file-size and open-file limits | yes | yes | `m5_exec` |
 | Per-process memory limit | no (refused) | yes | `m5_exec` |
 | Whole-session memory, process and CPU limits | no (refused) | yes, with delegated cgroup v2 (ADR-056) | `m5_aggregate` |
@@ -51,6 +52,6 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 - **Prompt-injection protection.** It does not prevent prompt injection, and it does not stop an agent from misusing authority it legitimately holds.
 - **Zero exfiltration.** Allowed destinations remain channels.
 - **Escape-proof standard tier.** It shares the host kernel.
-- **Signed or authenticated evidence.** Receipts and checkpoints are unsigned until G-CRYPTO.
+- **Signed or authenticated evidence.** Receipts, checkpoints, tree heads and proofs are unsigned until G-CRYPTO.
 - **Governance against the machine's administrators, or multi-party approval.** Governance is trusted by file ownership, is not signed (G-CRYPTO), and every approval comes from the host user (ADR-066).
 - **An external security review.** None has been done yet (M4 E7).

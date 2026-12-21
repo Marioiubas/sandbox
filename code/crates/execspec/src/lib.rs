@@ -26,6 +26,8 @@ pub mod data_policy;
 mod effective;
 pub mod evidence;
 mod limits;
+pub mod merkle;
+pub mod proofs;
 pub mod receipt;
 pub use limits::{Enforcement, LimitSupport, ResourceUsage};
 mod validate;

@@ -5338,5 +5338,29 @@
       "managed governance"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-067 Merkle Proofs over the Audit Log.md",
+    "title": "ADR-067 Merkle Proofs over the Audit Log",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 12: an RFC 9162 Merkle tree over the audit log's chain hashes, with tree heads, inclusion proofs (a receipt checked without the host's log) and consistency proofs (a witness accepts only appends, refusing rewrites, rollbacks and forks); feature audit_proofs/v1; audit format unchanged; unsigned until G-CRYPTO.",
+    "links_to": [
+      "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
+      "ADR-061 Console Interfaces for IntelligenceOS",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "Audit Recorder and Event Schema",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-067",
+      "audit proofs",
+      "broker.tree-head/v1",
+      "broker.inclusion/v1",
+      "broker.consistency/v1",
+      "audit_proofs/v1"
+    ],
+    "sources": []
   }
 ]

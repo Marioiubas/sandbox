@@ -72,3 +72,39 @@ pub fn verify_witnessed(path: &Path, witnessed: &[Cursor], want: &[i64]) -> Resu
     }
     Ok(Checked { genesis, head, rows })
 }
+
+/// Every row's chain hash in order (the Merkle leaves, ADR-067), and for
+/// each seq in `want` its previous hash and exact chained body.
+#[derive(Clone, Debug)]
+pub struct Leaves {
+    pub genesis: ChainHash,
+    /// `hashes[i]` is row `i + 1`'s chain hash.
+    pub hashes: Vec<[u8; 32]>,
+    pub rows: BTreeMap<i64, ([u8; 32], Vec<u8>)>,
+}
+
+/// Verify the whole chain at `path` (one read transaction) and return its
+/// leaves and the rows at `want`.
+pub fn verify_leaves(path: &Path, want: &[i64]) -> Result<Leaves, VerifyError> {
+    let db = |e: rusqlite::Error| VerifyError::Db(e.to_string());
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(db)?;
+    conn.execute_batch("BEGIN").map_err(db)?;
+    let genesis: Vec<u8> = conn
+        .query_row("SELECT genesis FROM meta", [], |r| r.get(0))
+        .optional()
+        .map_err(db)?
+        .ok_or(VerifyError::MissingMeta)?;
+    let genesis: [u8; 32] = genesis.try_into().map_err(|_| VerifyError::MissingMeta)?;
+    let mut hashes = Vec::new();
+    let mut rows = BTreeMap::new();
+    walk(&conn, None, |seq, h, body| {
+        if want.contains(&seq) {
+            rows.insert(seq, (hashes.last().copied().unwrap_or(genesis), body.to_vec()));
+        }
+        hashes.push(*h);
+        true
+    })?;
+    let _ = conn.execute_batch("COMMIT");
+    Ok(Leaves { genesis: ChainHash(genesis), hashes, rows })
+}

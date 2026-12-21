@@ -4,6 +4,8 @@
 //! - `broker audit checkpoint`;
 //! - `broker audit verify --witness`.
 //!
+//! Merkle proofs, checked without the log, are in [`super::proofs`].
+//!
 //! A receipt is checked against the audit log it anchors to. A witness
 //! file holds checkpoints taken earlier and kept off the host. It shows
 //! that the log was not rewritten or rolled back past them. None of this
@@ -31,12 +33,30 @@ pub enum ReceiptCmd {
         /// Another copy of the audit log (default: this host's).
         #[arg(long)]
         audit: Option<PathBuf>,
+        /// Check without the log: a `broker receipt prove` file (ADR-067).
+        #[arg(long, requires = "tree_heads", conflicts_with_all = ["witness", "audit"])]
+        proof: Option<PathBuf>,
+        /// Tree heads kept off the host (`broker audit tree-head` lines).
+        #[arg(long, requires = "proof")]
+        tree_heads: Option<PathBuf>,
+    },
+    /// Prove a receipt's session rows against a tree head (ADR-067), for a
+    /// verifier who holds the head but not the log.
+    Prove {
+        file: PathBuf,
+        /// The tree size to prove against (default: the whole log).
+        #[arg(long)]
+        size: Option<u64>,
     },
 }
 
 pub fn run(cmd: ReceiptCmd) -> i32 {
     match cmd {
-        ReceiptCmd::Verify { file, challenge, witness, audit } => verify(file, challenge, witness, audit),
+        ReceiptCmd::Verify { file, challenge, proof: Some(p), tree_heads: Some(t), .. } => {
+            verify_proved(file, challenge, p, t)
+        }
+        ReceiptCmd::Verify { file, challenge, witness, audit, .. } => verify(file, challenge, witness, audit),
+        ReceiptCmd::Prove { file, size } => super::proofs::prove(file, size, None),
     }
 }
 
@@ -47,12 +67,12 @@ fn hash(h: &str) -> anyhow::Result<ChainHash> {
     Ok(ChainHash(b.try_into().map_err(|_| anyhow::anyhow!("a chain hash is 32 bytes"))?))
 }
 
-fn execution(row: &audit::StoredEvent, key: &str) -> Option<Value> {
-    row.event.detail.get("execution").and_then(|e| e.get(key)).cloned()
+fn execution(row: &audit::AuditEvent, key: &str) -> Option<Value> {
+    row.detail.get("execution").and_then(|e| e.get(key)).cloned()
 }
 
 /// The `session.start` and `session.stop` rows of a session.
-fn session_rows(db: &Path, sid: &str) -> anyhow::Result<(audit::StoredEvent, audit::StoredEvent)> {
+pub(super) fn session_rows(db: &Path, sid: &str) -> anyhow::Result<(audit::StoredEvent, audit::StoredEvent)> {
     let sid = SessionId::try_from(sid.to_string()).map_err(|_| anyhow::anyhow!("not a session id"))?;
     let rows = SqliteRecorder::open_read_only(db)?.by_session(&sid)?;
     let find = |k: EventKind| rows.iter().find(|r| r.event.kind == k).cloned();
@@ -69,10 +89,10 @@ pub fn issue(res: &ExecutionResult, challenge: Option<&str>, db: &Path) -> anyho
     };
     let (start, stop) = session_rows(db, sid)?;
     let checked = audit::verify_witnessed(db, &[], &[stop.seq])?;
-    if execution(&stop, "evidence_digest").as_ref().and_then(Value::as_str) != Some(ev) {
+    if execution(&stop.event, "evidence_digest").as_ref().and_then(Value::as_str) != Some(ev) {
         anyhow::bail!("the session's stop row does not record this result's evidence digest");
     }
-    if execution(&start, "challenge").as_ref().and_then(Value::as_str) != challenge {
+    if execution(&start.event, "challenge").as_ref().and_then(Value::as_str) != challenge {
         anyhow::bail!("the session's start row does not record this request's challenge");
     }
     let mut r = Receipt {
@@ -143,8 +163,15 @@ fn check_receipt(
     if stop.seq != r.anchor.seq {
         anyhow::bail!("the anchor is not session {sid}'s stop row");
     }
-    // Every result field the stop row chains must be the receipt's: an
-    // unsigned receipt can be re-digested, the chained row cannot.
+    compare(&r, &start.event, &stop.event)?;
+    // The highest witnessed position at or after the anchor, if any.
+    let covered = witnessed.iter().map(|c| c.seq).filter(|s| *s >= r.anchor.seq).max();
+    Ok((r, covered))
+}
+
+/// Every result field the start and stop rows chain must be the receipt's:
+/// an unsigned receipt can be re-digested, the chained rows cannot.
+pub(super) fn compare(r: &Receipt, start: &audit::AuditEvent, stop: &audit::AuditEvent) -> anyhow::Result<()> {
     let res = serde_json::to_value(&r.result)?;
     for (row_key, res_key) in [
         ("evidence_digest", "evidence_digest"),
@@ -154,26 +181,24 @@ fn check_receipt(
         ("executable", "executable"),
         ("effective_policy", "effective_policy_digest"),
     ] {
-        let recorded = execution(&stop, row_key).unwrap_or(Value::Null);
+        let recorded = execution(stop, row_key).unwrap_or(Value::Null);
         if recorded != res.get(res_key).cloned().unwrap_or(Value::Null) {
             anyhow::bail!("the stop row records another {res_key}");
         }
     }
-    let code = |k: &str| stop.event.detail.get(k).cloned().unwrap_or(Value::Null);
+    let code = |k: &str| stop.detail.get(k).cloned().unwrap_or(Value::Null);
     if code("exit_code") != res.get("exit_code").cloned().unwrap_or(Value::Null) {
         anyhow::bail!("the stop row records another exit_code");
     }
-    if execution(&start, "challenge").as_ref().and_then(Value::as_str) != r.challenge.as_deref() {
+    if execution(start, "challenge").as_ref().and_then(Value::as_str) != r.challenge.as_deref() {
         anyhow::bail!("the start row records another challenge");
     }
     for k in ["workspace_id", "workload_id", "attempt_id"] {
-        if execution(&start, k) != res.get(k).cloned() {
+        if execution(start, k) != res.get(k).cloned() {
             anyhow::bail!("the start row records another {k}");
         }
     }
-    // The highest witnessed position at or after the anchor, if any.
-    let covered = witnessed.iter().map(|c| c.seq).filter(|s| *s >= r.anchor.seq).max();
-    Ok((r, covered))
+    Ok(())
 }
 
 /// `broker receipt verify`: 0 when the receipt holds against the log.
@@ -184,19 +209,42 @@ pub fn verify(file: PathBuf, challenge: Option<String>, witness: Option<PathBuf>
     };
     match run() {
         Ok((r, covered)) => {
-            println!(
-                "receipt OK: {} {} attempt {} is {} in session {}, anchored at seq {}",
-                r.result.workspace_id,
-                r.result.workload_id,
-                r.result.attempt_id,
-                r.result.state.as_str(),
-                r.result.session_id.as_deref().unwrap_or_default(),
-                r.anchor.seq
-            );
+            summary(&r);
             match covered {
                 Some(s) => println!("witnessed: a checkpoint at seq {s} covers the anchor"),
                 None => println!("not witnessed: no checkpoint at or after the anchor"),
             }
+            if r.challenge.is_none() {
+                println!("no challenge: this receipt is not bound to any one verifier's request");
+            }
+            println!("{NOTE}");
+            0
+        }
+        Err(e) => {
+            println!("receipt REJECTED: {e:#}");
+            1
+        }
+    }
+}
+
+fn summary(r: &Receipt) {
+    println!(
+        "receipt OK: {} {} attempt {} is {} in session {}, anchored at seq {}",
+        r.result.workspace_id,
+        r.result.workload_id,
+        r.result.attempt_id,
+        r.result.state.as_str(),
+        r.result.session_id.as_deref().unwrap_or_default(),
+        r.anchor.seq
+    );
+}
+
+/// `broker receipt verify --proof --tree-heads`: without the log.
+fn verify_proved(file: PathBuf, challenge: Option<String>, proof: PathBuf, heads: PathBuf) -> i32 {
+    match super::proofs::verify_offline(&file, challenge.as_deref(), &proof, &heads) {
+        Ok((r, head)) => {
+            summary(&r);
+            println!("witnessed: the anchor is in the witnessed tree of size {} (checked without the log)", head.size);
             if r.challenge.is_none() {
                 println!("no challenge: this receipt is not bound to any one verifier's request");
             }

@@ -772,3 +772,24 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Docs:** `policy-reference.md` ("Managed governance"), the execution-v1 README, `PLATFORM_GUARANTEES.md`, `SANDBOX_MASTER_ROADMAP.md` (Phase 11 row) and `NOETFORM_BOUNDARY_ARCHITECTURE.md`. In the vault: [[Control Plane and Policy Bundles]] (implementation notes), [[I3 Probabilistic Components Only Narrow]], the M4 matrix (`governance` target, 0 h), and Open Questions (multi-party approval, signed governance, MDM fit).
 - **Also:** `broker-cli` subcommand enums moved to `subcmd.rs` to keep `main.rs` under 500 lines.
 
+
+### 2026-12-21: Phase 11 merged; Phase 12, Merkle proofs over the audit log
+
+- **Phase 11 merged.** At the owner's request, PR #13 was marked ready and merged with a merge commit (`990fb79`). CI was green on macOS 15/26 and Ubuntu 22.04/24.04, including fuzz-smoke. [[ADR-066 Managed Governance and Approval Rules]] is now built.
+- **Phase 12 choice.** The owner said "continue". Every remaining roadmap item waits on the owner (G-CRYPTO, budget, credentials, hardware, an external reviewer), except the limit [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]] left open: a verifier needed the host's log. Phase 12 closes it as [[ADR-067 Merkle Proofs over the Audit Log]], on branch `phase12-merkle-proofs`, proposal until CI passes and the PR merges.
+- **What it does.**
+  - An RFC 9162 Merkle tree over the chain hashes, computed from the verified log. The audit format is unchanged.
+  - `broker audit tree-head` (`broker.tree-head/v1`).
+  - `broker receipt prove` and `receipt verify --proof --tree-heads` (`broker.inclusion/v1`): a receipt is checked without the host's log.
+  - `broker audit consistency` and `verify-consistency` (`broker.consistency/v1`): a witness accepts a newer head only along appends, and refuses rewrites, rollbacks and forks.
+  - `audit verify --tree-heads`.
+  - Feature `audit_proofs/v1`.
+- **Evidence.** The implementation reproduces Certificate Transparency's published roots, audit paths and consistency paths. Nothing is signed (G-CRYPTO).
+- **Tests:**
+  - `execspec::merkle::tests::*` (7, including four property tests);
+  - `execspec::proofs::tests::*` (4);
+  - `audit::store::tests::leaves_are_the_chain_and_rows_recompute`;
+  - `m12_proofs::*` (3);
+  - the new fuzz target `audit_proofs` (60 s locally, 3,411,777 runs, clean; added to CI fuzz-smoke and the nightly run).
+- **Docs:** the receipt-v1 README ("Merkle proofs"), `PLATFORM_GUARANTEES.md`, `SANDBOX_MASTER_ROADMAP.md` (Phase 11 built, Phase 12 row) and `NOETFORM_BOUNDARY_ARCHITECTURE.md`. In the vault: ADR-064, I9, [[Audit Recorder and Event Schema]], the M4 matrix (`audit_proofs` 0 h), and Open Questions (compact proofs resolved; whether to store the tree is open).
+- **Also:** `AuditCmd` moved to `broker-cli/src/subcmd.rs` so `main.rs` stays under 500 lines.

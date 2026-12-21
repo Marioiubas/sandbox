@@ -65,7 +65,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] ⚙ What a dead daemon leaves running under a container or microVM tier. ADR-063 sweeps Seatbelt sessions by profile (macOS), and Linux bwrap sessions end with the daemon (parent-death signal). Neither gVisor nor Firecracker ships (ADR-062), and neither is modelled; a backend for either must answer this first. → [[ADR-063 Lifecycle Races Found by the Chronos Model]] (2026-12-20)
 - [ ] The Chronos lifecycle model (Chronos ADR-0055) awaits its owner's acceptance; its predictions in `code/tests/conformance/chronos/` are pinned to Chronos `e9cbd0c`. The three owner questions are in that ADR. → [[Chronos Lifecycle Model]] (2026-12-20)
 - [ ] ⚙ G-CRYPTO for receipts and checkpoints ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]): signature scheme, key custody (AegisQ or a KMS, per-host or central) and trust-anchor distribution to verifiers. Until decided, receipts are `unauthenticated` and a claimed signature is refused.
-- [ ] Compact inclusion proofs: a verifier without the host's log can check only a receipt's internal consistency. A Merkle log changes the audit store's format and needs its own ADR.
+- [x] Compact inclusion proofs. **Resolved 2026-12-21:** RFC 9162 Merkle tree heads, inclusion and consistency proofs computed from the log, with no change to its format. A verifier holding a witnessed head checks a receipt without the log. → [[ADR-067 Merkle Proofs over the Audit Log]]
 - [ ] Who runs the witness, and how often: CodeProof, IntelligenceOS (from `broker events` cursors) or an append-only store chosen by the owner. A rewrite after the last checkpoint is undetected until the next.
 - [ ] External security review (M4 E7): vendor, budget and timing are owner decisions; scope prepared in [[External Security Review Package]].
 - [ ] Accelerator sharing on real hardware ([[Accelerator Isolation Research]]): the NVIDIA probe (allocation visibility, residual memory, cleanup after SIGKILL, reset reporting) has not been run; no NVIDIA host here. Any device exposure needs physical validation and independent review first.
@@ -75,6 +75,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] Multi-party approval and remote approvers ([[ADR-066 Managed Governance and Approval Rules]]): governance cannot require two different people, because the control socket authenticates only the host user. This needs authenticated remote principals (the remote mode of ADR-044) and a control plane. No `quorum` field is accepted until then.
 - [ ] Signed governance ([[ADR-066 Managed Governance and Approval Rules]]): `governance.json` is trusted by root ownership only. Carrying it in a signed fleet bundle ([[Control Plane and Policy Bundles]]) waits for G-CRYPTO.
 - [ ] Whether a fixed system path for governance fits every MDM: Jamf and Intune can install root-owned files on macOS; Linux fleet tools vary. Not verified with a design partner.
+- [ ] Storing the Merkle tree: proofs are computed from a full verified walk (O(n) per command). Whether large logs need a stored tree, and the audit-format change that implies, is open ([[ADR-067 Merkle Proofs over the Audit Log]]).
 
 ## Source conflicts
 

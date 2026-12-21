@@ -24,7 +24,8 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 8 | Chronos reliability laboratory | ADR-063 | built (merged, PR 9) | vault *Chronos Lifecycle Model*, `tests/conformance/chronos/` |
 | 9 | Evidence and continuous assurance | ADR-064 | built (merged, PR 10); signing waits for G-CRYPTO | [contracts/receipt-v1](contracts/receipt-v1/README.md), [eval/campaigns](../eval/campaigns/README.md) |
 | 10 | Constellation research: accelerators | ADR-065 | built (merged, PR 11); NVIDIA measurements not run | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
-| 11 | Enterprise governance: managed rules for sessions and approvals | ADR-066 | proposal (PR pending); signed governance waits for G-CRYPTO, multi-party approval for a remote mode | [policy-reference.md](policy-reference.md), "Managed governance" |
+| 11 | Enterprise governance: managed rules for sessions and approvals | ADR-066 | built (merged, PR 13); signed governance waits for G-CRYPTO, multi-party approval for a remote mode | [policy-reference.md](policy-reference.md), "Managed governance" |
+| 12 | Verifiable audit: Merkle proofs over the audit log | ADR-067 | proposal (PR pending); heads and proofs unsigned until G-CRYPTO | [contracts/receipt-v1](contracts/receipt-v1/README.md), "Merkle proofs" |
 
 ## Roadmap deliverables
 
@@ -44,6 +45,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | Signed-evidence design and review packet | ADR-064, [contracts/receipt-v1](contracts/receipt-v1/README.md), vault *External Security Review Package*. Design only: signing waits for G-CRYPTO. |
 | Supported-platform and security-guarantee matrix | [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
 | Managed governance and approval rules | ADR-066; `m11_governance` |
+| Merkle tree heads, inclusion and consistency proofs | ADR-067; `m12_proofs` |
 
 ## What remains open
 
