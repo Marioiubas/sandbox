@@ -1,0 +1,164 @@
+//! Phase 15 (ADR-071): expiring leases on fenced attempts, end to end with
+//! the real `broker`, `brokerd` and sandbox.
+//!
+//! A scheduler that may lose contact with a host gives each fenced attempt
+//! a lease. The host ends the attempt when the lease lapses unless the
+//! scheduler renewed it, so the scheduler can hand the workload to another
+//! host once the lease (plus its clock-skew bound) has passed.
+
+use conformance::Harness;
+use execspec::{ExecutionResult, FailureReason, State};
+use serde_json::json;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const WORKSPACE: &str = "ws-lease";
+const WORKLOAD: &str = "wl";
+/// Beats until killed.
+const WORKLOAD_SH: &str = "n=0; while :; do n=$((n+1)); echo $n > beat.t && mv beat.t beat; sleep 0.1; done";
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+struct Lab {
+    h: Harness,
+    _ws_dir: tempfile::TempDir,
+    ws: PathBuf,
+}
+
+impl Lab {
+    fn new() -> Self {
+        let h = Harness::new("version = 1\n");
+        let ws_dir = tempfile::Builder::new().prefix("ws.").tempdir_in("/tmp").unwrap();
+        let ws = ws_dir.path().canonicalize().unwrap();
+        Lab { h, _ws_dir: ws_dir, ws }
+    }
+
+    fn cmd(&self) -> Command {
+        let mut c = Command::new(&self.h.bins.broker);
+        c.current_dir(self.h.repo.path()).env("BROKER_HOME", self.h.home.path()).stdin(Stdio::null());
+        for (k, v) in &self.h.daemon_env {
+            c.env(k, v);
+        }
+        c
+    }
+
+    /// Start a fenced attempt whose lease lapses `lease_secs` from now;
+    /// return once it beats.
+    fn start(&self, fence: u64, lease_secs: i64) -> (Child, PathBuf) {
+        let policy = std::fs::read(self.h.config_dir().join("broker.toml")).unwrap_or_default();
+        let req = json!({
+            "version": "broker.exec/v1",
+            "workspace_id": WORKSPACE,
+            "workload_id": WORKLOAD,
+            "attempt_id": format!("a{fence}"),
+            "argv": ["sh", "-c", WORKLOAD_SH],
+            "workspace": self.ws.display().to_string(),
+            "isolation": "broker",
+            "policy_digest": execspec::policy_digest(&policy),
+            "not_after": now() + 600,
+            "fence": fence,
+            "lease_expires_at": now() + lease_secs,
+        });
+        let dir = self.h.config_dir().parent().unwrap().join("exec");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rq, rs) = (dir.join(format!("{fence}.request.json")), dir.join(format!("{fence}.result.json")));
+        std::fs::write(&rq, serde_json::to_vec(&req).unwrap()).unwrap();
+        let mut cli = self
+            .cmd()
+            .args(["exec", "--request", &rq.display().to_string(), "--result", &rs.display().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !self.ws.join("beat").exists() {
+            if cli.try_wait().unwrap().is_some() {
+                panic!("attempt {fence} did not start: {}", std::fs::read_to_string(&rs).unwrap_or_default());
+            }
+            assert!(Instant::now() < deadline, "attempt {fence} never started");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        (cli, rs)
+    }
+
+    fn ended(&self, cli: &mut Child) -> bool {
+        cli.try_wait().unwrap().is_some()
+    }
+
+    fn result(&self, mut cli: Child, rs: &PathBuf, within: Duration) -> ExecutionResult {
+        let deadline = Instant::now() + within;
+        while !self.ended(&mut cli) {
+            assert!(Instant::now() < deadline, "the attempt did not end within {within:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        serde_json::from_slice(&std::fs::read(rs).unwrap()).unwrap()
+    }
+
+    fn renew(&self, fence: u64, ttl: i64) -> bool {
+        let args = ["renew", "--workspace", WORKSPACE, "--workload", WORKLOAD];
+        let fence = fence.to_string();
+        let ttl = ttl.to_string();
+        self.cmd()
+            .args(args)
+            .args(["--fence", &fence, "--ttl", &ttl])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    fn beat(&self) -> String {
+        std::fs::read_to_string(self.ws.join("beat")).unwrap_or_default()
+    }
+}
+
+/// An attempt whose lease nobody renews ends when it lapses, reported
+/// `expired`/`lease_expired`, and nothing of it runs afterwards.
+#[test]
+fn an_unrenewed_lease_ends_the_attempt() {
+    let lab = Lab::new();
+    let started = Instant::now();
+    let (cli, rs) = lab.start(1, 4);
+    let res = lab.result(cli, &rs, Duration::from_secs(30));
+    let took = started.elapsed();
+    assert_eq!(res.state, State::Expired, "{res:?}");
+    assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::LeaseExpired));
+    assert!(took >= Duration::from_secs(1) && took < Duration::from_secs(12), "ended after {took:?}");
+    let last = lab.beat();
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(lab.beat(), last, "the workload still runs after its result");
+}
+
+/// Renewals keep the attempt running past its first expiry; only the
+/// attempt's own fence renews, within bounds; a lapsed lease is not revived;
+/// every renewal is on the audit record.
+#[test]
+fn renewals_keep_the_attempt_running_and_only_its_fence_renews() {
+    let lab = Lab::new();
+    let (mut cli, rs) = lab.start(5, 4);
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(5) {
+        assert!(lab.renew(5, 2), "the running attempt's own fence renews");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(!lab.ended(&mut cli), "renewed past its first expiry, it still runs");
+    let before = lab.beat();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_ne!(lab.beat(), before, "and it is still beating");
+    // Negative controls: refused, and they do not extend the lease.
+    assert!(!lab.renew(4, 60), "an older fence");
+    assert!(!lab.renew(6, 60), "a fence that has not started here");
+    assert!(!lab.renew(5, 301), "more than 300 s");
+    assert!(!lab.renew(5, 0), "zero");
+    let res = lab.result(cli, &rs, Duration::from_secs(15));
+    assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::LeaseExpired), "{res:?}");
+    assert!(!lab.renew(5, 60), "a lapsed lease is not revived");
+    let out = lab.cmd().args(["events"]).stderr(Stdio::null()).output().unwrap();
+    let rows = String::from_utf8_lossy(&out.stdout);
+    let renewals = rows.lines().filter(|l| l.contains("lease.renewed")).count();
+    assert!(renewals >= 5, "{renewals} renewals on record:\n{rows}");
+}

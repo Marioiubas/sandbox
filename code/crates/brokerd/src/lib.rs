@@ -18,6 +18,7 @@ pub mod identity;
 pub mod kernel_denials;
 pub mod l7_pipeline;
 pub mod labels;
+pub mod lease;
 pub mod leftovers;
 pub mod login;
 pub mod mcp;

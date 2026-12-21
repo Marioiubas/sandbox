@@ -37,6 +37,7 @@ fn lifecycle(k: EventKind) -> bool {
             | EventKind::ApprovalGranted
             | EventKind::ApprovalDenied
             | EventKind::SessionRevoked
+            | EventKind::LeaseRenewed
             | EventKind::CapabilityIssued
             | EventKind::CapabilityDelegated
             | EventKind::CapabilityRevoked
@@ -64,6 +65,7 @@ fn detail_keys(k: EventKind) -> &'static [&'static str] {
         ],
         EventKind::ApprovalDenied => &["approval", "by", "authority_diff", "operator", "operator_asserted"],
         EventKind::SessionRevoked => &["scope", "not_after", "by", "operator", "operator_asserted"],
+        EventKind::LeaseRenewed => &["workspace_id", "workload_id", "fence", "expires_at", "by"],
         EventKind::CapabilityIssued | EventKind::CapabilityDelegated | EventKind::CapabilityRevoked => {
             &["capability", "principal", "parent", "revoked", "by", "not_after"]
         }

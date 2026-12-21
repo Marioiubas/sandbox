@@ -1,0 +1,180 @@
+//! Expiring leases on fenced `broker exec` attempts (ADR-071).
+//!
+//! Fencing (ADR-068) keeps one attempt per workload on one host. It cannot
+//! stop an attempt on a host the scheduler can no longer reach. A lease can:
+//! the request names when the scheduler's lease lapses
+//! (`lease_expires_at`), the scheduler renews it while it can reach this
+//! host (`broker renew`), and the broker ends the attempt when it lapses.
+//! A scheduler that hands the workload to another host only after the old
+//! lease has lapsed (plus its bound on clock skew) has at most one attempt
+//! running across hosts. That is the scheduler's rule; this host's part is
+//! to end the attempt on time.
+//!
+//! Leases live in the daemon's memory: a daemon that dies takes its
+//! attempts with it, and the next one sweeps what is left (ADR-063).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use audit::{AuditEvent, EventKind, Recorder};
+use execspec::bounds::MAX_LEASE_SECS;
+
+#[derive(Clone, Debug)]
+struct Lease {
+    fence: u64,
+    expires_at: i64,
+    not_after: i64,
+    session_id: String,
+}
+
+/// The leases of running attempts, by workload.
+#[derive(Default)]
+pub struct Leases(Mutex<HashMap<(String, String), Lease>>);
+
+impl Leases {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), Lease>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// An attempt with `fence` started holding a lease until `expires_at`.
+    pub fn hold(&self, ws: &str, wl: &str, fence: u64, expires_at: i64, not_after: i64, session_id: &str) {
+        let l = Lease { fence, expires_at, not_after, session_id: session_id.into() };
+        self.lock().insert((ws.into(), wl.into()), l);
+    }
+
+    /// The attempt with `fence` ended; a newer attempt's lease is kept.
+    pub fn release(&self, ws: &str, wl: &str, fence: u64) {
+        let mut m = self.lock();
+        if m.get(&(ws.into(), wl.into())).is_some_and(|l| l.fence == fence) {
+            m.remove(&(ws.into(), wl.into()));
+        }
+    }
+
+    /// Whether the attempt with `fence` must end: its lease lapsed, or it
+    /// holds none any more (fail closed).
+    pub fn lapsed(&self, ws: &str, wl: &str, fence: u64, now: i64) -> bool {
+        self.lock().get(&(ws.into(), wl.into())).is_none_or(|l| l.fence != fence || now >= l.expires_at)
+    }
+
+    /// Extend the running attempt's lease to `now + ttl` (never shortens).
+    /// Refused for another fence, a lapsed lease, or past `not_after`.
+    fn renew(&self, ws: &str, wl: &str, fence: u64, ttl: i64, now: i64) -> Result<Lease, String> {
+        if !(1..=MAX_LEASE_SECS).contains(&ttl) {
+            return Err(format!("ttl_secs is 1 to {MAX_LEASE_SECS}"));
+        }
+        let mut m = self.lock();
+        let l = m.get_mut(&(ws.into(), wl.into())).ok_or("no running attempt of that workload holds a lease")?;
+        if l.fence != fence {
+            return Err(format!("the running attempt holds fence {}, not {fence}", l.fence));
+        }
+        if now >= l.expires_at {
+            return Err("the lease has lapsed; the attempt is ending".into());
+        }
+        let until = now.saturating_add(ttl);
+        if until > l.not_after {
+            return Err(format!("a lease may not run past the request's not_after ({})", l.not_after));
+        }
+        l.expires_at = l.expires_at.max(until);
+        Ok(l.clone())
+    }
+}
+
+/// A running attempt's hold on its lease, for the session loop; released
+/// when dropped.
+pub struct Held {
+    d: std::sync::Arc<crate::session::Daemon>,
+    ws: String,
+    wl: String,
+    fence: u64,
+}
+
+impl Held {
+    /// Registers the lease of a leased `broker exec` request.
+    pub fn of(
+        d: std::sync::Arc<crate::session::Daemon>,
+        req: Option<&execspec::ExecutionRequest>,
+        session_id: &str,
+    ) -> Option<Held> {
+        let r = req?;
+        let (fence, at) = (r.fence?, r.lease_expires_at?);
+        d.leases.hold(&r.workspace_id, &r.workload_id, fence, at, r.not_after, session_id);
+        Some(Held { d, ws: r.workspace_id.clone(), wl: r.workload_id.clone(), fence })
+    }
+
+    pub fn lapsed(&self) -> bool {
+        self.d.leases.lapsed(&self.ws, &self.wl, self.fence, crate::exec::now())
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.d.leases.release(&self.ws, &self.wl, self.fence);
+    }
+}
+
+/// `exec.renew`: `{workspace_id, workload_id, fence, ttl_secs}`. Every
+/// renewal is on the audit record (I9).
+pub fn rpc(d: &crate::session::Daemon, p: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let s = |k: &str| p.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).ok_or(format!("{k} is required"));
+    let (ws, wl) = (s("workspace_id")?, s("workload_id")?);
+    let fence = p.get("fence").and_then(|v| v.as_u64()).ok_or("fence must be a positive integer")?;
+    let ttl = p.get("ttl_secs").and_then(|v| v.as_i64()).ok_or("ttl_secs must be an integer")?;
+    let l = d.leases.renew(ws, wl, fence, ttl, crate::exec::now())?;
+    let by = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
+    let mut ev = AuditEvent::new(EventKind::LeaseRenewed)
+        .detail("workspace_id", ws)
+        .detail("workload_id", wl)
+        .detail("fence", fence)
+        .detail("expires_at", l.expires_at)
+        .detail("by", by);
+    if let Ok(id) = audit::SessionId::try_from(l.session_id.clone()) {
+        ev = ev.session(&id);
+    }
+    d.recorder.append(&ev).map_err(|e| format!("audit: {e}"))?;
+    Ok(serde_json::json!({ "fence": fence, "expires_at": l.expires_at }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_000_000;
+
+    #[test]
+    fn a_lease_lapses_at_its_expiry_unless_renewed() {
+        let l = Leases::default();
+        l.hold("ws", "job", 7, NOW + 10, NOW + 3600, "s1");
+        assert!(!l.lapsed("ws", "job", 7, NOW + 9));
+        assert!(l.lapsed("ws", "job", 7, NOW + 10), "lapses at expires_at");
+        assert_eq!(l.renew("ws", "job", 7, 30, NOW + 5).unwrap().expires_at, NOW + 35);
+        assert!(!l.lapsed("ws", "job", 7, NOW + 34) && l.lapsed("ws", "job", 7, NOW + 35));
+        // Never shortened.
+        assert_eq!(l.renew("ws", "job", 7, 1, NOW + 6).unwrap().expires_at, NOW + 35);
+    }
+
+    #[test]
+    fn renewal_is_refused_for_a_stale_fence_a_lapsed_lease_or_past_not_after() {
+        let l = Leases::default();
+        l.hold("ws", "job", 7, NOW + 10, NOW + 60, "s1");
+        assert!(l.renew("ws", "job", 6, 30, NOW).is_err(), "an older lease");
+        assert!(l.renew("ws", "job", 8, 30, NOW).is_err(), "a lease not yet started here");
+        assert!(l.renew("ws", "other", 7, 30, NOW).is_err(), "another workload");
+        assert!(l.renew("ws", "job", 7, 61, NOW).is_err(), "past not_after");
+        assert!(l.renew("ws", "job", 7, 0, NOW).is_err() && l.renew("ws", "job", 7, 301, NOW).is_err());
+        assert!(l.renew("ws", "job", 7, 30, NOW + 10).is_err(), "a lapsed lease is not revived");
+        assert!(l.lapsed("ws", "job", 7, NOW + 10));
+    }
+
+    #[test]
+    fn an_attempt_without_its_lease_counts_as_lapsed() {
+        let l = Leases::default();
+        assert!(l.lapsed("ws", "job", 7, NOW), "never held");
+        l.hold("ws", "job", 7, NOW + 10, NOW + 60, "s1");
+        l.hold("ws", "job", 8, NOW + 10, NOW + 60, "s2");
+        assert!(l.lapsed("ws", "job", 7, NOW), "a newer attempt holds the workload's lease");
+        l.release("ws", "job", 7);
+        assert!(!l.lapsed("ws", "job", 8, NOW), "releasing the older attempt keeps the newer lease");
+        l.release("ws", "job", 8);
+        assert!(l.lapsed("ws", "job", 8, NOW));
+    }
+}

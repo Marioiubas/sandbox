@@ -192,6 +192,20 @@ pub enum Command {
         #[arg(long)]
         ttl: Option<i64>,
     },
+    /// Extend the lease of a running fenced `broker exec` attempt
+    /// (ADR-071). Only the attempt holding --fence is renewed; a lapsed
+    /// lease is never revived.
+    Renew {
+        #[arg(long)]
+        workspace: String,
+        #[arg(long)]
+        workload: String,
+        #[arg(long)]
+        fence: u64,
+        /// The lease runs this many seconds from now (1 to 300).
+        #[arg(long)]
+        ttl: i64,
+    },
     /// The console event stream (`broker.events/v1`, ADR-061): audit rows a
     /// console may see, each with its chain hash, as JSON lines.
     Events {
@@ -379,6 +393,7 @@ fn main() {
         }
         Command::Governance { action: GovernanceCmd::Show { json } } => cmd::governance::show(json),
         Command::Deny { id, operator } => cmd::console::deny(&id, operator.as_deref()),
+        Command::Renew { workspace, workload, fence, ttl } => cmd::console::renew(&workspace, &workload, fence, ttl),
         Command::Revoke { session, workspace, workload, attempt, operator, ttl } => {
             cmd::console::revoke(cmd::console::RevokeArgs { session, workspace, workload, attempt, operator, ttl })
         }

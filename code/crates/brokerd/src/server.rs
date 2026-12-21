@@ -222,25 +222,15 @@ impl Server {
                 }
             }
             "login.status" => proto::ok(id, crate::login::status(d)),
-            "approval.list" => proto::ok(id, crate::approvals::list_json(d)),
-            "approval.deny" => match crate::approvals::deny_json(d, &req.params) {
-                Ok(v) => proto::ok(id, v),
-                Err(e) => proto::err(id, codes::INVALID_PARAMS, e, None),
-            },
-            "session.revoke" => match crate::revocation::rpc(d, &req.params) {
-                Ok(v) => proto::ok(id, v),
-                Err(e) => proto::err(id, codes::INVALID_PARAMS, e, None),
-            },
-            "approval.grant" => match crate::approvals::grant_json(d, &req.params) {
-                Ok(v) => proto::ok(id, v),
-                Err(e) => proto::err(id, codes::NOT_FOUND, e, None),
-            },
-            "capability.issue" | "capability.delegate" | "capability.revoke" | "capability.list" => {
-                match crate::delegation::rpc(d, req.method.as_str(), &req.params) {
-                    Ok(v) => proto::ok(id, v),
-                    Err(e) => proto::err(id, codes::INVALID_PARAMS, e, None),
-                }
-            }
+            "approval.list"
+            | "approval.deny"
+            | "approval.grant"
+            | "exec.renew"
+            | "session.revoke"
+            | "capability.issue"
+            | "capability.delegate"
+            | "capability.revoke"
+            | "capability.list" => operator::rpc(d, id, req.method.as_str(), &req.params),
             "login.logout" => proto::ok(id, json!({ "signed_out": crate::login::logout(d) })),
             other => proto::err(id, codes::METHOD_NOT_FOUND, format!("unknown method {other}"), None),
         }
@@ -338,6 +328,10 @@ impl Server {
                 || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
                 || superseded_now()
         };
+        // A fenced attempt's lease (ADR-071), checked on the wall clock.
+        let lease = crate::lease::Held::of(self.daemon.clone(), exec_req.as_ref(), running.id.as_str());
+        let mut lease_tick = tokio::time::interval(Duration::from_millis(250));
+        let mut lapsed = false;
         let mut revocations = self.daemon.revocations.subscribe();
         // Check once at the start too: a revocation recorded between
         // admission and this subscription is not missed.
@@ -352,6 +346,12 @@ impl Server {
                 _ = &mut deadline_sleep, if deadline.is_some() && ended_by.is_none() => {
                     ended_by = deadline_state;
                     running.kill_all();
+                }
+                _ = lease_tick.tick(), if lease.is_some() && ended_by.is_none() => {
+                    if lease.as_ref().is_some_and(|l| l.lapsed()) {
+                        (ended_by, lapsed) = (Some(execspec::State::Expired), true);
+                        running.kill_all();
+                    }
                 }
                 _ = revocations.changed(), if !revoked => {
                     if revoked_now() {
@@ -402,6 +402,10 @@ impl Server {
         // `succeeded` (ADR-063; the Chronos lifecycle model's L2).
         if exec_req.is_some() {
             (ended_by, revoked) = crate::exec::settle(ended_by, revoked, revoked_now);
+            // Nor succeeded once its lease has lapsed (ADR-071).
+            if ended_by.is_none() && lease.as_ref().is_some_and(|l| l.lapsed()) {
+                (ended_by, lapsed) = (Some(execspec::State::Expired), true);
+            }
         }
         let result = exec_req.as_ref().map(|r| {
             running.kill_all();
@@ -413,6 +417,7 @@ impl Server {
                 ended_by,
                 revoked,
                 superseded: revoked && superseded_now(),
+                lease_lapsed: lapsed,
                 usage: running.cgroup.as_ref().map(|c| c.usage()),
             };
             crate::exec::result(r, &end, running.effective.as_ref(), running.executable.as_ref())
@@ -489,5 +494,6 @@ async fn read_first(stream: &UnixStream) -> anyhow::Result<(Vec<u8>, Vec<OwnedFd
     }
 }
 
+mod operator;
 #[cfg(test)]
 mod review_tests;

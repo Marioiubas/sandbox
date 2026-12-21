@@ -70,6 +70,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         data_policy: None,
         challenge: None,
         fence: None,
+        lease_expires_at: None,
     }
 }
 
@@ -172,6 +173,7 @@ fn results_follow_the_ending() {
         ended_by,
         revoked: false,
         superseded: false,
+        lease_lapsed: false,
         usage: None,
     };
     let ok = result(&r, &end(Some(0), None, None), None, None);
@@ -193,7 +195,7 @@ fn a_revocation_on_record_before_the_result_decides_it() {
     let f = fx(POLICY);
     let mut r = req(&f);
     r.outputs = vec![OutputSpec { path: "in.txt".into() }];
-    let report_as = |ended_by, revoked, superseded| {
+    let report_with = |ended_by, revoked, superseded, lease_lapsed| {
         let end = Ending {
             session_id: "s".into(),
             started_at: 1,
@@ -202,10 +204,12 @@ fn a_revocation_on_record_before_the_result_decides_it() {
             ended_by,
             revoked,
             superseded,
+            lease_lapsed,
             usage: None,
         };
         result(&r, &end, None, None)
     };
+    let report_as = |ended_by, revoked, superseded| report_with(ended_by, revoked, superseded, false);
     let report = |ended_by, revoked| report_as(ended_by, revoked, false);
     // The loop saw only the exit; a revocation is on record now.
     let (ended_by, revoked) = settle(None, false, || true);
@@ -222,6 +226,12 @@ fn a_revocation_on_record_before_the_result_decides_it() {
     let res = report_as(Some(State::Cancelled), true, true);
     assert_eq!((res.state, res.failure.unwrap().reason), (State::Cancelled, FailureReason::Superseded));
     assert!(res.outputs.is_empty());
+    // Ended when its scheduler's lease lapsed (ADR-071): named, outputs withheld.
+    let res = report_with(Some(State::Expired), false, false, true);
+    assert_eq!((res.state, res.failure.unwrap().reason), (State::Expired, FailureReason::LeaseExpired));
+    assert!(res.outputs.is_empty());
+    let res = report_with(Some(State::Expired), false, false, false);
+    assert_eq!(res.failure.unwrap().reason, FailureReason::Deadline, "not_after is still a deadline");
 }
 
 /// ADR-068: admission refuses an attempt whose workload a newer fence holds.
@@ -343,6 +353,7 @@ fn the_result_names_the_identity() {
         ended_by: None,
         revoked: false,
         superseded: false,
+        lease_lapsed: false,
         usage: None,
     };
     let res = result(&r, &end, Some(&eff), None);
@@ -373,6 +384,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         ended_by: None,
         revoked: false,
         superseded: false,
+        lease_lapsed: false,
         usage: Some(usage),
     };
     let res = result(&r, &end, None, None);

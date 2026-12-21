@@ -53,6 +53,7 @@ fn request(c: &Capability) -> ExecutionRequest {
         data_policy: None,
         challenge: None,
         fence: None,
+        lease_expires_at: None,
     }
 }
 

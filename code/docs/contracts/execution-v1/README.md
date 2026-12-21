@@ -40,6 +40,7 @@ result goes to `--result` (or stderr).
 | `data_policy` | Optional. Data-policy decisions on the request's route, its payload manifest and any fulfilment evidence (below). Any effective obligation refuses the request (`obligation_unverified`). |
 | `challenge` | Optional (feature `exec_receipt/v1`). A verifier's fresh nonce, 32 to 128 lowercase hex digits (an even count). It is recorded on the session's `session.start` row and bound by the receipt. A malformed one refuses the request (`invalid_request`). |
 | `fence` | Optional (feature `fencing/v1`). The scheduler's fencing token for this workload, an integer from 1 to 2^53, higher for each newer lease. A fenced request's `not_after` is at most 7 days ahead. See "Attempt fencing" below. |
+| `lease_expires_at` | Optional (feature `leases/v1`), only with `fence`. When the scheduler's lease on this attempt lapses, as unix seconds: after now, at most 300 s ahead, and not after `not_after`. See "Leases across hosts" below. |
 
 A request **only narrows** the host's policy. It never carries a secret:
 credentials stay in the broker and reach the workload as sentinels.
@@ -55,7 +56,7 @@ credentials stay in the broker and reach the workload as sentinels.
 | `failed` | Non-zero exit or a signal. |
 | `cancelled` | Ended on your request. |
 | `timed_out` | Ended at `wall_secs`. |
-| `expired` | Ended at `not_after`. |
+| `expired` | Ended at `not_after`, or when its lease lapsed (reason `lease_expired`). |
 | `error` | The broker could not run or finish it. |
 
 `failure.reason` is a stable code: `unsupported_version`, `invalid_request`,
@@ -67,10 +68,11 @@ credentials stay in the broker and reach the workload as sentinels.
 `restrictions_mismatch`, `effective_policy_mismatch`, `capability_invalid`,
 `capability_exceeded`, `obligation_unverified`, `data_policy_missing`,
 `data_policy_rejected`, `executable_missing`, `nonzero_exit`,
-`signalled`, `deadline`, `cancelled`, `broker_unavailable`.
+`signalled`, `deadline`, `cancelled`, `revoked`, `superseded`,
+`lease_expired`, `memory_limit`, `broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
-a deadline, 130 when cancelled, and 125 when refused or on error.
+a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on error.
 
 ### Revocation and a lost daemon (ADR-063)
 
@@ -110,12 +112,55 @@ highest fence a start has consumed:
   request at most 7 days before its `not_after`; then every stale request has
   expired before its workload's fence is dropped.
 - Fences are per host. A scheduler that may send one workload to two
-  hosts must fence across hosts itself.
+  hosts must fence across hosts itself; leases (below) are how.
 - The record is in the broker's state directory. If it is unreadable, every
   `broker exec` is refused and running ones end (`broker doctor` says so).
 
 `superseded` is in the `cancelled` failure class: the attempt did not
 finish, and it is not the workload's fault.
+
+### Leases across hosts (ADR-071, feature `leases/v1`)
+
+Fences keep one attempt per workload on one host. They cannot stop an
+attempt on a host the scheduler can no longer reach. Two things are kept
+apart:
+
+- **Per-host exclusion** is the broker's: fences, above.
+- **Cluster-wide authority** is the scheduler's: it decides which host holds
+  the workload. The broker enforces the scheduler's decision only as a
+  deadline on this host.
+
+A fenced request may carry `lease_expires_at`. The scheduler renews the
+lease while it can reach the host:
+
+```
+broker renew --workspace W --workload L --fence F --ttl SECS
+```
+
+(RPC `exec.renew {workspace_id, workload_id, fence, ttl_secs}`.) A renewal
+sets the lease to now + `ttl_secs` (1 to 300) and never shortens it. It is
+refused unless the attempt holding fence `F` is running here and its lease
+has not lapsed, and it may not run past `not_after`. Every renewal is
+audited (`lease.renewed`).
+
+When the lease lapses the broker ends the attempt: `expired`/`lease_expired`,
+no outputs, `cancelled` failure class. The check runs against the wall
+clock four times a second, so a host that slept past the lease ends the
+attempt when it wakes. A lapsed lease is never revived, and an attempt
+whose lease lapsed before its result was written is not reported
+`succeeded`.
+
+**The scheduler's rule.** Hand the workload to another host only after the
+old lease's `lease_expires_at`, plus your bound on clock skew between the
+scheduler and the host, plus teardown time (a few seconds), has passed.
+Under that rule at most one attempt runs across hosts. The broker cannot
+check the rule; it only ends its own attempt on time.
+
+**External effects.** A lease limits when an attempt runs, not what reaches
+the outside. An attempt may have sent a request just before its lease
+lapsed. Systems that accept an attempt's effects (artifact stores, commit
+endpoints, databases) must check the fence themselves and refuse a stale
+one, as ComputeMesh does with its lease-fenced commit.
 
 ## Binding the effective policy (ADR-055)
 
@@ -216,7 +261,7 @@ happened as a failing test. Each `failure.reason` belongs to one class:
 |---|---|---|
 | `workload` | `nonzero_exit`, `signalled`, `output_invalid` | Yes: it ran and failed. |
 | `limit` | `memory_limit`, `deadline` | No: it did not finish. |
-| `cancelled` | `cancelled`, `revoked`, `superseded` | No: it did not finish. |
+| `cancelled` | `cancelled`, `revoked`, `superseded`, `lease_expired` | No: it did not finish. |
 | `host` | `isolation_unavailable`, `gpu_isolation_unsupported`, `limit_unsupported`, `launch_refused`, `broker_unavailable` | No: this host cannot run it as asked. |
 | `request` | every other reason, including `executable_missing` | No: nothing ran. |
 

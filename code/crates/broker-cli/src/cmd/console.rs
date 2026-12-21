@@ -51,6 +51,14 @@ pub struct RevokeArgs {
 }
 
 /// Revoking only removes authority, so it asks no confirmation.
+/// `broker renew` (ADR-071).
+pub fn renew(workspace: &str, workload: &str, fence: u64, ttl: i64) -> i32 {
+    let p = json!({"workspace_id": workspace, "workload_id": workload, "fence": fence, "ttl_secs": ttl});
+    finish(call("exec.renew", p), |v| {
+        println!("lease of fence {} runs until {} (unix)", v["fence"], v["expires_at"].as_i64().unwrap_or(0))
+    })
+}
+
 pub fn revoke(a: RevokeArgs) -> i32 {
     let mut p = json!({});
     for (k, v) in [

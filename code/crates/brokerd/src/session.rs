@@ -55,6 +55,8 @@ pub struct Daemon {
     pub revocations: tokio::sync::watch::Sender<u64>,
     /// `broker exec` sessions by workload (ADR-068).
     pub workloads: Arc<crate::fence::slots::Slots>,
+    /// Leases of running fenced attempts (ADR-071).
+    pub leases: crate::lease::Leases,
 }
 
 impl Daemon {
@@ -79,6 +81,7 @@ impl Daemon {
             approvals: Default::default(),
             revocations: tokio::sync::watch::Sender::new(0),
             workloads: Default::default(),
+            leases: Default::default(),
         }
     }
 
