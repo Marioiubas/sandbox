@@ -10,6 +10,7 @@
 pub mod backends;
 pub mod cgroup;
 pub mod fs_compile;
+pub mod placeholders;
 pub mod reap;
 pub mod shim;
 

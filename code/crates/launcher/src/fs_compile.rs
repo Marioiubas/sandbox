@@ -207,20 +207,6 @@ pub fn quarantine_new_nested_git(root: &Path, at_launch: &[PathBuf], tag: &str) 
     moved
 }
 
-/// Remove a placeholder made for `p` (at teardown): an empty directory, or a
-/// file that still holds exactly the placeholder content.
-pub fn remove_placeholder(p: &Path) {
-    match placeholder_file(p) {
-        Some(c) if std::fs::read_to_string(p).is_ok_and(|s| s == c) => {
-            let _ = std::fs::remove_file(p);
-        }
-        Some(_) => {}
-        None => {
-            let _ = std::fs::remove_dir(p);
-        }
-    }
-}
-
 /// Existing `.git` entries below `root` (not `root/.git` itself): nested
 /// repositories and submodule checkouts. Bounded walk, symlinks not followed.
 pub fn nested_git(root: &Path) -> Vec<PathBuf> {
@@ -387,9 +373,11 @@ pub fn compile(i: &FsInputs) -> Result<CompiledFsPolicy, FsError> {
     }
     // Linux path rules only bind what exists, so every protected name that is
     // missing from the repository gets an empty read-only placeholder
-    // directory (created before launch, removed at teardown): the agent can
-    // neither create `.mcp.json` or `.envrc`, nor `git init` a `.git` with hooks.
-    let absent = |p: &Path| std::fs::symlink_metadata(p).is_err();
+    // directory (created before launch, removed when the last session holding
+    // it is torn down): the agent can neither create `.mcp.json` or `.envrc`,
+    // nor `git init` a `.git` with hooks. One another session of this process
+    // holds is listed too, so this session takes a reference (ADR-069).
+    let absent = |p: &Path| std::fs::symlink_metadata(p).is_err() || crate::placeholders::held(p);
     for name in ROOT_DENY_ENTRY.iter().chain(ROOT_DENY_WRITE) {
         let p = repo.join(name);
         let wanted = match *name {

@@ -5387,5 +5387,26 @@
       "superseded"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-069 Shared Placeholders for Concurrent Sessions.md",
+    "title": "ADR-069 Shared Placeholders for Concurrent Sessions",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Linux placeholders for missing protected names are reference-counted across the daemon's sessions and removed only by the last session holding them, fixing a launch failure, a possible loss of the read-only cover, and a writable .git placeholder when two sessions share a workspace.",
+    "links_to": [
+      "ADR-046 Git Redirection and Shared Agent State Are Not Writable",
+      "ADR-068 Attempt Fencing for Scheduled Workloads",
+      "I5 Config Outside Writable Mounts",
+      "Filesystem Control and Rollback",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-069",
+      "shared placeholders",
+      "placeholder reference counting"
+    ],
+    "sources": []
   }
 ]
