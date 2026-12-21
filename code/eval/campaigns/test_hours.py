@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Tests for hours.py on a synthetic repository (standard library only).
+
+  python3 -I eval/campaigns/test_hours.py
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hours  # noqa: E402
+
+
+def sh(cwd, *args):
+    subprocess.run(args, cwd=cwd, check=True, capture_output=True)
+
+
+def pkg(name, deps=(), version="0.1.0", source=None, checksum=None):
+    out = f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+    if source:
+        out += f'source = "{source}"\nchecksum = "{checksum}"\n'
+    if deps:
+        out += "dependencies = [\n" + "".join(f' "{d}",\n' for d in deps) + "]\n"
+    return out + "\n"
+
+
+def lock(serde="1.0.0", rand="0.8.0"):
+    reg = "registry+https://github.com/rust-lang/crates.io-index"
+    return ("version = 4\n\n" + pkg("audit") + pkg("broker-fuzz", ["libfuzzer-sys", "netguard", "policy"])
+            + pkg("libfuzzer-sys", version="0.4.0", source=reg, checksum="aa") + pkg("netguard", ["serde"])
+            + pkg("policy", ["netguard"]) + pkg("rand", version=rand, source=reg, checksum="r" + rand)
+            + pkg("serde", version=serde, source=reg, checksum="s" + serde))
+
+
+def write(root, path, text):
+    p = os.path.join(root, path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        f.write(text)
+
+
+class Hours(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.code = os.path.join(self.root, "code")
+        sh(self.root, "git", "init", "-q")
+        sh(self.root, "git", "config", "user.email", "t@example.invalid")
+        sh(self.root, "git", "config", "user.name", "t")
+        write(self.code, "Cargo.toml", '[workspace.dependencies]\nnetguard = { path = "crates/netguard" }\n'
+              'policy = { path = "crates/policy" }\naudit = { path = "crates/audit" }\n')
+        write(self.code, "crates/netguard/Cargo.toml", "[dependencies]\nserde.workspace = true\n")
+        write(self.code, "crates/netguard/src/lib.rs", "// v1\n")
+        write(self.code, "crates/policy/Cargo.toml", "[dependencies]\nnetguard.workspace = true\n"
+              "[dev-dependencies]\naudit.workspace = true\n")
+        write(self.code, "crates/policy/src/lib.rs", "// v1\n")
+        write(self.code, "crates/audit/Cargo.toml", "[dependencies]\n")
+        write(self.code, "crates/audit/src/lib.rs", "// v1\n")
+        write(self.code, "tests/fuzz/Cargo.lock", lock())
+        write(self.code, "tests/fuzz/Cargo.toml", '[dependencies]\nnetguard = { path = "../../crates/netguard" }\n'
+              '\n[[bin]]\nname = "canon"\n')
+        write(self.code, "tests/fuzz/fuzz_targets/canon.rs", "use netguard::canon;\n")
+        write(self.code, "tests/fuzz/fuzz_targets/overlay.rs", "fn f() { policy::x(); }\n")
+        self.c1 = self.commit("one")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def commit(self, msg):
+        sh(self.root, "git", "add", "-A")
+        sh(self.root, "git", "commit", "-qm", msg)
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, capture_output=True, text=True).stdout.strip()
+
+    def fp(self, target, rev):
+        return hours.Repo(self.code).fingerprint(target, rev)
+
+    def test_a_change_in_a_crate_reaches_only_targets_that_depend_on_it(self):
+        write(self.code, "crates/policy/src/lib.rs", "// v2\n")
+        c2 = self.commit("policy")
+        self.assertEqual(self.fp("canon", self.c1), self.fp("canon", c2))
+        self.assertNotEqual(self.fp("overlay", self.c1), self.fp("overlay", c2))
+
+    def test_a_change_in_a_transitive_dependency_makes_hours_stale(self):
+        write(self.code, "crates/netguard/src/lib.rs", "// v2\n")
+        c2 = self.commit("netguard")
+        self.assertNotEqual(self.fp("overlay", self.c1), self.fp("overlay", c2), "policy depends on netguard")
+
+    def test_dev_dependencies_and_unrelated_files_do_not(self):
+        write(self.code, "crates/audit/src/lib.rs", "// v2\n")
+        write(self.code, "crates/policy/tests/t.rs", "// a test\n")
+        write(self.code, "README.md", "docs\n")
+        c2 = self.commit("unrelated")
+        self.assertEqual(self.fp("overlay", self.c1), self.fp("overlay", c2))
+
+    def test_the_target_and_the_packages_it_reaches_are_part_of_the_fingerprint(self):
+        write(self.code, "tests/fuzz/fuzz_targets/canon.rs", "use netguard::canon; // stronger oracle\n")
+        c2 = self.commit("oracle")
+        write(self.code, "tests/fuzz/Cargo.lock", lock(serde="1.0.1"))
+        c3 = self.commit("serde")
+        self.assertNotEqual(self.fp("canon", self.c1), self.fp("canon", c2))
+        self.assertNotEqual(self.fp("canon", c2), self.fp("canon", c3), "netguard reaches serde")
+        self.assertIsNone(self.fp("missing", c3))
+
+    def test_a_lockfile_change_the_target_cannot_reach_does_not(self):
+        write(self.code, "tests/fuzz/Cargo.lock", lock(rand="0.9.0"))
+        write(self.code, "tests/fuzz/Cargo.toml", '[dependencies]\nnetguard = { path = "../../crates/netguard" }\n'
+              '\n[[bin]]\nname = "canon"\n[[bin]]\nname = "new_target"\n')
+        c2 = self.commit("unrelated dependency, new target")
+        self.assertEqual(self.fp("canon", self.c1), self.fp("canon", c2))
+
+    def test_feature_choices_in_the_fuzz_crate_are_part_of_the_fingerprint(self):
+        write(self.code, "tests/fuzz/Cargo.toml", '[dependencies]\nnetguard = { path = "../../crates/netguard", '
+              'features = ["x"] }\n\n[[bin]]\nname = "canon"\n')
+        c2 = self.commit("features")
+        self.assertNotEqual(self.fp("canon", self.c1), self.fp("canon", c2))
+
+    def test_report_counts_only_the_current_fingerprint(self):
+        write(self.code, "crates/policy/src/lib.rs", "// v2\n")
+        c2 = self.commit("policy")
+        recs = [
+            {"run": 1, "sha": self.c1, "target": "overlay", "seconds": 20 * 3600, "exit": 0},
+            {"run": 2, "sha": c2, "target": "overlay", "seconds": 7200, "exit": 0},
+            {"run": 1, "sha": self.c1, "target": "canon", "seconds": 20 * 3600, "exit": 0},
+            {"run": 2, "sha": c2, "target": "canon", "seconds": 5 * 3600, "exit": 0},
+        ]
+        rep = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2)["targets"]}
+        self.assertEqual(rep["overlay"]["counted_s"], 7200)
+        self.assertEqual(rep["overlay"]["stale_s"], 20 * 3600)
+        self.assertFalse(rep["overlay"]["meets_24h"])
+        self.assertEqual(rep["canon"]["counted_s"], 25 * 3600)
+        self.assertTrue(rep["canon"]["meets_24h"])
+
+    def test_a_crash_on_current_code_fails_and_an_old_one_does_not(self):
+        write(self.code, "crates/netguard/src/lib.rs", "// fixed\n")
+        c2 = self.commit("fix")
+        recs = [{"run": 1, "sha": self.c1, "target": "canon", "seconds": 60, "exit": 1},
+                {"run": 2, "sha": c2, "target": "canon", "seconds": 30 * 3600, "exit": 0}]
+        rep = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2)["targets"]}
+        self.assertTrue(rep["canon"]["meets_24h"])
+        recs.append({"run": 3, "sha": c2, "target": "canon", "seconds": 60, "exit": 1})
+        rep = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2)["targets"]}
+        self.assertEqual(rep["canon"]["crashes"], [3])
+        self.assertFalse(rep["canon"]["meets_24h"])
+
+    def test_hours_carry_over_only_with_a_rationale_and_an_author(self):
+        write(self.code, "crates/policy/src/lib.rs", "// v2\n")
+        c2 = self.commit("policy")
+        old, new = self.fp("overlay", self.c1), self.fp("overlay", c2)
+        recs = [{"run": 1, "sha": self.c1, "target": "overlay", "seconds": 30 * 3600, "exit": 0}]
+        for carry, want in [([], 0), ([{"target": "overlay", "from": old, "to": new, "rationale": ""}], 0),
+                            ([{"target": "overlay", "from": old, "to": new, "rationale": "r", "by": "owner"}], 30 * 3600)]:
+            rep = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2, carry)["targets"]}
+            self.assertEqual(rep["overlay"]["carried_s"], want, carry)
+
+    def test_log_lines_parse_and_the_echo_template_does_not(self):
+        log = ('fuzz (canon)\tFuzz\t2026Z echo "$t: ${ran} s this run (exit $status), ..."\n'
+               "fuzz (canon)\tFuzz\t2026Z canon: 7201 s this run (exit 0), 166 h 13 min in total\n"
+               "fuzz (jwt)\tFuzz\t2026Z jwt: 12 s this run (exit 1), 0 h 0 min in total\n")
+        self.assertEqual(hours.parse_log(log), [("canon", 7201, 0), ("jwt", 12, 1)])
+
+
+if __name__ == "__main__":
+    unittest.main()

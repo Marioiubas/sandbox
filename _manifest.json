@@ -5479,5 +5479,29 @@
       "cross-authority conformance"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-073 Fuzzing Hours Attributed to the Code They Exercised.md",
+    "title": "ADR-073 Fuzzing Hours Attributed to the Code They Exercised",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 17: a per-run fuzzing ledger counts hours only on each target's current fingerprint; backfill shows 74 of ~3,470 h on current main, so E1 carry-over needs per-target rationales; Chronos lease counterexamples mapped to host regression tests.",
+    "links_to": [
+      "M4 Release-Gate Evidence Matrix",
+      "M4 Harden and Ship",
+      "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
+      "ADR-071 Expiring Leases for Cross-Host Fencing",
+      "ADR-072 Deny Precedence Across Policy Layers",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-073",
+      "Phase 17",
+      "fuzz-hours ledger",
+      "fuzzing hours attribution",
+      "continuous adversarial assurance"
+    ],
+    "sources": []
   }
 ]

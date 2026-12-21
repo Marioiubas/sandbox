@@ -32,6 +32,20 @@ python3 eval/campaigns/campaign.py collect /tmp/fz-out --bundle /tmp/fz --out re
 
 **Carrying hours over.** Hours stop counting for any parser whose code changes after the bundle's commit, unless someone gives a coverage rationale for that change (M4 E1). The report repeats this rule.
 
+## Which hours count (ADR-073)
+
+The nightly workflow's per-target total never resets, so it cannot say which hours ran on today's code. `hours.py` ties each run to its commit:
+
+```bash
+python3 eval/campaigns/hours.py fetch --repo Marioiubas/sandbox --ledger eval/campaigns/ledger/fuzz-nightly.jsonl
+python3 eval/campaigns/hours.py report --ledger eval/campaigns/ledger/fuzz-nightly.jsonl --at origin/main
+```
+
+- `fetch` reads each nightly run's per-target line and commit from the run logs and merges them into the ledger. **Logs expire after 90 days**, so fetch and commit the ledger at least that often; hours whose logs have expired cannot be attributed and do not count.
+- `report` counts, per target, only runs whose commit has the same **fingerprint** as the commit asked about. The fingerprint covers the target's source, the fuzz crate's dependency lines, and every package the target reaches in `tests/fuzz/Cargo.lock`. Workspace crates count by their `src/` and `Cargo.toml`; other packages by version and checksum. For stale hours it names the components that changed: that is what a coverage rationale must address.
+- The fingerprint works at crate level, which is coarse on purpose. It may discard hours a reviewer would keep, never the reverse.
+- Hours carry across fingerprints only through an entry a person writes in a carry-over file (`--carry`, entries `{target, from, to, rationale, by}`). The script never writes one.
+
 ## Conformance
 
 ```bash
@@ -54,3 +68,4 @@ python3 eval/campaigns/campaign.py compare /tmp/cs-out
 - They do not install ComputeMesh, start workers, or choose machines.
 - They do not upload results anywhere.
 - They do not sign the records: signing waits for G-CRYPTO, like every other Sandbox artifact.
+- `hours.py` decides nothing either: its report is an evidence record for the M4 matrix.

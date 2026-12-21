@@ -30,6 +30,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 14 | Crash-safe filesystem and session recovery | ADR-070 | proposal (PR 17, draft) | ADR-070 "Residual windows"; `launcher::placeholders` |
 | 15 | Cross-host fencing: expiring leases the host enforces; per-host exclusion kept apart from the scheduler's cluster-wide authority | ADR-071 | proposal (stacked on PR 17, draft); ComputeMesh and Chronos sides are draft PRs awaiting their owners | [contracts/execution-v1](contracts/execution-v1/README.md) "Leases across hosts" |
 | 16 | Cross-authority policy conformance (Sandbox side): deny precedence across layers; synthetic fixtures for deny precedence and unavailable authorities | ADR-072 | proposal (stacked on PR 18, draft); AegisQ, IntelligenceOS and CodeProof review not yet done; transformation enforcement stays gated | [contracts/restrictions-v2](contracts/restrictions-v2/README.md) §2, §8 |
+| 17 | Continuous adversarial assurance, the part needing no new compute: fuzzing hours attributed per commit and fingerprint; Chronos lease counterexamples mapped to host regressions | ADR-073 | proposal (stacked on PR 19, draft); 24 h campaigns need owner-authorized compute; CodeProof regression evidence not started | [eval/campaigns](../eval/campaigns/README.md) "Which hours count" |
 
 ## Roadmap deliverables
 

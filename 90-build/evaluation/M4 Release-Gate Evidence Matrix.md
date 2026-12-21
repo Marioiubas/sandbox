@@ -7,8 +7,8 @@ tags: [sandbox/build, eval, topic/evaluation, topic/supply-chain, milestone/m4]
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
-summary: "The current evidence for each M4 release gate (E1-E9), including the parsers and interfaces added after the milestone was written (exec contract, restriction overlay, MCP tool rules, evidence export). As of 2026-12-20, M4 is NOT met: hard gates E6 and E7 have not started, E2 lacks category 12, E9 lacks notarisation and a published release, and E1 is short on two targets."
+updated: 2026-12-21
+summary: "The current evidence for each M4 release gate (E1-E9), including the parsers and interfaces added after the milestone was written (exec contract, restriction overlay, MCP tool rules, evidence export). As of 2026-12-20, M4 is NOT met: hard gates E6 and E7 have not started, E2 lacks category 12, E9 lacks notarisation and a published release, and E1 is short: on 2026-12-21 per-commit attribution (ADR-073) found at most 14 attributable hours per target on current main, so every 24 h row needs a coverage rationale."
 related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[External Security Review Package]]"]
 sources: []
 ---
@@ -48,6 +48,10 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | governance (new) | 0 | **no** | managed governance parser ([[ADR-066 Managed Governance and Approval Rules]]) |
 | audit_proofs (new) | 0 | **no** | tree-head, inclusion and consistency parsers and the RFC 9162 verifiers ([[ADR-067 Merkle Proofs over the Audit Log]]); 60 s local smoke clean (3.4M runs) |
 | receipt (new) | 0 | **no** | receipt and checkpoint parsers ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]); 60 s local smoke clean (5.75M runs); 2026-12-20 local 15 min × 3 workers clean, no crash artifacts (does not count toward 24 h) |
+
+**Attribution by commit (2026-12-21, [[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]).** The totals above are running sums that never reset, so they include hours run on older code. `eval/campaigns/hours.py` rebuilt a per-run ledger from the 65 retained nightly runs and counted, at `origin/main` `f489c66`, only hours whose commit has the target's current fingerprint: the target, plus every crate and package it reaches in the fuzz lockfile.
+- **Result: 74 h counted across all targets; none reaches 24 h.** Most hours ran on `2661951` (October) and `1893840` (2026-12-15). Since then `audit`, `policy`, `l7`, `execspec` and `creds` changed, and the serde, tokio, rusqlite and rustls packages moved.
+- **Until a person writes a coverage rationale per target against the listed changes, the "yes" rows above are not supported by attributable evidence.** E1 stays **short**. The tool does not write rationales and does not decide; this note records it.
 
 **The 2026-12-15 `sentinel` finding** (run 49653632051) was a defect in the fuzz target's oracle, not in the product.
 - The oracle counted overlapping occurrences of the sentinel.
@@ -145,3 +149,4 @@ The code they describe is built and tested with fakes, as each note's build log 
 - 2026-12-21: Phase 12 — new `audit_proofs` target (0 h).
 - 2026-12-21: Phase 13 — `exec_request` gains the ADR-068 `fence` field and its bounds oracle; its hours restart (no coverage rationale is claimed).
 - 2026-12-20: local 15-minute, 3-worker runs of `restrictions`, `receipt` and `accelerators` (Apple M4): all clean, no crash artifacts. Per-target run counts were not kept, because the concurrent runs shared worker log names. These runs do not count toward the 24 h gate.
+- 2026-12-21: Phase 17 — per-commit attribution of nightly hours ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]): 74 h on current fingerprints; the 24 h rows need per-target rationales. `restrictions` gains the `allows_host` oracle (ADR-072); its hours restart.

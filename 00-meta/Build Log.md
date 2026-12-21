@@ -877,3 +877,15 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Not done.** The joint review by AegisQ, IntelligenceOS and CodeProof. Transformation enforcement stays gated.
 - **Phase 15.** PR 18 passed CI on Linux and macOS; the macOS 26 failure on its first run was a timing flake in `m6_console`, fixed.
 
+### 2026-12-21: Phase 17, fuzzing hours attributed to the code they exercised (ADR-073)
+
+- **Finding.** The nightly per-target totals (126-166 h) never reset, so they counted hours run on older code. Rebuilt a per-run ledger from 65 retained nightly runs (1,769 records, about 3,473 h). Counted only runs whose commit shares the target's current fingerprint (the target, plus the crates and packages it reaches in the fuzz lockfile). Result at `origin/main` `f489c66`: **74 h in all, no target at 24 h**. E1 carry-over needs per-target rationales by a person; the matrix now says so.
+- **Built.**
+  - `eval/campaigns/hours.py` (`fetch`, `report`; carry-over only from a person's entry);
+  - `test_hours.py` (10 tests, run in CI); negative control: without the dependency walk, 2 fail;
+  - the committed ledger;
+  - the `allows_host` oracle in the `restrictions` fuzz target (60 s local, clean).
+- **Chronos.** The lease counterexamples are mapped: the host-enforceable ones (`rule+fences-only`, revival) to `m15_leases` tests; `early-reassign`, `skew-beyond-bound` and the unchecked receiver are outside the host.
+- **Not done.** 24 h campaigns (owner compute), CodeProof regression evidence, the rationales themselves.
+- **Phase 16.** PR 19 CI green.
+
