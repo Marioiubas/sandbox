@@ -13,9 +13,14 @@
 //!
 //! Anything else at that path (an empty directory the user made after a
 //! crash, a symlink, a file of the same content) is a different object and
-//! is left. In recovery, a placeholder that any process still has a mount
-//! on is left too, and retried at the next start; if mounts cannot be
-//! read, nothing is removed.
+//! is left.
+//!
+//! In recovery nothing is removed while a sandbox of this broker may still
+//! run ([`sandboxes_alive`]), nor a placeholder that a process visibly has
+//! a mount on ([`mounts`]); those are retried later. The first is the
+//! evidence relied on: on Ubuntu 24.04 a running sandbox's `mountinfo`
+//! cannot be read by its own user (seen on CI), so mounts alone cannot
+//! show that none is left.
 
 use crate::fs_compile::{ROOT_DENY_ENTRY, ROOT_DENY_WRITE, placeholder_file};
 use serde::{Deserialize, Serialize};
@@ -286,39 +291,77 @@ pub(crate) fn mount_points(mountinfo: &str) -> impl Iterator<Item = PathBuf> + '
     mountinfo.lines().filter_map(|l| l.split(' ').nth(4)).map(unescape)
 }
 
-/// Every mount point in every mount namespace of this user's processes.
-/// `None` if a process of this user could not be inspected: then no
-/// placeholder is removed. Other users' processes cannot hold this
-/// daemon's sandboxes.
+/// The mount points of every mount namespace whose `mountinfo` this user
+/// can read. Supplementary: a namespace that cannot be read adds nothing.
 #[cfg(target_os = "linux")]
-pub(crate) fn mounts() -> Option<Mounts> {
-    // SAFETY: geteuid(2) cannot fail.
-    let me = unsafe { libc::geteuid() };
+pub(crate) fn mounts() -> Mounts {
     let mut all = Mounts::new();
     let mut seen_ns = BTreeSet::new();
-    for e in std::fs::read_dir("/proc").ok()?.flatten() {
-        if !e.file_name().as_bytes().iter().all(u8::is_ascii_digit) {
-            continue;
-        }
-        let dir = e.path();
-        let Ok(owner) = std::fs::metadata(&dir).map(|m| m.uid()) else { continue };
+    for dir in proc_pids() {
         if let Ok(ns) = std::fs::read_link(dir.join("ns/mnt"))
             && !seen_ns.insert(ns)
         {
             continue;
         }
-        match std::fs::read_to_string(dir.join("mountinfo")) {
-            Ok(s) => all.extend(mount_points(&s)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) if owner == me => return None,
-            Err(_) => {}
+        if let Ok(s) = std::fs::read_to_string(dir.join("mountinfo")) {
+            all.extend(mount_points(&s));
         }
     }
-    Some(all)
+    all
+}
+
+#[cfg(target_os = "linux")]
+fn proc_pids() -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().as_bytes().iter().all(u8::is_ascii_digit))
+        .map(|e| e.path())
+}
+
+/// Whether a sandbox of this broker may still run: a process of this user
+/// with an argument under `sessions` (this broker's sessions directory).
+/// Every Linux sandbox's `bwrap`, outside and as the namespace's init,
+/// carries its session's socket path there; when both are gone, the
+/// kernel has ended everything in the sandbox. `None` if `/proc` or a
+/// process of this user cannot be read: then nothing is removed.
+#[cfg(target_os = "linux")]
+pub fn sandboxes_alive(sessions: &Path) -> Option<bool> {
+    // SAFETY: geteuid(2) cannot fail.
+    let me = unsafe { libc::geteuid() };
+    std::fs::read_dir("/proc").ok()?;
+    for dir in proc_pids() {
+        let Ok(owner) = std::fs::metadata(&dir).map(|m| m.uid()) else { continue };
+        if owner != me {
+            continue;
+        }
+        match std::fs::read(dir.join("cmdline")) {
+            Ok(argv) => {
+                if argv.split(|b| *b == 0).any(|a| Path::new(OsStr::from_bytes(a)).starts_with(sessions)) {
+                    return Some(true);
+                }
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(false)
 }
 
 /// Seatbelt makes no placeholders and no mounts.
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn mounts() -> Option<Mounts> {
-    Some(Mounts::new())
+pub(crate) fn mounts() -> Mounts {
+    Mounts::new()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn sandboxes_alive(_sessions: &Path) -> Option<bool> {
+    Some(false)
+}
+
+/// What recovery may act on: the mounts seen, if no sandbox of this broker
+/// may still run; `None` (remove nothing) otherwise.
+pub(crate) fn evidence(sessions: &Path) -> Option<Mounts> {
+    (sandboxes_alive(sessions) == Some(false)).then(mounts)
 }

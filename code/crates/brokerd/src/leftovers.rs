@@ -110,7 +110,7 @@ pub fn sweep_all(dirs: &BrokerDirs) -> Swept {
 
 /// Also starts journaling this daemon's placeholders.
 fn recover_placeholders(dirs: &BrokerDirs, swept: &mut Swept) {
-    let r = launcher::placeholders::recover(&placeholder_journal(dirs));
+    let r = launcher::placeholders::recover(&placeholder_journal(dirs), &dirs.sessions_dir());
     swept.placeholders = r.removed;
     swept.placeholders_kept = r.kept;
 }

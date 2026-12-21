@@ -34,13 +34,16 @@ struct State {
     journal: Option<PathBuf>,
     /// Entries an earlier daemon left that could not be removed yet.
     inherited: Vec<Entry>,
+    /// This broker's sessions directory (see [`recovery::sandboxes_alive`]).
+    sessions: Option<PathBuf>,
 }
 
 /// The placeholders of one daemon. Tests use their own.
 #[derive(Default)]
 pub(crate) struct Registry(Mutex<State>);
 
-static GLOBAL: Registry = Registry(Mutex::new(State { held: BTreeMap::new(), journal: None, inherited: Vec::new() }));
+static GLOBAL: Registry =
+    Registry(Mutex::new(State { held: BTreeMap::new(), journal: None, inherited: Vec::new(), sessions: None }));
 
 impl Registry {
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -162,28 +165,26 @@ pub fn release(p: &Path) {
 
 /// At daemon start, once the sessions an earlier daemon left are stopped
 /// and before any session launches: remove the placeholders the journal at
-/// `journal` lists that are still exactly what was created and that no
-/// process has a mount on, keep the rest journaled for the next start, and
-/// journal this daemon's placeholders there from now on.
-pub fn recover(journal: &Path) -> Recovered {
-    let mounts = recovery::mounts();
-    GLOBAL.recover(journal, mounts.as_ref())
+/// `journal` lists that are still exactly what was created, unless a
+/// sandbox of this broker (one with an argument under `sessions`) may still
+/// run or a process visibly has a mount on one; keep the rest journaled for
+/// later; and journal this daemon's placeholders there from now on.
+pub fn recover(journal: &Path, sessions: &Path) -> Recovered {
+    let evidence = recovery::evidence(sessions);
+    GLOBAL.lock().sessions = Some(sessions.to_path_buf());
+    GLOBAL.recover(journal, evidence.as_ref())
 }
 
-/// Whether the mount scan recovery relies on sees a mount on `p` in any
-/// mount namespace of this user's processes; `None` if it cannot tell.
-/// For diagnostics and the conformance suite.
-pub fn mounted(p: &Path) -> Option<bool> {
-    recovery::mounts().map(|m| m.contains(p))
-}
+pub use recovery::sandboxes_alive;
 
 /// While the daemon runs and as it exits: try again the placeholders
 /// [`recover`] left in place (a sandbox of the crashed daemon was still
 /// ending). Reads mounts only when some are waiting.
 pub fn retry_kept() -> Recovered {
-    if !GLOBAL.has_kept() {
+    let sessions = GLOBAL.lock().sessions.clone();
+    let Some(sessions) = sessions.filter(|_| GLOBAL.has_kept()) else {
         return Recovered::default();
-    }
-    let mounts = recovery::mounts();
-    GLOBAL.retry_kept(mounts.as_ref())
+    };
+    let evidence = recovery::evidence(&sessions);
+    GLOBAL.retry_kept(evidence.as_ref())
 }

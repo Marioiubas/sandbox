@@ -8,7 +8,7 @@ status: proposal
 confidence: medium
 created: 2026-12-21
 updated: 2026-12-21
-summary: "Roadmap Phase 14. A daemon starting after a crash removes the Linux placeholders the crashed daemon journaled only if each is still the very object created (device, inode and change time, under a parent of the same device and inode), reached without following any symlink. It also skips any placeholder a process still has a mount on, and removes nothing if mounts cannot be read. Kept entries stay journaled and are retried while the daemon runs and at the next start. The same identity check applies at normal teardown. Residual windows are listed."
+summary: "Roadmap Phase 14. A daemon starting after a crash removes the Linux placeholders the crashed daemon journaled only if each is still the very object created (device, inode and change time, under a parent of the same device and inode), reached without following any symlink. It removes nothing while any sandbox of this broker may still run (seen by its arguments), and skips any placeholder a process visibly has a mount on. Kept entries stay journaled and are retried while the daemon runs and at the next start. The same identity check applies at normal teardown. Residual windows are listed."
 related: ["[[ADR-069 Shared Placeholders for Concurrent Sessions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[I5 Config Outside Writable Mounts]]", "[[Filesystem Control and Rollback]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
@@ -42,10 +42,11 @@ PR 17's first version journaled placeholder paths. A starting daemon then remove
   - A file's content is checked through a descriptor whose identity is checked again.
   - The name is removed relative to the opened parent with `unlinkat`. A directory is removed only if it is empty.
 - **The same check at teardown.** A live session's release removes the placeholder only if it is still the object that was created.
-- **Mounted placeholders are kept.** Recovery scans `/proc/*/mountinfo` once per mount namespace of this user's processes.
-  - A placeholder that any of them has a mount on is kept.
-  - If a process of this user cannot be inspected, nothing is removed.
+- **Nothing is removed while a sandbox may still run.** Every Linux sandbox's `bwrap` (the outer process and the namespace's init) has its session's socket path, under this broker's sessions directory, in its arguments. When both are gone, the kernel has ended everything in the sandbox.
+  - Recovery reads `/proc/*/cmdline` of this user's processes. If any has an argument under the sessions directory, or if one cannot be read, nothing is removed.
+  - Otherwise, `/proc/*/mountinfo` is also read where readable, once per mount namespace, and a placeholder that any process has a mount on is kept. This is supplementary.
   - Kept entries stay journaled. They are retried every 2 s while the daemon runs, again when it exits, and at the next start.
+  - Why arguments and not mounts: the first CI run on Ubuntu 24.04 showed that this user cannot read a running sandbox's `mountinfo`, so mounts alone cannot show that no sandbox is left (`m13_fencing`'s positive control, 2026-12-21).
 - **Only protected names.** Only a journaled path that names a protected entry, has no `.` or `..` components and is absolute is ever considered.
 - **The journal.** It is versioned (`v: 1`) and lives in the state directory, outside every mount. It is written to a 0600 temporary file that is renamed into place, and it is removed when empty. A missing, corrupt or unknown journal removes nothing.
 
@@ -54,7 +55,7 @@ PR 17's first version journaled placeholder paths. A starting daemon then remove
 These remain, and are stated here so that no one claims more:
 1. **Same inode, same clock tick.** An object recreated at the same path, on the same reused inode, within one tick of the kernel's coarse clock, cannot be told from the placeholder. Only an empty directory or a file holding exactly `.\n` (or nothing, for `config.worktree`) could be removed this way.
 2. **Check, then unlink.** A process that renames a different object into place between the identity check and `unlinkat` could have that object removed. A directory is still removed only if empty. At recovery, the crashed daemon's sessions have already been stopped.
-3. **Processes the scan cannot see.** A process listed as another user's (for example one that is not dumpable) is not inspected. The first line of defence is that on Linux a sandbox dies with its daemon (`--die-with-parent`); the scan is a second line. CI checks that the scan sees a running sandbox's mount (`m13_fencing`).
+3. **Processes the scan cannot see.** A sandbox process listed as another user's (for example one that is not dumpable) is not inspected. The first line of defence is that on Linux a sandbox dies with its daemon (`--die-with-parent`); the argument scan is the second. CI checks that the scan sees running sandboxes, and stops seeing them once they end (`m13_fencing`).
 4. **Unjournaled placeholders.** A crash between creating a placeholder and journaling it, or a failed journal write, leaves that placeholder behind. That is the safe direction: it is never someone else's data, and it stays read-only to later sessions.
 5. **Exclusion is per host.** Old and new workloads are kept apart on one host by ADR-063's sweeps and ADR-068's fences. Cluster-wide exclusion is Phase 15's subject and is not claimed here.
 
@@ -84,9 +85,10 @@ Unit tests are in `launcher::placeholders::tests`. Each uses its own registry, a
 - `a_journaled_path_that_names_no_protected_entry_is_never_removed`.
 - `mountinfo_mount_points_are_decoded`.
 - `the_mount_scan_sees_this_processs_mounts` (Linux): `/proc` is seen and a temporary directory is not.
+- `a_process_with_an_argument_under_the_sessions_directory_counts_as_a_sandbox` (Linux): a process is seen while it runs and not once it is gone.
 
 End to end, on Linux:
-- `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` checks that the mount scan sees a running sandbox's mount on the placeholder, and sees none once all sessions end.
+- `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` checks that running sandboxes are seen by their arguments, and are no longer seen once every session ends.
 - `m8_lifecycle`'s two crash-then-next-attempt scenarios check that no placeholder is left after the next attempt ends.
 
 ### Negative controls
@@ -110,3 +112,4 @@ Each defence was broken on purpose and the tests rerun on macOS (2026-12-21):
 - 2026-12-21: built on `phase13c-placeholder-sweep` (PR 17, draft).
   - On macOS: `cargo test -p launcher --lib` (44 passed); clippy `-D warnings` clean for macOS and for `x86_64-unknown-linux-gnu`.
   - The Linux end-to-end tests run on CI.
+- 2026-12-21: the first CI run of the rework failed on Ubuntu 24.04. `m13_fencing`'s positive control found that the mount scan could not read a running sandbox's `mountinfo` (it returned `None`). Recovery failed safe (it removed nothing), but it could not have cleaned up while any process of the user was unreadable. The evidence recovery relies on is now the sandboxes' arguments (`sandboxes_alive`), and mounts are supplementary.

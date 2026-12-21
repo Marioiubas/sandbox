@@ -237,12 +237,33 @@ fn mountinfo_mount_points_are_decoded() {
     assert_eq!(recovery::unescape("/a\\134b\\011"), PathBuf::from("/a\\b\t"));
 }
 
-/// Positive and negative control for the mount scan this daemon relies on.
+/// Positive and negative control for the supplementary mount scan.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_mount_scan_sees_this_processs_mounts() {
-    let m = recovery::mounts().expect("this user's processes can be inspected");
+    let m = recovery::mounts();
     assert!(m.contains(Path::new("/proc")));
     let d = tempfile::tempdir().unwrap();
     assert!(!m.contains(d.path()));
+}
+
+/// Positive and negative control for the evidence recovery relies on: a
+/// process of this user with an argument under the sessions directory.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_process_with_an_argument_under_the_sessions_directory_counts_as_a_sandbox() {
+    let d = tempfile::tempdir().unwrap();
+    let sessions = d.path().join("run/s");
+    assert_eq!(sandboxes_alive(&sessions), Some(false));
+    // `sh -c 'sleep 30' sh <path>`: the path is in argv, sh ignores it.
+    let sock = sessions.join("abc/data.sock");
+    let mut child = std::process::Command::new("sh").args(["-c", "sleep 30", "sh"]).arg(&sock).spawn().unwrap();
+    let seen = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        sandboxes_alive(&sessions) == Some(true)
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(seen, "a process whose argv names the sessions directory is seen");
+    assert_eq!(sandboxes_alive(&sessions), Some(false));
 }

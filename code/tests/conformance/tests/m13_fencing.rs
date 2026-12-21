@@ -240,9 +240,10 @@ fn concurrent_sessions_in_one_workspace_share_placeholders() {
         panic!("pb did not start: {:?}", lab.result(pb));
     }
     assert!(mcp.is_dir(), "the placeholder is there");
-    // The evidence crash recovery relies on (ADR-070): the daemon's user can
-    // see a running sandbox's mount on the placeholder.
-    assert_eq!(launcher::placeholders::mounted(&mcp), Some(true), "the mount scan sees the sandbox's mount");
+    // The evidence crash recovery relies on (ADR-070): a running sandbox is
+    // seen by its arguments under this broker's sessions directory.
+    let sessions = lab.h.home.path().join("run/s");
+    assert_eq!(launcher::placeholders::sandboxes_alive(&sessions), Some(true), "running sandboxes are seen");
     lab.finish("pa");
     let ra = lab.result(pa);
     assert_eq!(ra.state, State::Succeeded, "{ra:?}");
@@ -265,5 +266,9 @@ fn concurrent_sessions_in_one_workspace_share_placeholders() {
         assert_eq!(r.state, State::Succeeded, "{r:?}");
     }
     assert!(!mcp.exists(), "the last session removed it");
-    assert_eq!(launcher::placeholders::mounted(&mcp), Some(false));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while launcher::placeholders::sandboxes_alive(&sessions) != Some(false) {
+        assert!(Instant::now() < deadline, "sandboxes still seen after every session ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }

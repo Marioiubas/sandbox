@@ -858,3 +858,4 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Residual windows.** Listed in ADR-070: an object recreated on the same inode within one coarse clock tick; a rename between the identity check and the unlink; processes the scan cannot see; unjournaled placeholders. Cross-host exclusion is not claimed.
 - **Roadmap.** Phases 14–23 were added as proposals, following the owner's directive.
 - **PR.** PR 17 stays a draft.
+- **CI finding.** On Ubuntu 24.04 the mount scan could not read a running sandbox's `mountinfo`. Recovery now relies on the sandboxes' arguments under the sessions directory (`sandboxes_alive`), with positive and negative controls on Linux. Mounts are supplementary.
