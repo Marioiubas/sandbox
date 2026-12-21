@@ -27,6 +27,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 11 | Enterprise governance: managed rules for sessions and approvals | ADR-066 | built (merged, PR 13); signed governance waits for G-CRYPTO, multi-party approval for a remote mode | [policy-reference.md](policy-reference.md), "Managed governance" |
 | 12 | Verifiable audit: Merkle proofs over the audit log | ADR-067 | built (merged, PR 14); heads and proofs unsigned until G-CRYPTO | [contracts/receipt-v1](contracts/receipt-v1/README.md), "Merkle proofs" |
 | 13 | Attempt fencing for scheduled workloads | ADR-068, ADR-069 | built (merged, PR 15; shared Linux placeholders, PR 16); opt-in per request, per host | [contracts/execution-v1](contracts/execution-v1/README.md), "Attempt fencing" |
+| 14 | Crash-safe filesystem and session recovery | ADR-070 | proposal (PR 17, draft) | ADR-070 "Residual windows"; `launcher::placeholders` |
 
 ## Roadmap deliverables
 
@@ -48,6 +49,22 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | Managed governance and approval rules | ADR-066; `m11_governance` |
 | Merkle tree heads, inclusion and consistency proofs | ADR-067; `m12_proofs` |
 | Attempt fencing (the lifecycle model's H1 and H3) | ADR-068; `m13_fencing` |
+
+## Proposed next phases (owner directive, 2026-12-21)
+
+These are proposals. None is approved for release, and each states what it depends on.
+
+| Phase | Milestone | Priority | Depends on |
+|---|---|---|---|
+| 15 | Distributed workload fencing: a versioned contract that keeps per-host exclusion separate from cluster-wide authority. External effects must check fences themselves. | P0 | Joint design with ComputeMesh and Chronos |
+| 16 | Cross-authority policy conformance: synthetic fixtures for deny precedence, obligations and unavailable authorities. Real transformation enforcement stays gated. | P0 | AegisQ, IntelligenceOS and CodeProof joint review |
+| 17 | Continuous adversarial assurance: 24 h fuzzing, Chronos counterexamples, and CodeProof regression evidence. | P0 | Owner-authorized isolated compute |
+| 18 | Hard isolation backend: a research prototype comparing an established microVM with gVisor, behind `broker.exec/v1`, with no silent downgrade. | P0 | Linux KVM hosts |
+| 19 | Tenant and workload isolation. | P1 | NeuralSurgeon |
+| 20 | Fleet governance and revocation. | P1 | Authenticated remote principals |
+| 21 | Authenticated execution evidence. | P1 | G-CRYPTO |
+| 22 | Accelerator isolation (research only). | P2 | Constellation; physical validation; independent review |
+| 23 | Enterprise release qualification. | P1 | The external review, signing and the owner |
 
 ## What remains open
 

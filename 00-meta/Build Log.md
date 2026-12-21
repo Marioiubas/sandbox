@@ -836,7 +836,25 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Crash sweep.**
   - The daemon journals the placeholders it holds in `state/placeholders.json`.
   - A daemon starting after a crash first stops the sessions the crashed one left. It then removes the journaled placeholders that still name a protected entry and are still exactly a placeholder.
-  - This closes ADR-069's crash limit.
+  - This was the first version. It was reworked the same day into [[ADR-070 Crash-Safe Placeholder Recovery]] (see below).
 - **Tests.**
   - `launcher::placeholders::tests::a_crashed_daemons_placeholders_are_swept`;
   - `m8_lifecycle::chronos_daemon_crash_restart_next_attempt` and `chronos_daemon_and_cli_crash_then_next_attempt`, which now check (on Linux) that no placeholder is left after the next attempt ends.
+
+### 2026-12-21: Phase 14, crash-safe placeholder recovery (ADR-070)
+
+- **Why.** A source review of PR 17's first crash sweep raised three concerns, and the code confirmed each:
+  - it matched placeholders by path and content, so an empty directory a user made after the crash looked the same;
+  - it followed symlinks in ancestors;
+  - on Linux it never checked whether a sandbox of the crashed daemon still had a mount on the placeholder.
+- **What.**
+  - Journal entries record the placeholder's device, inode and change time, and its parent's device and inode.
+  - Removal opens every ancestor with `O_NOFOLLOW`, re-checks identity and removes relative to the opened parent. Teardown uses the same check.
+  - Recovery keeps any placeholder a process of this user has a mount on, and removes nothing if mounts cannot be read. Kept entries stay journaled and are retried every 2 s, at exit and at the next start.
+- **Tests.**
+  - Eleven unit tests in `launcher::placeholders::tests`.
+  - Negative controls: each of the four defences was broken on purpose, and the tests that should fail did (recorded in ADR-070).
+  - A Linux positive control in `m13_fencing`: the mount scan sees a running sandbox's mount.
+- **Residual windows.** Listed in ADR-070: an object recreated on the same inode within one coarse clock tick; a rename between the identity check and the unlink; processes the scan cannot see; unjournaled placeholders. Cross-host exclusion is not claimed.
+- **Roadmap.** Phases 14–23 were added as proposals, following the owner's directive.
+- **PR.** PR 17 stays a draft.

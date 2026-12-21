@@ -5393,12 +5393,13 @@
     "title": "ADR-069 Shared Placeholders for Concurrent Sessions",
     "type": "decision",
     "section": "decisions",
-    "summary": "Linux placeholders for missing protected names are reference-counted across the daemon's sessions and removed only by the last session holding them, fixing a launch failure, a possible loss of the read-only cover, and a writable .git placeholder when two sessions share a workspace; a daemon starting after a crash removes the placeholders the crashed one journaled.",
+    "summary": "Linux placeholders for missing protected names are reference-counted across the daemon's sessions and removed only by the last session holding them, fixing a launch failure, a possible loss of the read-only cover, and a writable .git placeholder when two sessions share a workspace.",
     "links_to": [
       "ADR-046 Git Redirection and Shared Agent State Are Not Writable",
       "ADR-068 Attempt Fencing for Scheduled Workloads",
       "I5 Config Outside Writable Mounts",
       "Filesystem Control and Rollback",
+      "ADR-070 Crash-Safe Placeholder Recovery",
       "MOC Decisions"
     ],
     "source_hints": [],
@@ -5406,6 +5407,29 @@
       "ADR-069",
       "shared placeholders",
       "placeholder reference counting"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-070 Crash-Safe Placeholder Recovery.md",
+    "title": "ADR-070 Crash-Safe Placeholder Recovery",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 14: a crashed daemon's Linux placeholders are removed at the next start only if each is still the object created (device, inode, change time; parent device and inode), reached without following symlinks, and not mounted on by any process; kept entries are retried; residual windows are listed.",
+    "links_to": [
+      "ADR-069 Shared Placeholders for Concurrent Sessions",
+      "ADR-063 Lifecycle Races Found by the Chronos Model",
+      "ADR-046 Git Redirection and Shared Agent State Are Not Writable",
+      "I5 Config Outside Writable Mounts",
+      "Filesystem Control and Rollback",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-070",
+      "Phase 14",
+      "crash-safe recovery",
+      "placeholder recovery"
     ],
     "sources": []
   }

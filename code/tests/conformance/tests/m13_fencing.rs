@@ -240,6 +240,9 @@ fn concurrent_sessions_in_one_workspace_share_placeholders() {
         panic!("pb did not start: {:?}", lab.result(pb));
     }
     assert!(mcp.is_dir(), "the placeholder is there");
+    // The evidence crash recovery relies on (ADR-070): the daemon's user can
+    // see a running sandbox's mount on the placeholder.
+    assert_eq!(launcher::placeholders::mounted(&mcp), Some(true), "the mount scan sees the sandbox's mount");
     lab.finish("pa");
     let ra = lab.result(pa);
     assert_eq!(ra.state, State::Succeeded, "{ra:?}");
@@ -262,4 +265,5 @@ fn concurrent_sessions_in_one_workspace_share_placeholders() {
         assert_eq!(r.state, State::Succeeded, "{r:?}");
     }
     assert!(!mcp.exists(), "the last session removed it");
+    assert_eq!(launcher::placeholders::mounted(&mcp), Some(false));
 }
