@@ -39,6 +39,7 @@ fn doctor_inner() -> anyhow::Result<i32> {
     println!("config:  {}", dirs.config_file().display());
     println!("state:   {}", dirs.state_dir.display());
     println!("runtime: {}", dirs.run_dir.display());
+    lifecycle_records(&dirs);
     match launcher::default_shim_path() {
         Ok(p) => println!("shim:    {}", p.display()),
         Err(e) => println!("shim:    MISSING ({e})"),
@@ -101,6 +102,20 @@ fn doctor_inner() -> anyhow::Result<i32> {
     } else {
         println!("result: REQUIRED LAYER MISSING; `broker run` will refuse to start agents");
         Ok(1)
+    }
+}
+
+/// The records `broker exec` admission reads (ADR-061, ADR-068). Either one
+/// unreadable refuses every `broker exec`: fail closed, so say so.
+fn lifecycle_records(dirs: &brokerd::dirs::BrokerDirs) {
+    let now = brokerd::exec::now();
+    match brokerd::revocation::status(dirs, now) {
+        Ok(n) => println!("revocations: {n} in force"),
+        Err(e) => println!("revocations: UNREADABLE, every `broker exec` is refused: {e}"),
+    }
+    match brokerd::fence::status(dirs, now) {
+        Ok(n) => println!("fences: held for {n} workload(s)"),
+        Err(e) => println!("fences: UNREADABLE, every `broker exec` is refused: {e}"),
     }
 }
 

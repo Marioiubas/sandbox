@@ -303,9 +303,22 @@ impl Server {
         };
         // Its capability (ADR-057), or the session, workload or attempt by
         // scope (ADR-061).
+        // Or a newer attempt of its workload took the fence (ADR-068).
+        let superseded_now = || {
+            exec_req.as_ref().is_some_and(|r| {
+                crate::fence::superseded(
+                    &self.daemon.dirs,
+                    &r.workspace_id,
+                    &r.workload_id,
+                    r.fence,
+                    crate::exec::now(),
+                )
+            })
+        };
         let revoked_now = || {
             (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
                 || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
+                || superseded_now()
         };
         let mut revocations = self.daemon.revocations.subscribe();
         // Check once at the start too: a revocation recorded between
@@ -381,6 +394,7 @@ impl Server {
                 signal: exited.signal,
                 ended_by,
                 revoked,
+                superseded: revoked && superseded_now(),
                 usage: running.cgroup.as_ref().map(|c| c.usage()),
             };
             crate::exec::result(r, &end, running.effective.as_ref(), running.executable.as_ref())

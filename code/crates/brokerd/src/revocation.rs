@@ -93,36 +93,18 @@ fn path(dirs: &BrokerDirs) -> PathBuf {
 }
 
 fn load(dirs: &BrokerDirs) -> Result<Book, String> {
-    use std::os::unix::fs::MetadataExt;
-    let p = path(dirs);
-    let m = match std::fs::symlink_metadata(&p) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Book::default()),
-        Err(e) => return Err(format!("{}: {e}", p.display())),
-    };
-    if !m.is_file() || m.uid() != nix::unistd::getuid().as_raw() || m.mode() & 0o077 != 0 {
-        return Err(format!("{} is not a private file of this user", p.display()));
-    }
-    let b = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-    serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", p.display()))
+    crate::state_file::load(&path(dirs))
 }
 
 fn store(dirs: &BrokerDirs, mut book: Book, now: i64) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     book.revoked.retain(|e| e.not_after > now);
-    let p = path(dirs);
-    let tmp = p.with_extension("json.tmp");
-    let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)
-        .map_err(|e| format!("{}: {e}", tmp.display()))?;
-    f.write_all(&serde_json::to_vec_pretty(&book).expect("serialises")).map_err(|e| e.to_string())?;
-    f.sync_all().map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &p).map_err(|e| format!("{}: {e}", p.display()))
+    crate::state_file::store(&path(dirs), &book)
+}
+
+/// For `broker doctor`: how many revocations are in force, or why the
+/// record cannot be read (every `broker exec` is then refused).
+pub fn status(dirs: &BrokerDirs, now: i64) -> Result<usize, String> {
+    load(dirs).map(|b| b.revoked.iter().filter(|e| e.not_after > now).count())
 }
 
 /// Whether `s` is revoked now. An unreadable record cannot vouch for

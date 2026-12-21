@@ -31,8 +31,10 @@ pub const GOVERNANCE: &str = "governance/v1";
 /// (`broker.tree-head/v1`, `broker.consistency/v1`, `broker.inclusion/v1`):
 /// a receipt checked without the host's log (ADR-067).
 pub const AUDIT_PROOFS: &str = "audit_proofs/v1";
+/// `fence` on a request: attempt fencing, the `superseded` reason (ADR-068).
+pub const FENCING: &str = "fencing/v1";
 /// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 10] = [
+pub const ALL: [&str; 11] = [
     EFFECTIVE_POLICY,
     CAPABILITY,
     RESTRICTIONS_V2,
@@ -43,4 +45,5 @@ pub const ALL: [&str; 10] = [
     ACCELERATORS,
     GOVERNANCE,
     AUDIT_PROOFS,
+    FENCING,
 ];

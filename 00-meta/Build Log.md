@@ -793,3 +793,23 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - the new fuzz target `audit_proofs` (60 s locally, 3,411,777 runs, clean; added to CI fuzz-smoke and the nightly run).
 - **Docs:** the receipt-v1 README ("Merkle proofs"), `PLATFORM_GUARANTEES.md`, `SANDBOX_MASTER_ROADMAP.md` (Phase 11 built, Phase 12 row) and `NOETFORM_BOUNDARY_ARCHITECTURE.md`. In the vault: ADR-064, I9, [[Audit Recorder and Event Schema]], the M4 matrix (`audit_proofs` 0 h), and Open Questions (compact proofs resolved; whether to store the tree is open).
 - **Also:** `AuditCmd` moved to `broker-cli/src/subcmd.rs` so `main.rs` stays under 500 lines.
+
+### 2026-12-21: Phase 12 merged; Phase 13, attempt fencing
+
+- **Phase 12 merged.** At the owner's request ("merge and continue"), PR #14 was marked ready and merged with a merge commit (`f0c7a04`). CI was green on macOS 15/26 and Ubuntu 22.04/24.04, fuzz-smoke included. [[ADR-067 Merkle Proofs over the Audit Log]] is now built.
+- **Phase 13 choice.** The remaining roadmap items still wait on the owner. Two items in Open Questions did not: the lifecycle model's H1 and H3, which [[ADR-063 Lifecycle Races Found by the Chronos Model]] left to schedulers, and `broker doctor` not reporting an unreadable revocation record. Phase 13 closes both as [[ADR-068 Attempt Fencing for Scheduled Workloads]], on branch `phase13-fencing`, proposal until CI passes and the PR merges.
+- **What it does.**
+  - Optional `fence` on `broker.exec/v1`, 1 to 2^53; a fenced request starts within 7 days (feature `fencing/v1`).
+  - Per workload, the broker keeps the highest fence a start consumed. An equal, lower or missing fence is refused `superseded`. An older running attempt is ended and reported `cancelled`/`superseded`.
+  - Fences are held 7 days in `fences.json` in the state directory. An unreadable record refuses every `broker exec` and ends running ones.
+  - `broker doctor` reports revocations and fences, or that either record is unreadable.
+  - `brokerd::state_file` is the shared reader and writer for both records.
+- **Limits.** Opt-in; per host; the 7-day horizon is a scheduler contract. The Chronos model's predictions do not cover fences; `m8_lifecycle` sends none and still agrees 8/8.
+- **Tests:**
+  - `brokerd::fence::tests::*` (3);
+  - `brokerd::exec::tests::admission_refuses_a_superseded_attempt`, and `superseded` in `a_revocation_on_record_before_the_result_decides_it`;
+  - `execspec::tests::fences_are_bounded`;
+  - `m13_fencing::*` (4);
+  - the `exec_request` fuzz target gained a fence oracle and a fenced seed: 60 s locally, 6,726,281 runs, clean. Its hours restart.
+- **Docs:** the execution-v1 README ("Attempt fencing", `fence`, `superseded`), `PLATFORM_GUARANTEES.md`, `SANDBOX_MASTER_ROADMAP.md` (Phase 12 built, Phase 13 row) and `NOETFORM_BOUNDARY_ARCHITECTURE.md`. In the vault: ADR-050, ADR-063, [[Chronos Lifecycle Model]], the M4 matrix (`exec_request` hours restart), and Open Questions (fencing and the doctor gap resolved).
+- **CI fix (Linux).** The first push failed `m13_fencing` on Ubuntu 22.04 and 24.04. The newer attempt launched while the older one was being torn down. That teardown removed read-only placeholders the older session had made in the shared workspace, and the newer sandbox was binding them, so its launch failed (`launch_refused`). The newer start now waits until the older session has been torn down (`brokerd::fence::slots`, at most 30 s), so the two never run at once. The same race affects any two concurrent sessions in one workspace on Linux; it is recorded in Open Questions.

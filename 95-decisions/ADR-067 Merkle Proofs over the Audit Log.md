@@ -4,7 +4,7 @@ aliases: ["ADR-067", "Phase 12 proofs", "audit proofs", "broker.tree-head/v1", "
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/audit, topic/evidence, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-21
 updated: 2026-12-21
@@ -21,7 +21,7 @@ code: ["code/crates/execspec/src/merkle.rs", "code/crates/execspec/src/proofs.rs
 
 ## Status
 
-Proposal (2026-12-21). This is Phase 12 of the Noetform Boundary roadmap. The roadmap's other open items all wait on the owner (G-CRYPTO, budget, credentials, hardware, an external reviewer). This one was left open by [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]], whose limits say a hash chain has no compact inclusion proof. The ADR moves to `built` when CI passes on Linux and macOS and the PR merges.
+Built (2026-12-21; merged as PR #14, `f0c7a04`, after CI passed on macOS 15/26 and Ubuntu 22.04/24.04). This is Phase 12 of the Noetform Boundary roadmap. The roadmap's other open items all wait on the owner (G-CRYPTO, budget, credentials, hardware, an external reviewer). This one was left open by [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]], whose limits say a hash chain has no compact inclusion proof. The ADR moves to `built` when CI passes on Linux and macOS and the PR merges.
 
 ## Context
 
@@ -134,3 +134,4 @@ None is weakened.
   - **CLI:** `broker audit tree-head`, `consistency`, `verify-consistency`, `audit verify --tree-heads`, `broker receipt prove` and `receipt verify --proof --tree-heads`.
   - **Also:** `AuditCmd` moved to `subcmd.rs` so `main.rs` stays under 500 lines.
   - **Local results (macOS 26):** `m12_proofs` 3/3; fuzz smoke of `audit_proofs` clean (3,411,777 runs in 61 s).
+- 2026-12-21: merged into main at the owner's request (PR #14, merge commit `f0c7a04`); CI green on macOS 15/26 and Ubuntu 22.04/24.04, fuzz-smoke included. Status set to built.

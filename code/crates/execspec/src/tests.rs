@@ -209,3 +209,24 @@ fn aggregate_limits_in_capabilities_and_requests() {
     let l = eff.limits.iter().find(|l| l.name == "session_memory_bytes").unwrap();
     assert_eq!((l.value, l.enforcement), (64 << 20, Enforcement::Aggregate));
 }
+
+/// ADR-068: a fence is 1 to 2^53, and a fenced request starts within 7 days.
+#[test]
+fn fences_are_bounded() {
+    let fenced = |f: serde_json::Value, ahead: i64| {
+        with(|v| {
+            v["fence"] = f;
+            v["not_after"] = (NOW + ahead).into();
+        })
+    };
+    assert_eq!(fenced(1.into(), 60).unwrap().fence, Some(1));
+    fenced((1u64 << 53).into(), bounds::FENCE_HORIZON_SECS).unwrap();
+    for bad in
+        [fenced(0.into(), 60), fenced(((1u64 << 53) + 1).into(), 60), fenced(2.into(), bounds::FENCE_HORIZON_SECS + 1)]
+    {
+        assert_eq!(bad.unwrap_err().reason, FailureReason::InvalidRequest);
+    }
+    assert!(fenced((-1).into(), 60).is_err() && fenced("7".into(), 60).is_err(), "not a token");
+    // Unfenced requests keep any horizon.
+    with(|v| v["not_after"] = (NOW + 10 * bounds::FENCE_HORIZON_SECS).into()).unwrap();
+}

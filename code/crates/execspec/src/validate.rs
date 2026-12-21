@@ -178,6 +178,14 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
             format!("not_after {} is not after now ({now})", r.not_after),
         ));
     }
+    if let Some(f) = r.fence {
+        if !(1..=bounds::MAX_FENCE).contains(&f) {
+            return Err(Invalid::new("fence is 1 to 2^53"));
+        }
+        if r.not_after > now.saturating_add(bounds::FENCE_HORIZON_SECS) {
+            return Err(Invalid::new("a fenced request's not_after is at most 7 days ahead"));
+        }
+    }
     if r.cancellation.grace_secs > 300 {
         return Err(Invalid::new("cancellation.grace_secs is at most 300"));
     }
