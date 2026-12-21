@@ -69,6 +69,14 @@ pub fn lost_connection(dirs: &BrokerDirs, session_id: Option<&str>) -> String {
 pub struct Swept {
     pub sessions: usize,
     pub processes: usize,
+    /// Placeholders for missing protected names an earlier daemon left in
+    /// workspaces (ADR-069).
+    pub placeholders: usize,
+}
+
+/// Where this daemon journals the placeholders it holds.
+pub fn placeholder_journal(dirs: &BrokerDirs) -> std::path::PathBuf {
+    dirs.state_dir.join("placeholders.json")
 }
 
 /// Stop and remove every session an earlier daemon left. Call it only once
@@ -77,7 +85,10 @@ pub struct Swept {
 /// every directory found here is a session whose daemon died.
 pub fn sweep_all(dirs: &BrokerDirs) -> Swept {
     let mut swept = Swept::default();
+    // After the sessions below are stopped: none of their placeholders is
+    // in use then.
     let Ok(entries) = std::fs::read_dir(dirs.sessions_dir()) else {
+        swept.placeholders = launcher::placeholders::sweep_journal(&placeholder_journal(dirs));
         return swept;
     };
     for e in entries.flatten() {
@@ -90,6 +101,7 @@ pub fn sweep_all(dirs: &BrokerDirs) -> Swept {
         let _ = std::fs::remove_dir_all(e.path());
         let _ = std::fs::remove_dir_all(session_tmp(&name));
     }
+    swept.placeholders = launcher::placeholders::sweep_journal(&placeholder_journal(dirs));
     swept
 }
 
@@ -117,7 +129,7 @@ mod tests {
         let id = audit::SessionId::new();
         std::fs::create_dir(d.sessions_dir().join(id.as_str())).unwrap();
         std::fs::create_dir(d.sessions_dir().join("not-a-session")).unwrap();
-        assert_eq!(sweep_all(&d), Swept { sessions: 1, processes: 0 });
+        assert_eq!(sweep_all(&d), Swept { sessions: 1, processes: 0, placeholders: 0 });
         assert!(!d.sessions_dir().join(id.as_str()).exists());
         // Not a session: left alone.
         assert!(d.sessions_dir().join("not-a-session").exists());

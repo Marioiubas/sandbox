@@ -4,7 +4,7 @@ aliases: ["ADR-069", "shared placeholders", "placeholder reference counting"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/filesystem, topic/linux, milestone/m4]
-status: proposal
+status: built
 confidence: high
 created: 2026-12-21
 updated: 2026-12-21
@@ -12,7 +12,7 @@ summary: "On Linux, a missing protected name in the workspace (.mcp.json, .envrc
 related: ["[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[I5 Config Outside Writable Mounts]]", "[[Filesystem Control and Rollback]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
-code: ["code/crates/launcher/src/placeholders.rs", "code/crates/launcher/src/fs_compile.rs", "code/crates/launcher/src/backends/linux/inner.rs", "code/crates/brokerd/src/session/running.rs", "code/tests/conformance/tests/m13_fencing.rs"]
+code: ["code/crates/launcher/src/placeholders.rs", "code/crates/launcher/src/fs_compile.rs", "code/crates/launcher/src/backends/linux/inner.rs", "code/crates/brokerd/src/session/running.rs", "code/crates/brokerd/src/leftovers.rs", "code/tests/conformance/tests/m13_fencing.rs"]
 ---
 
 # ADR-069 Shared Placeholders for Concurrent Sessions
@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/placeholders.rs", "code/crates/launcher/src/fs_
 
 ## Status
 
-Proposal (2026-12-21). It moves to `built` when CI passes on Linux and macOS and the PR merges.
+Built (2026-12-21; merged in PR 16, `f489c66`). The crash sweep followed on branch `phase13c-placeholder-sweep`.
 
 ## Context
 
@@ -43,7 +43,7 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
 
 ## Honest limits
 
-- **Per daemon.** The count lives in the daemon's memory. After a daemon crash, a leftover placeholder is treated as an ordinary existing path: it is bound read-only and is not removed. This is how a leftover behaved before.
+- **Per daemon.** The count lives in the daemon's memory. It is also journaled in the state directory (`placeholders.json`, outside every mount). A daemon that starts after a crash first stops the sessions the crashed one left (ADR-063), then removes the placeholders the journal lists. It removes only paths that name a protected entry and are still exactly a placeholder: an empty directory, or a git file holding exactly the placeholder content. Anything a user has put there since is left alone. Writing the journal is best effort: if a write fails, the placeholder still protects, but a crash then leaves it behind as before.
 - **Different users.** Sessions of different users in one directory are not coordinated. Each user has their own daemon. A shared workspace written by two users is outside the model.
 
 ## Alternatives considered
@@ -58,6 +58,7 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
 
 - Concurrent sessions in one workspace launch and end in any order on Linux.
 - A placeholder exists as long as any session of the daemon needs it, and no longer.
+- A crash no longer leaves empty `.mcp.json/` or `.git/` directories behind once the next daemon starts.
 - macOS is unchanged: Seatbelt denies creating a missing path without a placeholder.
 
 ## Invariants affected
@@ -73,6 +74,8 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
   - a third session launches meanwhile;
   - the second session's attempt to replace `.mcp.json` from inside is denied;
   - the last session to end removes the placeholder.
+- `launcher::placeholders::tests::a_crashed_daemons_placeholders_are_swept`. It checks that only journaled paths that name a protected entry and are still exactly a placeholder are removed, and that a missing or corrupt journal removes nothing.
+- `m8_lifecycle::chronos_daemon_crash_restart_next_attempt` and `chronos_daemon_and_cli_crash_then_next_attempt` (Linux): once the next attempt ends after the restart, no placeholder is left in the workspace.
 
 ## Relationships
 
@@ -82,3 +85,5 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
 ## Build log
 
 - 2026-12-21: built on branch `phase13b-placeholders`, stacked on PR 15. The launcher's lib tests pass on macOS, and the launcher passes clippy for `x86_64-unknown-linux-gnu`. The Linux conformance test runs on CI.
+- 2026-12-21: merged (PR 16, `f489c66`) after CI passed on Ubuntu 22.04/24.04 and macOS 15/26. `concurrent_sessions_in_one_workspace_share_placeholders` ran and passed on Ubuntu 24.04. Status `built`.
+- 2026-12-21: the crash limit was closed. Held placeholders are journaled in `state/placeholders.json`. `leftovers::sweep_all` removes a crashed daemon's placeholders after it stops that daemon's sessions; then the new daemon starts journaling.

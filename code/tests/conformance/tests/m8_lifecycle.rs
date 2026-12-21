@@ -303,7 +303,7 @@ fn prediction(scenario: &str) -> (Value, Value) {
     (p, expected)
 }
 
-fn replay(scenario: &str) {
+fn replay(scenario: &str) -> Lab {
     let (p, expected) = prediction(scenario);
     let events: Vec<String> =
         p["events"].as_array().unwrap().iter().map(|e| e["event"].as_str().unwrap().into()).collect();
@@ -333,6 +333,24 @@ fn replay(scenario: &str) {
     let (seen, predicted) = (lab.max_live as i64, expected["max_live_processes"].as_i64().unwrap());
     assert!(seen <= predicted, "{scenario}: {seen} workload processes at once; the model allows {predicted}");
     lab.h.verify_audit().unwrap();
+    lab
+}
+
+/// ADR-069 (Linux): the daemon that started after the crash removed the
+/// placeholders the crashed one left, so once the next attempt ends no
+/// placeholder is left in the workspace. Without the sweep the next daemon
+/// takes a leftover for an ordinary path and never removes it.
+fn no_placeholder_left_after(mut lab: Lab, attempt: &str) {
+    std::fs::write(lab.ws.join(format!("exit-{attempt}")), b"").unwrap();
+    lab.finish(attempt);
+    if cfg!(target_os = "linux") {
+        let mcp = lab.ws.join(".mcp.json");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while mcp.exists() {
+            assert!(Instant::now() < deadline, "a placeholder was left: {}", mcp.display());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
 }
 
 /// F1 (the model's L3): the daemon killed while an attempt runs. The CLI
@@ -345,7 +363,7 @@ fn chronos_daemon_crash_while_running() {
 
 #[test]
 fn chronos_daemon_crash_restart_next_attempt() {
-    replay("daemon-crash-restart-next-attempt");
+    no_placeholder_left_after(replay("daemon-crash-restart-next-attempt"), "a2");
 }
 
 /// The model's L4: the daemon and its CLI killed together leave an orphan
@@ -353,7 +371,7 @@ fn chronos_daemon_crash_restart_next_attempt() {
 /// the next attempt.
 #[test]
 fn chronos_daemon_and_cli_crash_then_next_attempt() {
-    replay("daemon-and-cli-crash-then-next-attempt");
+    no_placeholder_left_after(replay("daemon-and-cli-crash-then-next-attempt"), "a2");
 }
 
 #[test]

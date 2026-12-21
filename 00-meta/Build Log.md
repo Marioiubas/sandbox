@@ -826,3 +826,17 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - `launcher::placeholders::tests::the_last_session_removes_a_shared_placeholder`;
   - `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` (Linux, CI).
 - **Branch.** `phase13b-placeholders`, stacked on PR 15.
+
+### 2026-12-21: Phase 13 merged; placeholders swept after a crash
+
+- **Merged.**
+  - PR 15 (`dc3f1b5`, [[ADR-068 Attempt Fencing for Scheduled Workloads]]);
+  - PR 16 (`f489c66`, [[ADR-069 Shared Placeholders for Concurrent Sessions]]).
+  - Both had CI green on Ubuntu 22.04/24.04 and macOS 15/26. Both ADRs are now `built`, and roadmap Phase 13 is built.
+- **Crash sweep.**
+  - The daemon journals the placeholders it holds in `state/placeholders.json`.
+  - A daemon starting after a crash first stops the sessions the crashed one left. It then removes the journaled placeholders that still name a protected entry and are still exactly a placeholder.
+  - This closes ADR-069's crash limit.
+- **Tests.**
+  - `launcher::placeholders::tests::a_crashed_daemons_placeholders_are_swept`;
+  - `m8_lifecycle::chronos_daemon_crash_restart_next_attempt` and `chronos_daemon_and_cli_crash_then_next_attempt`, which now check (on Linux) that no placeholder is left after the next attempt ends.

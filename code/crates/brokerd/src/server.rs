@@ -48,6 +48,10 @@ impl Server {
                 swept.processes, swept.sessions
             );
         }
+        if swept.placeholders > 0 {
+            eprintln!("brokerd: removed {} placeholder(s) an earlier brokerd left in workspaces", swept.placeholders);
+        }
+        launcher::placeholders::journal_at(crate::leftovers::placeholder_journal(&self.daemon.dirs));
         Ok(l)
     }
 

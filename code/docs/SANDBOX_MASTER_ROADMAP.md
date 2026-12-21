@@ -26,7 +26,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 10 | Constellation research: accelerators | ADR-065 | built (merged, PR 11); NVIDIA measurements not run | [eval/accelerators](../eval/accelerators/README.md), [PLATFORM_GUARANTEES.md](PLATFORM_GUARANTEES.md) |
 | 11 | Enterprise governance: managed rules for sessions and approvals | ADR-066 | built (merged, PR 13); signed governance waits for G-CRYPTO, multi-party approval for a remote mode | [policy-reference.md](policy-reference.md), "Managed governance" |
 | 12 | Verifiable audit: Merkle proofs over the audit log | ADR-067 | built (merged, PR 14); heads and proofs unsigned until G-CRYPTO | [contracts/receipt-v1](contracts/receipt-v1/README.md), "Merkle proofs" |
-| 13 | Attempt fencing for scheduled workloads | ADR-068 | proposal (PR pending); opt-in per request, per host | [contracts/execution-v1](contracts/execution-v1/README.md), "Attempt fencing" |
+| 13 | Attempt fencing for scheduled workloads | ADR-068, ADR-069 | built (merged, PR 15; shared Linux placeholders, PR 16); opt-in per request, per host | [contracts/execution-v1](contracts/execution-v1/README.md), "Attempt fencing" |
 
 ## Roadmap deliverables
 
