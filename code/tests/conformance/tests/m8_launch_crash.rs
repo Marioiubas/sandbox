@@ -1,5 +1,7 @@
-//! A brokerd that dies while it launches a sandbox leaves nothing running
-//! (ADR-063). `m8_lifecycle` kills it once the workload runs;
+//! A brokerd that dies while it launches a sandbox leaves no workload and no
+//! working sandbox behind (ADR-063), and the next brokerd ends the one thing
+//! that can remain: an init that a killed bubblewrap never woke, which runs
+//! nothing. `m8_lifecycle` kills it once the workload runs;
 //! these kills land between the sandbox's first process and that moment,
 //! where nothing yet tied the sandbox to brokerd. The windows are small:
 //! a launcher without the fixes fails this in some runs only. The certain
@@ -74,15 +76,23 @@ fn start(h: &Harness, ws: &Path, n: u32) -> Child {
     c.spawn().unwrap()
 }
 
-/// brokerd, once it has forked the sandbox's first process. Until that one
-/// executes the sandbox it has the name of brokerd's launch thread.
-fn launching(cli: &Child) -> i32 {
+/// brokerd, once it is about to launch (`false`: a process of its launch
+/// thread, which may be a probe of the sandbox), or once the sandbox itself
+/// runs (`true`: a bubblewrap that names the workspace; probes do not).
+fn launching(cli: &Child, ws: &Path, sandbox_runs: bool) -> i32 {
+    let ws = ws.display().to_string();
     let end = Instant::now() + Duration::from_secs(30);
     while Instant::now() < end {
         let ps = processes();
         let boss = ps.iter().find(|p| p.2 == "brokerd" && p.1 == cli.id() as i32).map(|p| p.0);
         if let Some(b) = boss
-            && ps.iter().any(|p| p.1 == b && ["brokerd-sandbox", "bwrap"].contains(&p.2.as_str()))
+            && ps.iter().any(|p| {
+                p.1 == b
+                    && match sandbox_runs {
+                        true => p.2 == "bwrap" && p.3.contains(&ws),
+                        false => ["brokerd-sandbox", "bwrap"].contains(&p.2.as_str()),
+                    }
+            })
         {
             return b;
         }
@@ -95,38 +105,48 @@ fn kill(pid: i32) {
     unsafe { libc::kill(pid, libc::SIGKILL) };
 }
 
-/// Kill brokerd during `KILLS` launches; the moments something was left at.
-fn lane() -> Vec<(u128, usize)> {
+/// Kill brokerd during `KILLS` launches; what was left, and when. Every
+/// second one is timed from the sandbox itself, the others from earlier.
+fn lane() -> Vec<String> {
     let h = Harness::new("version = 1\n");
     let ws_dir = tempfile::Builder::new().prefix("ws.").tempdir_in("/tmp").unwrap();
     let ws = ws_dir.path().canonicalize().unwrap();
     let ran = || std::fs::read_to_string(ws.join("ran")).unwrap_or_default().lines().count();
-    let mut leaks = Vec::new();
+    let (mut leaks, mut asleep) = (Vec::new(), Vec::new());
     for n in 0..KILLS {
         let mut cli = start(&h, &ws, n);
-        let brokerd = launching(&cli);
-        std::thread::sleep(STEP * n);
+        let timed = n % 2 == 1;
+        let brokerd = launching(&cli, &ws, timed);
+        asleep.retain(|p| sandbox(&h, &ws).contains(p));
+        assert!(asleep.is_empty(), "the next brokerd launched before it ended what was left: {asleep:?}");
+        std::thread::sleep(STEP * (n / 2));
         kill(brokerd);
         cli.wait().unwrap();
         // A child not yet executing the sandbox is not seen, so look on for
         // a while even if there is nothing at first.
-        let (mut quiet, end) = (0, Instant::now() + Duration::from_secs(3));
+        let (mut quiet, end) = (0, Instant::now() + Duration::from_secs(15));
         while quiet < 10 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(30));
             quiet = if sandbox(&h, &ws).is_empty() { quiet + 1 } else { 0 };
         }
         let left = sandbox(&h, &ws);
-        if !left.is_empty() {
-            leaks.push(((STEP * n).as_millis(), left.len()));
+        // One lone bubblewrap is an init that never woke: the next brokerd's
+        // to end. A sandbox that got further is at least two processes.
+        match left.as_slice() {
+            [] => {}
+            [one] if processes().iter().any(|p| p.0 == *one && p.2 == "bwrap") => asleep = left,
+            _ => {
+                leaks.push(format!("{} processes, killed at {:?} (timed: {timed})", left.len(), STEP * (n / 2)));
+                left.into_iter().for_each(kill);
+            }
         }
-        left.into_iter().for_each(kill);
     }
 
     // Control: with no kill the same workload runs and is seen, so the
     // kills above could have left one.
     let before = ran();
     let mut cli = start(&h, &ws, KILLS);
-    let brokerd = launching(&cli);
+    let brokerd = launching(&cli, &ws, true);
     let end = Instant::now() + Duration::from_secs(30);
     while ran() == before && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
@@ -139,8 +159,8 @@ fn lane() -> Vec<(u128, usize)> {
 }
 
 #[test]
-fn a_daemon_killed_during_a_launch_leaves_nothing_running() {
+fn a_daemon_killed_during_a_launch_leaves_no_working_sandbox() {
     let lanes: Vec<_> = (0..LANES).map(|_| std::thread::spawn(lane)).collect();
     let leaks: Vec<_> = lanes.into_iter().flat_map(|l| l.join().unwrap()).collect();
-    assert!(leaks.is_empty(), "(ms after the first process, processes left): {leaks:?}");
+    assert!(leaks.is_empty(), "{leaks:?}");
 }

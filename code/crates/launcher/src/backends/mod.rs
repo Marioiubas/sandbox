@@ -121,8 +121,15 @@ pub(crate) mod spawn {
 
     fn pipe_high() -> std::io::Result<(OwnedFd, OwnedFd)> {
         let mut fds = [0 as RawFd; 2];
+        // Close-on-exec from the start where the OS can: a process started
+        // meanwhile by another thread must not hold the reading end, or the
+        // shim could report to nobody and not notice.
         // SAFETY: plain pipe(2) into a two-element array.
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        #[cfg(target_os = "linux")]
+        let r = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
+        #[cfg(not(target_os = "linux"))]
+        let r = unsafe { libc::pipe(fds.as_mut_ptr()) };
+        if r != 0 {
             return Err(std::io::Error::last_os_error());
         }
         let mut out = Vec::new();
@@ -161,28 +168,6 @@ pub(crate) mod spawn {
         Ok(unsafe { OwnedFd::from_raw_fd(hi) })
     }
 
-    /// The sandbox dies with brokerd from its first instant. bubblewrap arms
-    /// such a signal itself (`--die-with-parent`), but only once it runs: a
-    /// brokerd killed before that left the sandbox behind. The signal
-    /// follows the forking thread, which brokerd keeps for the session.
-    #[cfg(target_os = "linux")]
-    fn die_with_parent(cmd: &mut Command) {
-        let parent = std::process::id();
-        // SAFETY: prctl, getppid and _exit are async-signal-safe.
-        unsafe {
-            cmd.pre_exec(move || {
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                // Gone before the signal was armed: it will never come.
-                if libc::getppid() as u32 != parent {
-                    libc::_exit(crate::shim::SHIM_EXIT_REFUSED);
-                }
-                Ok(())
-            })
-        };
-    }
-
     /// `notify`: the sandbox's end of the seccomp notify channel (ADR-043),
     /// placed at [`NOTIFY_FD`]; the shim sends its listener over it and
     /// closes it before the agent runs.
@@ -200,8 +185,11 @@ pub(crate) mod spawn {
         let limit = max_fd();
         let [i, o, e] = stdio;
         cmd.stdin(Stdio::from(i)).stdout(Stdio::from(o)).stderr(Stdio::from(e));
-        #[cfg(target_os = "linux")]
-        die_with_parent(&mut cmd);
+        // No parent-death signal is set here. bubblewrap arms its own
+        // (`--die-with-parent`); one that arrives earlier can kill it between
+        // cloning its init and waking it, and that init then waits forever
+        // (ADR-063). Without one, a sandbox whose brokerd is gone finishes
+        // its setup and the shim starts no agent.
         // SAFETY: only async-signal-safe calls between fork and exec.
         unsafe {
             cmd.pre_exec(move || {

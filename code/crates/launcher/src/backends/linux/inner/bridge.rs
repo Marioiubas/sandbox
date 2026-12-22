@@ -46,15 +46,20 @@ pub fn start(port: u16, sock: &Path) -> anyhow::Result<()> {
                             unsafe { libc::close(fd) };
                         }
                     }
-                    std::thread::spawn(move || {
+                    let watch = std::thread::Builder::new().spawn(move || {
                         if shim_r.read_exact(&mut [0]).is_err() {
                             // The shim is gone and there is no agent.
                             unsafe { libc::_exit(0) };
                         }
                     });
+                    if watch.is_err() {
+                        // No bridge rather than one nothing would end.
+                        unsafe { libc::_exit(1) };
+                    }
                     serve(listener, sock);
                     unsafe { libc::_exit(0) };
                 }
+                -1 => unsafe { libc::_exit(1) },
                 _ => unsafe { libc::_exit(0) },
             }
         }
@@ -62,6 +67,9 @@ pub fn start(port: u16, sock: &Path) -> anyhow::Result<()> {
             let mut st = 0;
             // SAFETY: reap the intermediate child.
             unsafe { libc::waitpid(pid, &mut st, 0) };
+            if st != 0 {
+                anyhow::bail!("the bridge could not be forked");
+            }
             drop(listener);
             if let Ok(mut g) = SHIM.lock() {
                 *g = Some(shim_w);
