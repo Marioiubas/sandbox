@@ -1,5 +1,7 @@
 //! Sandbox backends and the spawn helper they share.
 
+#[cfg(feature = "prototype-gvisor")]
+pub mod gvisor;
 pub mod linux;
 pub mod seatbelt;
 

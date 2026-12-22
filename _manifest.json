@@ -5503,5 +5503,37 @@
       "continuous adversarial assurance"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-074 Hard Isolation Prototypes for gVisor and Firecracker.md",
+    "title": "ADR-074 Hard Isolation Prototypes for gVisor and Firecracker",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 18: gVisor (container tier, a launcher backend behind an off-by-default build feature) and Firecracker (microvm tier, a stand-alone program) run the same broker.exec/v1 requests for comparison; one backend per build, no fallback; neither ships.",
+    "links_to": [
+      "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
+      "ADR-002 OS Process Sandbox by Default with VM Hard Tier",
+      "ADR-043 Seccomp Denials Recorded via User Notification",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-063 Lifecycle Races Found by the Chronos Model",
+      "Isolation Tier Measurements",
+      "gVisor",
+      "Firecracker",
+      "Two-Tier Isolation Design",
+      "Sandbox Launcher",
+      "Conformance Probe Matrix",
+      "I2 Fail-Closed Launch",
+      "I8 No Flag Disables Isolation",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-074",
+      "Phase 18",
+      "hard isolation prototype",
+      "gVisor prototype",
+      "microVM prototype"
+    ],
+    "sources": []
   }
 ]

@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/isolation, invariant/i2, invariant/i8,
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-22
 summary: "A request runs in exactly the isolation tier it names or is refused `isolation_unavailable`: no downgrade, no upgrade, never `native`. The tier comes from the host's backend (`SandboxBackend::tier`, no default), which drives capabilities, admission and `exec.plan` alike; an OS without a reviewed backend (Windows) offers no tier and runs nothing. gVisor and Firecracker were measured on CPU workloads (near-native throughput; startup about 50 ms and about 1 s on CI) but no container or microVM backend ships: each needs its own ADR and the conformance probes first."
-related: ["[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-013 Seatbelt for macOS MVP with VZ Hedge]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-058 Restrictive Policy Composition]]", "[[Two-Tier Isolation Design]]", "[[Isolation Tier Measurements]]", "[[gVisor]]", "[[Firecracker]]", "[[Container Runtimes and Escape History]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[Sandbox Launcher]]", "[[MOC Decisions]]"]
+related: ["[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-013 Seatbelt for macOS MVP with VZ Hedge]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-058 Restrictive Policy Composition]]", "[[Two-Tier Isolation Design]]", "[[Isolation Tier Measurements]]", "[[gVisor]]", "[[Firecracker]]", "[[Container Runtimes and Escape History]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[Sandbox Launcher]]", "[[MOC Decisions]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]"]
 sources: []
 superseded_by:
 ---
@@ -109,4 +109,5 @@ None of these stops an injected agent from misusing authority it legitimately ho
   - Tests: `exec::tests::a_request_runs_only_in_the_tier_it_names`, `exec::tests::an_unsupported_host_offers_no_tier`, and `m5_exec` (now also refuses `container` end to end).
   - Measurements: `code/eval/isolation/` and `.github/workflows/isolation-bench.yml`, results in [[Isolation Tier Measurements]].
 - 2026-12-20: CI green on every job of PR 8 at `ee6ab8b` (ubuntu-22.04, 24.04, macOS 15, 26, isolation-bench, musl, latency, fuzz-smoke); status set to built.
+- 2026-12-22: Phase 18 prototypes both tiers behind the contract ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]). It also corrects the security table above: two gVisor advisories from 2026 are now known (CVE-2026-96812 and CVE-2026-95702), so "no 2023–2026 Sentry escape CVE was found" no longer holds.
 - 2026-12-20: Phase 10 follows on accelerators: every tier reports exposure `none`; see [[ADR-065 Accelerator Reporting Without Device Exposure]].

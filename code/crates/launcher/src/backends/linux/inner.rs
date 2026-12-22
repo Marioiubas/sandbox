@@ -192,6 +192,8 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
             writable: spec.fs.writable.clone(),
             deny_read: spec.fs.deny_read.clone(),
             seccomp_notify: true,
+            #[cfg(feature = "prototype-gvisor")]
+            host_kernel: None,
         }),
         faults: crate::injected_faults(),
         rlimits: spec.rlimits.clone(),
@@ -260,6 +262,10 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
 /// Returns the descriptors that must be closed when the agent is exec'd
 /// (the seccomp listener and its channel), for the shim's last check.
 pub fn apply(l: &LinuxShim, layers: &mut Vec<LayerStatus>) -> anyhow::Result<Vec<i32>> {
+    #[cfg(feature = "prototype-gvisor")]
+    if let Some(host) = &l.host_kernel {
+        super::guest::own_kernel(host, layers)?;
+    }
     // 1. No new privileges: setuid binaries cannot regain what we drop.
     // SAFETY: plain prctl.
     if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
@@ -273,8 +279,15 @@ pub fn apply(l: &LinuxShim, layers: &mut Vec<LayerStatus>) -> anyhow::Result<Vec
     bridge::start(l.bridge_port, &l.data_sock)?;
     layers.push(layer("bridge", true, true, format!("127.0.0.1:{} -> {}", l.bridge_port, l.data_sock.display())));
 
-    // 3. Landlock.
-    landlock_apply(l, layers)?;
+    // 3. Landlock. The gVisor prototype's guest kernel has none; there the
+    //    mounts decide, and `own_kernel` above has shown that it is a guest.
+    #[cfg(feature = "prototype-gvisor")]
+    let guest = l.host_kernel.is_some();
+    #[cfg(not(feature = "prototype-gvisor"))]
+    let guest = false;
+    if !guest {
+        landlock_apply(l, layers)?;
+    }
 
     // 4. seccomp, last: after it, no new AF_UNIX sockets, no ptrace, no bpf...
     //    The deny filter is installed last of the filters and, when the

@@ -892,3 +892,17 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Local campaign (2026-12-22).** `soak.py` started 24 h per target on the owner's Mac for the 8 newest parsers, bundle `1e39bd08`, commit `c4f3c9c`. Results are not in yet.
 - **Fuzz finding fixed (2026-12-22).** The campaign crashed `exec_request` after 27 minutes: floats in opaque JSON drifted by one step on a round trip. Fixed with `serde_json`'s `float_roundtrip`; nothing was widened ([[M4 Release-Gate Evidence Matrix]]). The first campaign was stopped after 29 minutes, because its binaries predate the fix, and restarted.
 - **Fingerprint gap fixed.** `hours.py` now sees feature choices in the root manifest ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]).
+
+### 2026-12-22: Phase 18, hard isolation prototypes (ADR-074)
+
+- **What.** The same `broker.exec/v1` requests can now run on gVisor and in a Firecracker microVM, to compare them on evidence ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]). Neither ships.
+  - gVisor is a full launcher backend, compiled only with the cargo feature `prototype-gvisor`. A build has one backend, so there is no runtime choice and no fallback.
+  - Firecracker is a stand-alone program (`code/crates/launcher/examples/microvm_prototype`), outside brokerd and without the jailer.
+  - `packaging/check-no-prototype.sh` fails CI if a release program contains either.
+- **Found while building.**
+  - **A crashed daemon left the gVisor workload running,** and the next attempt ran beside it. Three `m8_lifecycle` tests failed. Fixed in the prototype with a parent-death signal and a sweep.
+  - **Cancellation never reached the gVisor workload.** Fixed through `runsc kill`. The new test `m5_exec::cancellation_reaches_the_workload_before_it_is_killed` runs on every tier.
+  - **A check of mine was broken.** `tiers.py` could not find brokerd (it is not dumpable), so its first `supervisor_sigkill` failure did not come from a leak. It now finds the daemon through its parent and requires that at least 12 of 16 kills happened.
+  - **ADR-062 was wrong about gVisor's record.** Two advisories from 2026 are known.
+- **Tests.** The conformance fixtures read `BROKER_TEST_TIER`. Tests that differ on gVisor are listed with reasons in `code/eval/isolation/known-differences.txt`.
+- **Not done.** Escape testing, the jailer, brokerd integration for the microVM, and any claim of isolation between hostile tenants.

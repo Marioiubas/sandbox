@@ -9,8 +9,8 @@ status: verified
 confidence: medium
 milestone: phase2
 created: 2026-09-24
-updated: 2026-12-20
-related: ["[[Firecracker]]", "[[Container Runtimes and Escape History]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Cursor and Gemini CLI]]", "[[Cloud Sandbox Runtimes]]", "[[Open Questions and Unverified Claims]]", "[[I6 Single Canonicaliser]]", "[[Sandbox Launcher]]", "[[M3 CI Identity and MCP]]", "[[SandboxEscapeBench]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]"]
+updated: 2026-12-22
+related: ["[[Firecracker]]", "[[Container Runtimes and Escape History]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Cursor and Gemini CLI]]", "[[Cloud Sandbox Runtimes]]", "[[Open Questions and Unverified Claims]]", "[[I6 Single Canonicaliser]]", "[[Sandbox Launcher]]", "[[M3 CI Identity and MCP]]", "[[SandboxEscapeBench]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]"]
 ---
 
 # gVisor
@@ -104,6 +104,18 @@ Systrap is the reason gVisor matters here: GitHub-hosted runners and most cloud 
 
 See `sources:` in the frontmatter; every URL is cited inline above.
 
+## Implementation notes
+
+- 2026-12-22, from the prototype ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]) on `release-20261222.0`:
+  - **Security record, corrected.** Two advisories from 2026 are known (NVD and GitHub advisories). CVE-2026-96812: the gofer passed `/dev/cuse` from a container image, giving root on the host. CVE-2026-95702: a use-after-free in the Sentry's overlay filesystem gave code execution in the Sentry, still confined by its host seccomp filter and namespaces; fixed in `release-20260831.0`.
+  - **KVM on hosted runners, corrected.** GitHub's `ubuntu-24.04` runners do expose nested KVM ([[Isolation Tier Measurements]]), so gVisor is not the only hard tier available there.
+  - **Rootless works.** `runsc --rootless run` needs only an unprivileged user namespace. It maps only container uid 0, so the workload is uid 0 inside.
+  - **Inside the guest:** no Landlock by default, no seccomp user notification, no io_uring. Resource limits for CPU time, file size, open files and address space are enforced.
+  - **Parent death.** `runsc run` does not die with its parent, although its children die with it. A supervisor must set the parent-death signal itself.
+  - **Signals.** Attached `runsc run` does not forward signals; a SIGTERM to it ends the guest at once. `runsc kill` reaches the guest's init, rootless too (about 70 ms on a busy host).
+
 ## Build log
+
+- 2026-12-22: prototype backend `linux-gvisor-prototype` behind the cargo feature `prototype-gvisor`; not in any release build. [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]].
 
 - 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.

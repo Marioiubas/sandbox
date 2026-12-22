@@ -177,7 +177,7 @@ fn now() -> i64 {
 #[test]
 fn the_isolation_floor_and_the_identity_name_governance() {
     let mut g = rules();
-    g["min_isolation"] = "container".into();
+    g["min_isolation"] = if conformance::tier() == "broker" { "container" } else { "microvm" }.into();
     let gov = governance_dir(&g);
     let h = Harness::with_daemon_env("version = 1\n", &[("BROKER_GOVERNANCE_DIR", &gov.path().display().to_string())]);
     let caps: Value = serde_json::from_str(&h.broker(&["capabilities", "--json"]).stdout).unwrap();
@@ -188,7 +188,7 @@ fn the_isolation_floor_and_the_identity_name_governance() {
     let policy = std::fs::read(h.config_dir().join("broker.toml")).unwrap();
     let req = json!({
         "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "j", "attempt_id": "a1",
-        "argv": ["sh", "-c", "touch ran"], "workspace": ws.display().to_string(), "isolation": "broker",
+        "argv": ["sh", "-c", "touch ran"], "workspace": ws.display().to_string(), "isolation": conformance::tier(),
         "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 120,
     });
     let d = h.config_dir().parent().unwrap().join("gov");

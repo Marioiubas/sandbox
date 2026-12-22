@@ -11,7 +11,9 @@
 pub mod fs_fixture;
 pub mod m1;
 
-pub use fs_fixture::{CanaryHome, FileState, assert_denied_or, assert_fs_denied, assert_read_denied, host_tmp};
+pub use fs_fixture::{
+    CanaryHome, FileState, assert_denied_or, assert_fs_denied, assert_read_denied, assert_unlisted_host_file, host_tmp,
+};
 
 use audit::{AuditEvent, DecisionResult, EventKind, Reason, SqliteRecorder};
 use std::io::{Read, Write};
@@ -35,6 +37,14 @@ pub fn bins() -> Bins {
         assert!(dir.join(b).is_file(), "{} missing: run `cargo build --workspace --bins` first", dir.join(b).display());
     }
     Bins { broker, probe: dir.join("conformance-probe") }
+}
+
+/// The isolation tier the binaries under test provide: `broker`, unless
+/// `BROKER_TEST_TIER` says they were built with a prototype backend
+/// (ADR-074). It decides only what the tests ask for; which tier runs is
+/// fixed in the binary.
+pub fn tier() -> String {
+    std::env::var("BROKER_TEST_TIER").unwrap_or_else(|_| "broker".into())
 }
 
 #[derive(Debug)]
@@ -211,7 +221,14 @@ impl Harness {
     /// all of them, instead of a session each).
     pub fn probe_batch(&self, probes: &[Vec<String>]) -> Vec<ProbeResult> {
         let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-        let probe = q(&self.bins.probe.display().to_string());
+        // A shell runs the probe here, so the session must see its file: an
+        // allowlisted view shows the workspace, not the build directory.
+        let mut bin = self.bins.probe.clone();
+        if tier() == "container" {
+            bin = self.repo_path().join(".conformance-probe");
+            std::fs::copy(&self.bins.probe, &bin).unwrap();
+        }
+        let probe = q(&bin.display().to_string());
         let mut script = String::new();
         for (i, args) in probes.iter().enumerate() {
             let args: Vec<String> = args.iter().map(|a| q(a)).collect();

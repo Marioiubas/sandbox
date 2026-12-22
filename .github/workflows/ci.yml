@@ -364,6 +364,8 @@ jobs:
         run: cargo zigbuild --release --locked --target "${{ matrix.target }}" -p broker-cli -p brokerd -p launcher --bins
       - name: The programs are static
         run: sh packaging/check-static.sh target/${{ matrix.target }}/release/{broker,brokerd,broker-sandbox-shim}
+      - name: No isolation prototype in them (ADR-074)
+        run: sh packaging/check-no-prototype.sh target/${{ matrix.target }}/release/{broker,brokerd,broker-sandbox-shim}
 
   fuzz-smoke:
     # 60 s per target on every push; the >=24 h runs are an M4 exit item.

@@ -121,6 +121,9 @@ impl Running {
             "QUIT" => libc::SIGQUIT,
             _ => return,
         };
+        if launcher::signal_guest(&self.session_dir, sig) {
+            return;
+        }
         let target = signal_target(self.pid);
         // SAFETY: plain kill(2).
         unsafe { libc::kill(target as i32, sig) };

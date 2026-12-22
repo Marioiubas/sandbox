@@ -43,10 +43,9 @@ pub fn kill_session(root: u32, session_dir: Option<&Path>) -> Vec<i32> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = session_dir;
         // SAFETY: plain kill(2) on the group the sandbox leads.
         unsafe { libc::kill(-(root as i32), libc::SIGKILL) };
-        Vec::new()
+        sweep_other(session_dir)
     }
 }
 
@@ -68,6 +67,20 @@ pub fn sweep_session_dir(session_dir: &Path) -> Vec<i32> {
         held
     }
     #[cfg(not(target_os = "macos"))]
+    {
+        sweep_other(Some(session_dir))
+    }
+}
+
+/// Off macOS: nothing to find for bubblewrap, whose PID namespace dies with
+/// its init. The gVisor prototype's processes are found by their directory.
+#[cfg(not(target_os = "macos"))]
+fn sweep_other(session_dir: Option<&Path>) -> Vec<i32> {
+    #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
+    {
+        session_dir.map(crate::backends::gvisor::sweep).unwrap_or_default()
+    }
+    #[cfg(not(all(target_os = "linux", feature = "prototype-gvisor")))]
     {
         let _ = session_dir;
         Vec::new()

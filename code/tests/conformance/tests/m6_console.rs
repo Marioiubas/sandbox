@@ -26,7 +26,7 @@ fn request(h: &Harness, ws: &Path, attempt: &str, script: &str) -> Value {
     json!({
         "version": "broker.exec/v1", "workspace_id": "ws-1", "workload_id": "train", "attempt_id": attempt,
         "argv": ["sh", "-c", script], "env": {"RUN_NOTE": CANARY}, "workspace": ws.display().to_string(),
-        "isolation": "broker", "network": [], "limits": {"wall_secs": 120},
+        "isolation": conformance::tier(), "network": [], "limits": {"wall_secs": 120},
         "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 120,
     })
 }

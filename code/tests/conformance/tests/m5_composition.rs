@@ -104,7 +104,7 @@ fn restrictions_carried_by_a_request_survive_relocation() {
     let request = |restrictions: Value| {
         json!({
             "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "j", "attempt_id": "relocated-2",
-            "argv": ["sh", "-c", "touch ran"], "workspace": ws.display().to_string(), "isolation": "broker",
+            "argv": ["sh", "-c", "touch ran"], "workspace": ws.display().to_string(), "isolation": conformance::tier(),
             "network": ["a", "b"], "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 120,
             "restrictions": restrictions,
         })
@@ -181,7 +181,7 @@ fn run_fixture(fx: &Value) {
     let policy = std::fs::read(h.config_dir().join("broker.toml")).unwrap();
     let mut req = json!({
         "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "job-1", "attempt_id": "attempt-1",
-        "argv": ["sh", "-c", "touch ran"], "workspace": ws.display().to_string(), "isolation": "broker",
+        "argv": ["sh", "-c", "touch ran"], "workspace": ws.display().to_string(), "isolation": conformance::tier(),
         "network": ["a"], "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 120,
     });
     for (k, v) in fx["request"].as_object().unwrap() {

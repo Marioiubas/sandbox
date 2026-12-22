@@ -9,8 +9,8 @@ status: verified
 confidence: high
 milestone: phase2
 created: 2026-09-24
-updated: 2026-12-20
-related: ["[[Two-Tier Isolation Design]]", "[[Cloud Hypervisor]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Filesystem Control and Rollback]]", "[[Core Trait Contracts]]", "[[Topology-Forced Egress]]", "[[Open Questions and Unverified Claims]]", "[[I2 Fail-Closed Launch]]", "[[Tech Stack]]", "[[SandboxEscapeBench]]", "[[Vercel Sandbox]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]", "[[Risk Register]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]"]
+updated: 2026-12-22
+related: ["[[Two-Tier Isolation Design]]", "[[Cloud Hypervisor]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Filesystem Control and Rollback]]", "[[Core Trait Contracts]]", "[[Topology-Forced Egress]]", "[[Open Questions and Unverified Claims]]", "[[I2 Fail-Closed Launch]]", "[[Tech Stack]]", "[[SandboxEscapeBench]]", "[[Vercel Sandbox]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]", "[[Risk Register]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]"]
 ---
 
 # Firecracker
@@ -116,6 +116,16 @@ Operational consequences (research-note inference): run the jailer with a root-o
 
 See `sources:` in the frontmatter; every URL is cited inline above.
 
+## Implementation notes
+
+- 2026-12-22, from the prototype ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]) on v1.19.0:
+  - **A third 2026 advisory:** CVE-2026-122192 (high), 0.23.0 to 1.16.1, fixed in 1.16.2 and 1.17.0. The version floor in the verdict above is out of date: a shipped backend should require at least 1.17.0 (or 1.16.2 on that line).
+  - **vsock without a NIC is enough.** The guest connects to CID 2 and a port; Firecracker connects that to a Unix socket named `<uds_path>_<port>` on the host. Control, output and egress each use one port.
+  - **No shared directory.** The workspace goes in as an ext4 image; declared outputs come back as bytes over vsock. The host never mounts what the guest wrote.
+  - **Snapshots:** Firecracker's documentation calls resuming one snapshot more than once insecure without a mechanism that restores uniqueness. A warm pool needs that solved first.
+
 ## Build log
+
+- 2026-12-22: prototype adapter and guest init in `code/crates/launcher/examples/microvm_prototype/`; not a launcher backend, not under the jailer, not in any release build. [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]].
 
 - 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.

@@ -43,7 +43,7 @@ fn request(h: &Harness, ws: &Path, argv: Value, inputs: Value, outputs: Value) -
     let policy = std::fs::read(h.config_dir().join("broker.toml")).unwrap_or_default();
     json!({
         "version": "broker.exec/v1", "workspace_id": "ws-ml", "workload_id": "job-1", "attempt_id": "a1",
-        "argv": argv, "workspace": ws.display().to_string(), "isolation": "broker",
+        "argv": argv, "workspace": ws.display().to_string(), "isolation": conformance::tier(),
         "inputs": inputs, "outputs": outputs,
         "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 600, "limits": {"wall_secs": 300},
     })

@@ -217,13 +217,35 @@ pub fn host_backend() -> Box<dyn SandboxBackend> {
     {
         Box::new(backends::seatbelt::SeatbeltBackend::default())
     }
-    #[cfg(target_os = "linux")]
+    // One backend per build, so one tier: the prototype replaces the broker
+    // tier in a build that asks for it, and is absent from every other.
+    #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
+    {
+        Box::new(backends::gvisor::GvisorBackend::default())
+    }
+    #[cfg(all(target_os = "linux", not(feature = "prototype-gvisor")))]
     {
         Box::new(backends::linux::LinuxBackend::default())
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         Box::new(backends::unsupported::Unsupported)
+    }
+}
+
+/// Signal the agent of a session whose processes are a guest kernel's, not
+/// the host's to name. False where the agent is a host process (every
+/// default build): the caller signals that.
+pub fn signal_guest(session_dir: &std::path::Path, sig: i32) -> bool {
+    #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
+    {
+        backends::gvisor::signal(session_dir, sig);
+        true
+    }
+    #[cfg(not(all(target_os = "linux", feature = "prototype-gvisor")))]
+    {
+        let _ = (session_dir, sig);
+        false
     }
 }
 

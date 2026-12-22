@@ -29,6 +29,11 @@ pub fn init() {
 /// What this daemon can enforce. Before [`init`], nothing.
 pub fn support() -> Support {
     match STATE.get() {
+        // In the gVisor prototype `pids.max` would count the guest kernel's
+        // host threads, not the workload's processes, so it is not offered.
+        #[cfg(feature = "prototype-gvisor")]
+        Some(Ok(d)) => Support { pids: false, ..d.support.clone() },
+        #[cfg(not(feature = "prototype-gvisor"))]
         Some(Ok(d)) => d.support.clone(),
         Some(Err(e)) => Support { detail: e.clone(), ..Default::default() },
         None => Support { detail: "cgroup delegation not initialised".into(), ..Default::default() },
