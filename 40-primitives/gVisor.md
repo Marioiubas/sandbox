@@ -119,3 +119,4 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 - 2026-12-22: prototype backend `linux-gvisor-prototype` behind the cargo feature `prototype-gvisor`; not in any release build. [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]].
 
 - 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.
+- 2026-12-22: measured behind `broker.exec/v1` in CI ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717)): startup p50 165 ms, CPU about 5% slower than the shipped tier, 100 process starts 5.4 times and 2,000 small files 9 times as long. [[Isolation Tier Measurements]].

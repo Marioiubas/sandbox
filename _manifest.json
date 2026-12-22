@@ -5155,8 +5155,9 @@
     "title": "Isolation Tier Measurements",
     "type": "eval",
     "section": "build",
-    "summary": "Measured comparison of native, broker, gVisor and Firecracker on the same CPU workloads (isolation-bench, non-gating): near-native CPU throughput in every tier; startup p50 on ubuntu-24.04 about 12 / 83 / 51 / 1035 ms; all compatibility probes pass and no tier has a network; planning numbers, no hard-tier backend shipped.",
+    "summary": "Measured comparison of native, broker, gVisor and Firecracker on the same CPU workloads (isolation-bench, non-gating): near-native CPU throughput in every tier; startup p50 on ubuntu-24.04 about 12 / 83 / 51 / 1035 ms; all compatibility probes pass and no tier has a network; Phase 18 repeats it through broker.exec/v1 (startup 68 / 165 / 212 ms for broker, gVisor, Firecracker; small files 9 times slower on gVisor); planning numbers, no hard-tier backend shipped.",
     "links_to": [
+      "ADR-074 Hard Isolation Prototypes for gVisor and Firecracker",
       "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
       "Two-Tier Isolation Design",
       "gVisor",
@@ -5165,7 +5166,7 @@
       "Evaluation Harness",
       "MOC Build"
     ],
-    "source_hints": "code/eval/isolation/bench.sh; GitHub Actions run 50627726777 (ubuntu-24.04, macos-15).",
+    "source_hints": "code/eval/isolation/bench.sh; GitHub Actions run 50627726777 (ubuntu-24.04, macos-15). Run 51139180717 (tiers).",
     "aliases": [
       "isolation-bench",
       "Tier Comparison",

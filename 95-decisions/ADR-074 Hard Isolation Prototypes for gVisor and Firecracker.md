@@ -101,12 +101,29 @@ Firecracker has a third 2026 advisory beyond the two in its note: **CVE-2026-122
 
 ## Measurements
 
-Pending the first CI run of the `tiers` job (`ubuntu-24.04`, nested KVM). They will be recorded in [[Isolation Tier Measurements]].
+From CI run [51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717) at `3358b85` (GitHub `ubuntu-24.04`, 4 vCPU, nested KVM, release builds). The full table and method are in [[Isolation Tier Measurements]]. These are planning numbers from one shared runner.
+
+| | broker (shipped) | gVisor | Firecracker |
+|---|---|---|---|
+| Startup, p50 | 68 ms | 165 ms | 212 ms |
+| CPU (sha256 of 512 MiB) | 298 ms | 311 ms | 313 ms |
+| Start 100 processes | 45 ms | 242 ms (5.4×) | 76 ms (1.7×) |
+| Create, read and delete 2,000 small files | 127 ms | 1,143 ms (9×) | 168 ms (1.3×) |
+| Idle memory of the sandbox | 1 MiB | 65 MiB | 56 MiB |
+| Isolation, limit and lifecycle checks | all pass | all pass | all pass |
+| Supervisor killed 31 times, processes left | 0 | 0 | 0 |
+
+What they say:
+- **CPU work costs about 5% on either.**
+- **gVisor is slow at what coding agents do most:** starting processes and touching many small files.
+- **Firecracker is close to the shipped tier once it runs.** Its workspace here was almost empty, though. Copying a large one in (3 ms here) will cost more and was not measured.
+- **A killed Firecracker adapter leaves its session directory behind** (31 of 31), with a copy of the workspace in it. No process stays, but a backend needs brokerd's sweep for the files.
+- **Firecracker reports running out of memory as a failed command,** not as `memory_limit`. A backend needs to tell them apart.
 
 ## Recommendation
 
-1. **Container tier first, on gVisor.** It keeps the contract's live workspace, needs no KVM or root, and passes the conformance suite apart from the listed differences.
-2. **Microvm tier second, on Firecracker under its jailer,** for hosts that run tenants who may be hostile to each other. It is the stronger boundary, and the more expensive one to run correctly.
+1. **Container tier first, on gVisor, for CPU-bound workloads.** It keeps the contract's live workspace, needs no KVM or root, and passes the conformance suite apart from the listed differences. **Not for build-and-test loops of coding agents:** the measured file and process costs are too high.
+2. **Microvm tier second, on Firecracker under its jailer,** for hosts that run tenants who may be hostile to each other. It is the stronger boundary, and the more expensive one to run correctly. It is also the faster of the two for file and process work, so if hard isolation for coding agents is the goal, this is the tier to fund, and the contract change comes first.
 3. **Offer them as separate tiers, never as substitutes.** A caller names the tier. A host that lacks it refuses.
 
 ### Before the container tier could ship
@@ -122,6 +139,7 @@ Pending the first CI run of the `tiers` job (`ubuntu-24.04`, nested KVM). They w
 
 - The contract describes a copied workspace.
 - The jailer, one uid and network namespace per VM, and Firecracker's host settings.
+- Removal of a crashed session's files, and `memory_limit` reported as such.
 - brokerd integration: audit rows, grants, leases, fences, revocation, and the crash sweep.
 - A fuzz target for the vsock framing (`wire.rs`). It has property tests only, and the project's rules require a target for every parser that ships.
 - A pinned, minimal guest kernel and root filesystem that the project builds or verifies.
@@ -162,4 +180,5 @@ Pending the first CI run of the `tiers` job (`ubuntu-24.04`, nested KVM). They w
   - `microvm`, `output_digest`: the workspace image's root directory belonged to root, so the workload could not write to it. Fixed with `root_owner`. The throughput run failed for the same reason.
   - `microvm`, `system_read_only`: the workload could write to `/`. That was the guest's own tmpfs, never the host. It is now read-only.
   - The microVM's egress test also hung on the half-close above. The test now counts bytes instead.
+- 2026-12-22, second CI run ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717), `3358b85`): every PR check passes, including `tiers`. No comparison check fails on any tier. Conformance on gVisor: 131 passes and the 4 known differences.
 - 2026-12-22, macOS 26, default build: the workspace suite passes (634 passed, 2 ignored).

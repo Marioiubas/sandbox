@@ -29,7 +29,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Per-process CPU, file-size and open-file limits | yes | yes | `m5_exec` |
 | Per-process memory limit | no (refused) | yes | `m5_exec` |
 | Whole-session memory, process and CPU limits | no (refused) | yes, with delegated cgroup v2 (ADR-056) | `m5_aggregate` |
-| Processes are ended at teardown, including those that leave the group | yes, by Seatbelt profile (ADR-049) | yes, by PID namespace | `m4_teardown`, `m8_lifecycle` |
+| Processes are ended at teardown, including those that leave the group | yes, by Seatbelt profile (ADR-049) | yes, by PID namespace | `m4_teardown`, `m8_lifecycle`, `m8_launch_crash` |
 | Refused kernel operations are recorded | partly (rate-limited reports) | seccomp refusals yes; Landlock no | `m4_kernel_denials` |
 | No accelerator reachable from a session | yes: Metal finds no device | yes: no device node in `/dev` | `m10_accelerators` |
 | Managed governance (root-owned `governance.json`) only narrows; untrusted governance refuses every session (ADR-066) | yes | yes | `m11_governance` |

@@ -129,3 +129,4 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 - 2026-12-22: prototype adapter and guest init in `code/crates/launcher/examples/microvm_prototype/`; not a launcher backend, not under the jailer, not in any release build. [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]].
 
 - 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.
+- 2026-12-22: measured with the same requests in CI ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717), nested KVM): startup p50 212 ms, CPU about 5% slower than the shipped tier, small files 1.3 times as long. v1.19.0 does not pass a guest's vsock half-close on to the host. [[Isolation Tier Measurements]].
