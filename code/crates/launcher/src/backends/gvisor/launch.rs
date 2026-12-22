@@ -259,7 +259,7 @@ fn start(
             detail: format!("{} ({:?}), the guest kernel included", c.path().display(), spec.aggregate),
         });
     }
-    Ok(SandboxHandle { pid: child.id(), child, verified, placeholders: vec![], seccomp: None, cgroup })
+    Ok(SandboxHandle { pid: child.id(), child, verified, placeholders: vec![], seccomp: None, cgroup, copied: None })
 }
 
 #[cfg(test)]

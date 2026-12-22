@@ -80,7 +80,11 @@ fn sweep_other(session_dir: Option<&Path>) -> Vec<i32> {
     {
         session_dir.map(crate::backends::gvisor::sweep).unwrap_or_default()
     }
-    #[cfg(not(all(target_os = "linux", feature = "prototype-gvisor")))]
+    #[cfg(all(target_os = "linux", feature = "prototype-microvm"))]
+    {
+        session_dir.map(crate::backends::microvm::sweep).unwrap_or_default()
+    }
+    #[cfg(not(all(target_os = "linux", any(feature = "prototype-gvisor", feature = "prototype-microvm"))))]
     {
         let _ = session_dir;
         Vec::new()

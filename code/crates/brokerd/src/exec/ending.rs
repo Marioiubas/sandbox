@@ -28,6 +28,9 @@ pub struct Ending {
     pub lease_lapsed: bool,
     /// What its cgroup recorded, when it had aggregate limits (ADR-056).
     pub usage: Option<launcher::cgroup::Usage>,
+    /// It ran on a copy of the workspace: what went in, and the session
+    /// directory its outputs are in (ADR-075).
+    pub copy: Option<(execspec::workspace_copy::CopyReport, PathBuf)>,
 }
 
 /// The result: state from how it ended, and the declared outputs' digests
@@ -70,7 +73,20 @@ pub fn result(
     let mut outputs = Vec::new();
     if state == State::Succeeded {
         let ws = Path::new(&req.workspace).canonicalize().unwrap_or_else(|_| PathBuf::from(&req.workspace));
-        for o in &req.outputs {
+        // From the copy into the workspace now that the run has succeeded,
+        // and only now: a failed, cancelled or revoked one leaves no trace.
+        let published = match &end.copy {
+            Some((_, dir)) => {
+                let paths: Vec<String> = req.outputs.iter().map(|o| o.path.clone()).collect();
+                launcher::guest::publish(dir, &ws, &paths)
+            }
+            None => Ok(()),
+        };
+        if let Err(e) = &published {
+            state = State::Failed;
+            fail = failure(FailureReason::OutputInvalid, e.clone());
+        }
+        for o in req.outputs.iter().filter(|_| published.is_ok()) {
             match regular_file_in(&ws, &o.path).and_then(|p| sha256_file(&p).map_err(|e| e.to_string())) {
                 Ok((sha256, size)) => outputs.push(OutputDigest { path: o.path.clone(), sha256, size }),
                 Err(e) => {
@@ -106,7 +122,7 @@ pub fn result(
         }),
         executable: executable.cloned(),
         evidence_digest: None,
-        workspace_copy: None,
+        workspace_copy: end.copy.as_ref().map(|(c, _)| *c),
     };
     // Bound to what ran (ADR-060); on the stop row too.
     res.evidence_digest = Some(execspec::evidence::digest(req, &res));

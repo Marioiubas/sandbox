@@ -183,6 +183,9 @@ pub fn admit_on(
     }
     // The tier and the request agree on where writes go (ADR-075).
     execspec::workspace_copy::check_tier(req).map_err(|e| Refusal::new(e.reason, e.message))?;
+    if req.isolation == Isolation::Microvm && !req.mcp_servers.is_empty() {
+        return Err(Refusal::new(FailureReason::LaunchRefused, "MCP servers do not run in the microvm tier"));
+    }
     if let Some(l) = limit_support().first_unsupported(&req.limits) {
         let reason = if l == "gpus" { FailureReason::GpuIsolationUnsupported } else { FailureReason::LimitUnsupported };
         return Err(Refusal::new(reason, format!("limit {l} cannot be enforced on this host")));
@@ -385,6 +388,34 @@ pub fn aggregate(req: &ExecutionRequest) -> launcher::cgroup::Aggregate {
     }
 }
 
+/// What the launcher needs to run a request on a copy (ADR-075); `None`
+/// for every tier that runs in the workspace itself.
+pub fn copy_in(req: &ExecutionRequest) -> Option<launcher::guest::CopyIn> {
+    let c = req.workspace_copy.as_ref().filter(|_| req.isolation == Isolation::Microvm)?;
+    Some(launcher::guest::CopyIn {
+        inputs: req.inputs.iter().map(|i| (i.path.clone(), i.sha256.clone())).collect(),
+        outputs: req.outputs.iter().map(|o| o.path.clone()).collect(),
+        max_bytes: c.max(),
+        scratch_bytes: c.scratch(),
+    })
+}
+
+pub fn copy_report(c: launcher::guest::Copied) -> execspec::workspace_copy::CopyReport {
+    execspec::workspace_copy::CopyReport { files: c.files, bytes: c.bytes, withheld: c.withheld }
+}
+
+/// The contract's word for what a launch found (ADR-075).
+pub fn refused(r: launcher::guest::Refused) -> FailureReason {
+    use launcher::guest::Refused;
+    match r {
+        Refused::Unavailable => FailureReason::IsolationUnavailable,
+        Refused::WorkspaceTooLarge => FailureReason::WorkspaceTooLarge,
+        Refused::InputMismatch => FailureReason::InputMismatch,
+        Refused::ExecutableMissing => FailureReason::ExecutableMissing,
+        Refused::LimitUnsupported => FailureReason::LimitUnsupported,
+    }
+}
+
 /// The per-process limits for the shim.
 pub fn rlimits(req: &ExecutionRequest) -> Vec<Rlimit> {
     let l = &req.limits;
@@ -414,5 +445,7 @@ pub use ending::{Ending, result, settle};
 pub mod identity;
 pub mod tiers;
 
+#[cfg(test)]
+mod copy_tests;
 #[cfg(test)]
 mod tests;

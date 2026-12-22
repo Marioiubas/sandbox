@@ -3,6 +3,8 @@
 #[cfg(feature = "prototype-gvisor")]
 pub mod gvisor;
 pub mod linux;
+#[cfg(feature = "prototype-microvm")]
+pub mod microvm;
 pub mod seatbelt;
 
 /// The tag every Seatbelt deny rule of a session carries (`with message`),
@@ -256,11 +258,13 @@ pub(crate) mod spawn {
                             st.error.clone().unwrap_or_else(|| "unknown".into())
                         ),
                         layers: st.layers,
+                        refused: None,
                     }
                     .into()),
                     None => Err(crate::LaunchError {
                         message: "sandbox did not report readiness (a layer failed to start)".into(),
                         layers: vec![],
+                        refused: None,
                     }
                     .into()),
                 }

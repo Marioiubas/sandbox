@@ -7,9 +7,13 @@
 //! before `exec` (I2). Required layers come from the backend, never from
 //! options or flags (I8).
 
+#[cfg(all(feature = "prototype-gvisor", feature = "prototype-microvm"))]
+compile_error!("one isolation tier per build: prototype-gvisor or prototype-microvm, not both (ADR-062)");
+
 pub mod backends;
 pub mod cgroup;
 pub mod fs_compile;
+pub mod guest;
 pub mod placeholders;
 pub mod reap;
 pub mod shim;
@@ -89,6 +93,9 @@ pub struct SandboxSpec {
     /// cgroup v2 only; a launch that asks for one the host cannot enforce
     /// is refused.
     pub aggregate: cgroup::Aggregate,
+    /// Run on a copy of `cwd` and bring back only these outputs (ADR-075).
+    /// Only the microVM tier does; admission refuses it for every other.
+    pub copy: Option<guest::CopyIn>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +133,8 @@ impl BackendReport {
 pub struct LaunchError {
     pub message: String,
     pub layers: Vec<LayerStatus>,
+    /// What the request asked that this launch found it cannot have.
+    pub refused: Option<guest::Refused>,
 }
 
 /// A running sandbox.
@@ -142,6 +151,8 @@ pub struct SandboxHandle {
     pub seccomp: Option<SeccompFeed>,
     /// The session's own cgroup when it has aggregate limits (ADR-056).
     pub cgroup: Option<cgroup::SessionCgroup>,
+    /// What went into the copy the workload runs on (ADR-075).
+    pub copied: Option<guest::Copied>,
 }
 
 /// One system call the Linux seccomp layer refused, as brokerd answered it
@@ -223,7 +234,11 @@ pub fn host_backend() -> Box<dyn SandboxBackend> {
     {
         Box::new(backends::gvisor::GvisorBackend::default())
     }
-    #[cfg(all(target_os = "linux", not(feature = "prototype-gvisor")))]
+    #[cfg(all(target_os = "linux", feature = "prototype-microvm"))]
+    {
+        Box::new(backends::microvm::MicrovmBackend)
+    }
+    #[cfg(all(target_os = "linux", not(feature = "prototype-gvisor"), not(feature = "prototype-microvm")))]
     {
         Box::new(backends::linux::LinuxBackend::default())
     }
@@ -242,7 +257,12 @@ pub fn signal_guest(session_dir: &std::path::Path, sig: i32) -> bool {
         backends::gvisor::signal(session_dir, sig);
         true
     }
-    #[cfg(not(all(target_os = "linux", feature = "prototype-gvisor")))]
+    #[cfg(all(target_os = "linux", feature = "prototype-microvm"))]
+    {
+        backends::microvm::signal(session_dir, sig);
+        true
+    }
+    #[cfg(not(all(target_os = "linux", any(feature = "prototype-gvisor", feature = "prototype-microvm"))))]
     {
         let _ = (session_dir, sig);
         false

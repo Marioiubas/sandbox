@@ -11,15 +11,26 @@ publish.workspace = true
 name = "broker-sandbox-shim"
 path = "src/bin/broker-sandbox-shim.rs"
 
+# The microVM prototype's supervisor (ADR-075).
+[[bin]]
+name = "broker-vm-run"
+path = "src/bin/broker-vm-run.rs"
+required-features = ["prototype-microvm"]
+
 [features]
 # The `container` tier on gVisor: a research prototype (ADR-074). Never set
 # in a release build; a build with it runs only that tier.
 prototype-gvisor = []
+# The `microvm` tier on Firecracker: a research prototype (ADR-075), under
+# the same rule. The two exclude each other.
+prototype-microvm = ["dep:microvm", "dep:nix", "microvm/prototype"]
 
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
 libc.workspace = true
+microvm = { path = "../microvm", optional = true }
+nix = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

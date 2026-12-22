@@ -22,13 +22,13 @@ host = "example.com"
 write = ["/tmp"]
 "#;
 
-struct Fx {
+pub(super) struct Fx {
     _d: tempfile::TempDir,
-    dirs: BrokerDirs,
-    ws: PathBuf,
+    pub(super) dirs: BrokerDirs,
+    pub(super) ws: PathBuf,
 }
 
-fn fx(policy: &str) -> Fx {
+pub(super) fn fx(policy: &str) -> Fx {
     use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
     let root = d.path().canonicalize().unwrap();
@@ -44,7 +44,7 @@ fn fx(policy: &str) -> Fx {
 
 const HELLO: &str = "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03";
 
-fn req(f: &Fx) -> ExecutionRequest {
+pub(super) fn req(f: &Fx) -> ExecutionRequest {
     ExecutionRequest {
         version: VERSION.into(),
         workspace_id: "ws1".into(),
@@ -176,6 +176,7 @@ fn results_follow_the_ending() {
         superseded: false,
         lease_lapsed: false,
         usage: None,
+        copy: None,
     };
     let ok = result(&r, &end(Some(0), None, None), None, None);
     assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
@@ -207,6 +208,7 @@ fn a_revocation_on_record_before_the_result_decides_it() {
             superseded,
             lease_lapsed,
             usage: None,
+            copy: None,
         };
         result(&r, &end, None, None)
     };
@@ -356,6 +358,7 @@ fn the_result_names_the_identity() {
         superseded: false,
         lease_lapsed: false,
         usage: None,
+        copy: None,
     };
     let res = result(&r, &end, Some(&eff), None);
     assert_eq!(res.effective_policy_digest, Some(eff.digest()));
@@ -387,6 +390,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         superseded: false,
         lease_lapsed: false,
         usage: Some(usage),
+        copy: None,
     };
     let res = result(&r, &end, None, None);
     assert_eq!((res.state, res.failure.unwrap().reason), (State::Failed, FailureReason::MemoryLimit));
