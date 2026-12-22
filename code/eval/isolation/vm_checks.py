@@ -95,7 +95,7 @@ def copy_cost(t, c):
     """What a launch takes with a workspace of some size, beside an empty one."""
     def launch():
         t0 = time.time()
-        r, *_ = t.run(sh("true"))
+        r, *_ = t.run(["true"])
         assert r["state"] == "succeeded", r
         return time.time() - t0
     big = Path(t.ws) / "bulk"
