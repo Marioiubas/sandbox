@@ -182,9 +182,10 @@ def cleanup(t, c):
     # SIGKILL what supervises the session, from the moment its sandbox has a
     # process until it is up: the launch is where a leak would hide.
     leaks, tried = [], 0
-    if t.name != "microvm":  # each CLI then starts, and is parent of, its own
-        subprocess.run([str(t.runner / "broker"), "daemon", "stop"], env=t.env, capture_output=True)
-    for delay in [0.008 * i for i in range(KILLS)] + [1.0]:
+    # Each CLI then starts, and is parent of, its own.
+    subprocess.run([str(t.runner / "broker"), "daemon", "stop"], env=t.env, capture_output=True)
+    step = 0.02 if t.name == "microvm" else 0.008  # a machine takes longer to be up
+    for delay in [step * i for i in range(KILLS)] + [1.0]:
         p, _ = t.start(t.request(["sleep", "1005"]))
         victim = launching(t, p.pid)
         time.sleep(delay)
@@ -204,21 +205,20 @@ def cleanup(t, c):
     c["supervisor_sigkill"] = ok(tried > KILLS * 0.9 and not leaks, leaks or f"killed {tried} times during and after launch, nothing left running")
     r, *_ = t.run(["true"])
     c["runs_again_after"] = ok(r["state"] == "succeeded", (r["state"], r["reason"]))
-    pats = {"microvm": "/tmp/mvm.*"}.get(t.name, f"{t.home}/run/s/*")
-    n = len(list(Path("/").glob(pats[1:])))
+    n = len(list(Path(f"{t.home}/run/s").glob("*")))
     c["session_dirs_left"] = ("info", n)
 
 
 def launching(t, cli):
-    """The process that supervises this CLI's sandbox (its own brokerd; the
-    microVM adapter itself), once the sandbox has its first process. brokerd
-    cannot be found by environment: it is not dumpable, so /proc hides that."""
+    """The process that supervises this CLI's sandbox (its own brokerd), once
+    the sandbox has its first process. brokerd cannot be found by
+    environment: it is not dumpable, so /proc hides that."""
     end = time.monotonic() + 15
     while time.monotonic() < end:
         ps = tiers.procs()
-        boss = cli if t.name == "microvm" else next((p for p, v in ps.items() if v[1] == "brokerd" and v[0] == cli), None)
+        boss = next((p for p, v in ps.items() if v[1] == "brokerd" and v[0] == cli), None)
         # A forked child still has its parent's name until it executes.
-        if boss and any(v[0] == boss and v[1] in ("bwrap", "runsc", "firecracker", "brokerd-sandbox") for v in ps.values()):
+        if boss and any(v[0] == boss and v[1] in ("bwrap", "runsc", "broker-vm-run", "brokerd-sandbox") for v in ps.values()):
             return boss
     return None
 

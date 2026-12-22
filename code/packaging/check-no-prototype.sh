@@ -6,7 +6,7 @@ set -eu
 [ $# -gt 0 ] || { echo "usage: $0 PROGRAM..." >&2; exit 2; }
 for f in "$@"; do
   [ -f "$f" ] || { echo "$f: missing" >&2; exit 1; }
-  if grep -aq -e 'linux-gvisor-prototype' -e 'microvm prototype' "$f"; then
+  if grep -aq -e 'linux-gvisor-prototype' -e 'microvm prototype' -e 'linux-microvm-prototype' "$f"; then
     echo "$f: contains an isolation prototype" >&2
     exit 1
   fi

@@ -7,7 +7,9 @@ name: isolation-bench
 # `tiers` (Phase 18 / ADR-074) compares the broker tier with two research
 # prototypes, gVisor (`container`) and Firecracker (`microvm`), through the
 # same broker.exec/v1 requests, and runs the conformance suite on a build
-# with the gVisor prototype. Neither prototype is in any release build.
+# with the gVisor prototype. `microvm` (ADR-075) runs the same checks and the
+# microVM's own (copy, jail, crashes, a host without KVM) on a build with
+# that prototype. Neither prototype is in any release build.
 
 on:
   workflow_dispatch:
@@ -16,7 +18,9 @@ on:
       - code/eval/isolation/**
       - code/crates/launcher/src/backends/gvisor/**
       - code/crates/launcher/src/backends/linux/guest.rs
-      - code/crates/launcher/examples/**
+      - code/crates/launcher/src/backends/microvm/**
+      - code/crates/launcher/src/guest.rs
+      - code/crates/microvm/**
       - .github/workflows/isolation-bench.yml
 
 permissions:
@@ -109,8 +113,7 @@ jobs:
       - name: Linux prerequisites
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap build-essential cmake squashfs-tools e2fsprogs cpio musl-tools
-          rustup target add x86_64-unknown-linux-musl
+          sudo apt-get install -y -q bubblewrap build-essential cmake e2fsprogs
           # Rootless runsc needs a user namespace, as bubblewrap does; the
           # runner is a throwaway machine, so the gate is opened for both.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -126,17 +129,11 @@ jobs:
           sudo install -o root -g root -m 0755 "$bin/runsc" /usr/local/bin/runsc
           [ ! -d "$bin/gvisor-bin" ] || { sudo cp -R "$bin/gvisor-bin" /usr/local/bin/; sudo chown -R root:root /usr/local/bin/gvisor-bin; }
           sudo chmod go-w /usr/local/bin; ls -ld /usr/local/bin; runsc --version
-      - name: KVM and Firecracker
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          eval/isolation/firecracker-setup.sh "$RUNNER_TEMP/fc" | tee -a "$GITHUB_ENV"
-          echo "FC_BIN=$RUNNER_TEMP/fc/firecracker" >> "$GITHUB_ENV"
       - name: Lint and unit-test the prototype code (CI's own lint does not see it)
         run: |
           cargo clippy --workspace --all-targets --locked --features launcher/prototype-gvisor -- -D warnings
           cargo test --locked -p launcher --features prototype-gvisor
-      - name: Build both variants and the microVM prototype (release)
+      - name: Build both variants (release)
         run: |
           cargo build --release --workspace --bins --locked
           # Requests through brokerd from inside each tier; measured, not gated.
@@ -149,14 +146,9 @@ jobs:
           # The release guard tells the two builds apart.
           sh packaging/check-no-prototype.sh "$RUNNER_TEMP"/default/*
           if sh packaging/check-no-prototype.sh "$RUNNER_TEMP/gvisor-build/brokerd"; then echo "the guard missed the prototype"; exit 1; fi
-          cargo build --release --locked -p launcher --example microvm_prototype --target x86_64-unknown-linux-musl
-          cp target/x86_64-unknown-linux-musl/release/examples/microvm_prototype "$RUNNER_TEMP/microvm"
-          sh packaging/check-static.sh "$RUNNER_TEMP/microvm"
-          eval/isolation/initrd.sh "$RUNNER_TEMP/microvm" "$RUNNER_TEMP/initrd.cpio"
-          echo "FC_INITRD=$RUNNER_TEMP/initrd.cpio" >> "$GITHUB_ENV"
       - name: Compare the tiers
         run: |
-          python3 eval/isolation/tiers.py "$RUNNER_TEMP/tiers" broker="$RUNNER_TEMP/default" container="$RUNNER_TEMP/gvisor-build" microvm="$RUNNER_TEMP/microvm"
+          python3 eval/isolation/tiers.py "$RUNNER_TEMP/tiers" broker="$RUNNER_TEMP/default" container="$RUNNER_TEMP/gvisor-build"
       - name: Report
         if: always()
         run: cat "$RUNNER_TEMP/tiers/tiers.md" >> "$GITHUB_STEP_SUMMARY" || true
@@ -171,6 +163,61 @@ jobs:
           name: tiers
           path: |
             ${{ runner.temp }}/tiers/tiers.*
-            ${{ runner.temp }}/tiers/microvm/microvm.jsonl
             ${{ runner.temp }}/latency/*
             ${{ runner.temp }}/conformance/*
+
+  microvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux prerequisites
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap build-essential cmake squashfs-tools e2fsprogs cpio musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          # For the broker tier it is compared with.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          # The image leaves /opt open to every user; the helper refuses to
+          # run from there until it is root's.
+          ls -ld /opt; sudo chmod go-w /opt; ls -l /dev/kvm
+      - name: Guest init and jail helper (static)
+        run: |
+          cargo build --release --locked -p microvm --features prototype --bins --target x86_64-unknown-linux-musl
+          sh packaging/check-static.sh target/x86_64-unknown-linux-musl/release/broker-vm-guest target/x86_64-unknown-linux-musl/release/broker-vm-jail
+      - name: Firecracker, kernel and root filesystem (pinned, checksum-verified)
+        run: |
+          B=target/x86_64-unknown-linux-musl/release
+          eval/isolation/broker-vm-setup.sh "$RUNNER_TEMP/fc" $B/broker-vm-guest $B/broker-vm-jail "$USER"
+          cat /opt/broker-vm/SHA256SUMS
+          sudo -n /opt/broker-vm/bin/broker-vm-jail probe
+      - name: Lint and unit-test the prototype code (CI's own lint does not see it)
+        run: |
+          cargo clippy --workspace --all-targets --locked --features launcher/prototype-microvm -- -D warnings
+          cargo test --locked -p launcher -p microvm -p brokerd --lib --features launcher/prototype-microvm
+          # The two prototypes never share a build.
+          if cargo check --locked -p launcher --features prototype-gvisor,prototype-microvm 2> both.txt; then exit 1; fi
+          grep -q 'one isolation tier per build' both.txt
+      - name: Build the default and the microVM variant (release)
+        run: |
+          cargo build --release --workspace --bins --locked
+          mkdir -p "$RUNNER_TEMP/default" "$RUNNER_TEMP/microvm-build"
+          cp target/release/{broker,brokerd,broker-sandbox-shim} "$RUNNER_TEMP/default/"
+          cargo build --release --workspace --bins --locked --features launcher/prototype-microvm
+          cp target/release/{broker,brokerd,broker-sandbox-shim,broker-vm-run} "$RUNNER_TEMP/microvm-build/"
+          sh packaging/check-no-prototype.sh "$RUNNER_TEMP"/default/*
+          for p in brokerd broker-vm-run; do
+            if sh packaging/check-no-prototype.sh "$RUNNER_TEMP/microvm-build/$p"; then echo "the guard missed $p"; exit 1; fi
+          done
+      - name: Compare with the broker tier, and check what only a microVM has
+        run: python3 eval/isolation/tiers.py "$RUNNER_TEMP/tiers" broker="$RUNNER_TEMP/default" microvm="$RUNNER_TEMP/microvm-build"
+      - name: Report
+        if: always()
+        run: cat "$RUNNER_TEMP/tiers/tiers.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: microvm
+          path: ${{ runner.temp }}/tiers/tiers.*
