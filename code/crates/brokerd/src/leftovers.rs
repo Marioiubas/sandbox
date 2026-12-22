@@ -3,7 +3,8 @@
 //! A session's sandbox normally ends at teardown, which the daemon runs. If
 //! the daemon is killed, nothing runs teardown. On Linux the sandbox's init
 //! dies with its parent (`--die-with-parent`), taking the PID namespace with
-//! it. On macOS nothing does, and the workload would keep running and writing
+//! it, except for one that bubblewrap had not woken yet when it was killed:
+//! that one runs nothing and waits forever. On macOS nothing does, and the workload would keep running and writing
 //! to its workspace after its result was reported (found by the Chronos
 //! lifecycle model, ADR-0055 there; reproduced by `m8_lifecycle`). Two sweeps
 //! close it:
@@ -13,7 +14,8 @@
 //!   ([`sweep_all`]). This also covers a CLI killed with its daemon.
 //!
 //! Both find a session's processes by its directory alone (no root pid is
-//! known), through the session's own Seatbelt profile
+//! known): through the session's own Seatbelt profile on macOS, and as the
+//! `bwrap` processes that name it on Linux
 //! ([`launcher::reap::sweep_session_dir`]).
 //!
 //! The proxy and the credential paths die with the daemon either way. An
@@ -53,14 +55,10 @@ pub fn lost_connection(dirs: &BrokerDirs, session_id: Option<&str>) -> String {
         return "lost the connection to brokerd before the session started; the next brokerd stops anything it left"
             .into();
     };
-    if cfg!(target_os = "macos") {
-        match sweep_session(dirs, id) {
-            Some(0) => format!("lost the connection to brokerd; nothing of session {id} was left running"),
-            Some(n) => format!("lost the connection to brokerd; stopped {n} process(es) left of session {id}"),
-            None => format!("lost the connection to brokerd; session {id} could not be swept"),
-        }
-    } else {
-        format!("lost the connection to brokerd; session {id}'s sandbox ends with it (parent-death signal)")
+    match sweep_session(dirs, id) {
+        Some(0) => format!("lost the connection to brokerd; nothing of session {id} was left running"),
+        Some(n) => format!("lost the connection to brokerd; stopped {n} process(es) left of session {id}"),
+        None => format!("lost the connection to brokerd; session {id} could not be swept"),
     }
 }
 
