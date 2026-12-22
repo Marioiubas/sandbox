@@ -7,7 +7,7 @@ tags: [sandbox/build, eval, topic/lifecycle, topic/evaluation, milestone/m4]
 status: proposal
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-22
 summary: "Roadmap Phase 8. The Chronos lifecycle model covers sessions, approvals, revocation, deadlines, cancellation, daemon crashes and restarts, and stale scheduler leases. It was read from Sandbox ee6ab8b and explored exhaustively in small scope. At the pin it found five races: an orphan after a daemon crash, an orphan beside the next attempt, success after revocation, a grant after revocation, and a grant row without a grant. ADR-063 fixes all five. m8_lifecycle replays 8 of the model's scenarios against the real system with real signals and compares the outcomes with the model's predictions. The predictions are modeled behavior; simulation alone does not show the boundary holds."
 related: ["[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[L1 Conformance Suite]]", "[[Evaluation Harness]]", "[[Open Questions and Unverified Claims]]", "[[MOC Build]]"]
 sources: []
@@ -50,7 +50,7 @@ The invariants should hold. The hypotheses are known limits, expected to fail, a
 | H2 a launch under revocation is caught before it starts | hypothesis | fails | fails: the loop's first check ends it |
 | H3 one attempt at a time | hypothesis | fails | fails: fencing is the scheduler's job |
 
-An ablation run removes one fix at a time. Every fix is needed on macOS. On Linux the two sweeps are not needed, because the parent-death signal already ends the sandbox.
+An ablation run removes one fix at a time. Every fix is needed on macOS. On Linux the two sweeps are not needed in the model, because the parent-death signal already ends the sandbox. The model does not cover a daemon killed during a launch, where the start sweep is needed there too ([[ADR-063 Lifecycle Races Found by the Chronos Model]], Implementation notes).
 
 ## Counterexamples as regression tests
 

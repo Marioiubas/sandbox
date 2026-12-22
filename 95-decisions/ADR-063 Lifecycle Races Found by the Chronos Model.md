@@ -60,7 +60,7 @@ Each change below is a semantic change, stated here before the code.
    - The CLI keeps the session ID from the start response.
    - On a lost connection it stops every process left of that session, found by its directory alone. There is no root pid, so the sweep uses the session's own Seatbelt profile and the descendants of those processes (`launcher::reap::sweep_session_dir`, ADR-049's method without the group).
    - The message states only what the sweep found: "stopped N process(es) left of session S", or "nothing of session S was left running".
-   - On Linux the message names the parent-death signal that ended the sandbox.
+   - On Linux the message named the parent-death signal that ended the sandbox. Since 2026-12-22 the CLI sweeps there too and reports what it found.
    - The state stays `error`/`broker_unavailable` and the exit stays 125.
 2. **A starting daemon sweeps what earlier ones left** (`leftovers::sweep_all`, run in `Server::bind` once the socket is this daemon's).
    - Every directory under `run/s/` named by a session ID is a session whose daemon died, since a clean teardown removes its directory.
@@ -136,7 +136,7 @@ Every test below fails without its fix, except the agreement replays, which comp
 Three gaps, each closed in every Linux build:
 1. **The shim ignored a failed status write.** It started the agent although brokerd could not hear it. Now a status that cannot be delivered means no agent (all platforms).
 2. **The bridge outlived a shim that gave up,** and `bwrap`'s init waited for it. It now watches a pipe from the shim and ends with it unless an agent is starting. A signal does not work here: Landlock's signal scope forbids the shim to kill a process from before its ruleset.
-3. **A `bwrap` killed before it wakes its init leaves the init asleep for good.** `bwrap` arms its parent-death signal, then wakes the init by writing to an eventfd. The init holds its own copy, so its read never ends, and it has not armed a signal yet. The gap is about one system call wide. The init runs nothing, but it keeps its mounts and the workload's stdio. The CLI, when it loses the daemon, and every starting daemon now kill each `bwrap` that names the dead session's directory.
+3. **A `bwrap` killed before it wakes its init leaves the init asleep for good.** `bwrap` arms its parent-death signal, then wakes the init by writing to an eventfd. The init holds its own copy, so its read never ends, and it has not armed a signal yet. The gap is about one system call wide. The init runs nothing, but it keeps its mounts and the workload's stdio. Every starting daemon now kills each `bwrap` that names a dead session's directory, before it launches anything.
 
 A sandbox whose brokerd died before `bwrap` armed its signal finishes its setup; then gap 1's rule stops it. It ends by itself.
 
@@ -150,7 +150,7 @@ A sandbox whose brokerd died before `bwrap` armed its signal finishes its setup;
 
 `m8_launch_crash` runs the race end to end. The windows are small, so without the fixes it fails in some runs only.
 
-**Not covered.** If brokerd dies while a session is still being launched, the CLI does not know the session yet, so an init left by gap 3 stays until the next daemon starts. macOS has no parent-death signal. A workload already told to start still outlives a killed brokerd there until the CLI's or the next daemon's sweep, as decided above.
+**Not covered.** If brokerd dies while a session is still being launched, the CLI does not know the session yet, so an init left by gap 3 stays until the next daemon starts. Until then it also holds the workload's stdout and stderr open: a caller that reads them to the end waits that long. macOS has no parent-death signal. A workload already told to start still outlives a killed brokerd there until the CLI's or the next daemon's sweep, as decided above.
 
 
 ## Build log
@@ -171,4 +171,4 @@ A sandbox whose brokerd died before `bwrap` armed its signal finishes its setup;
   - **Harness triage.** In the first run, `revocation-expires-then-stale-retry` saw `refused/expired` where the model predicts `succeeded`. Model time passes only at ticks, but each real step also takes time. The retry came 16 s after the start, past a 15 s `not_after`. `not_after` now gets 2 s of slack per untimed event. This was a harness error, not a model or Sandbox defect.
 - 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.
 - 2026-12-21: H1 and H3 are closed for schedulers that send a fencing token: [[ADR-068 Attempt Fencing for Scheduled Workloads]] (feature `fencing/v1`). Unfenced requests behave as above, so `m8_lifecycle` and its predictions are unchanged (8/8 still agree).
-- 2026-12-22: the crash-during-launch gaps found and closed (`shim.rs`, `linux/inner/bridge.rs`, `reap.rs`; tests in `linux/crash_tests.rs`, `tests/shim_status.rs`, `m8_launch_crash.rs`). Taken out of Phase 18 (PR 21) as its own change to `main`, at the owner's request. The counts were made on the Phase 18 branch with the first version of the fix, on Linux 7.0 arm64. Revised after independent review the same day: the early signal removed, the Linux sweep added, the status pipe close-on-exec from the start, and `m8_launch_crash` timed from the real sandbox instead of a probe.
+- 2026-12-22: the crash-during-launch gaps found and closed (`shim.rs`, `linux/inner/bridge.rs`, `reap.rs`; tests in `linux/crash_tests.rs`, `tests/shim_status.rs`, `m8_launch_crash.rs`). Taken out of Phase 18 (PR 21) as its own change to `main`, at the owner's request. The counts were made on the Phase 18 branch with the first version of the fix, on Linux 7.0 arm64. Revised after independent review the same day: the early signal removed, the Linux sweep added, the status pipe close-on-exec from the start, and `m8_launch_crash` timed from the real sandbox instead of a probe. A second review found that `m8_launch_crash` then accepted a surviving bridge or workload; it now accepts only a `bwrap` with no child. It also led to the start-up probe running without `--die-with-parent`.

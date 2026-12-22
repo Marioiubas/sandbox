@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 /// Several at a time: the windows are far narrower on an idle machine.
 const LANES: u32 = 5;
 const KILLS: u32 = 10;
-const STEP: Duration = Duration::from_millis(11);
+const STEP: Duration = Duration::from_millis(22);
 
 /// `(pid, parent, name, command line)` of every process.
 fn processes() -> Vec<(i32, i32, String, String)> {
@@ -130,11 +130,14 @@ fn lane() -> Vec<String> {
             quiet = if sandbox(&h, &ws).is_empty() { quiet + 1 } else { 0 };
         }
         let left = sandbox(&h, &ws);
-        // One lone bubblewrap is an init that never woke: the next brokerd's
-        // to end. A sandbox that got further is at least two processes.
+        // One bubblewrap without a child is an init that never woke: the
+        // next brokerd's to end. One that got further has the bridge or the
+        // workload below it, which `sandbox` does not see: they name nothing.
+        let ps = processes();
+        let never_woke = |one: i32| ps.iter().any(|p| p.0 == one && p.2 == "bwrap") && !ps.iter().any(|p| p.1 == one);
         match left.as_slice() {
             [] => {}
-            [one] if processes().iter().any(|p| p.0 == *one && p.2 == "bwrap") => asleep = left,
+            [one] if never_woke(*one) => asleep = left,
             _ => {
                 leaks.push(format!("{} processes, killed at {:?} (timed: {timed})", left.len(), STEP * (n / 2)));
                 left.into_iter().for_each(kill);

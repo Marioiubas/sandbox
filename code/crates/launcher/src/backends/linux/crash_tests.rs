@@ -95,9 +95,9 @@ fn the_sweep_ends_an_init_that_a_killed_bubblewrap_never_woke() {
     let mut cmd = Command::new("/usr/bin/bwrap");
     cmd.args(["--unshare-user", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/", "--bind"])
         .args([&sock, &sock])
-        .args(["--info-fd", "20", "--userns-block-fd", "21", "/bin/sleep", "600"])
+        .args(["--info-fd", "200", "--userns-block-fd", "201", "/bin/sleep", "600"])
         .stdin(Stdio::null());
-    let fds = [(info_w.as_raw_fd(), 20), (block_r.as_raw_fd(), 21)];
+    let fds = [(info_w.as_raw_fd(), 200), (block_r.as_raw_fd(), 201)];
     // SAFETY: dup2 is async-signal-safe; the copies are not close-on-exec.
     unsafe {
         cmd.pre_exec(move || {
