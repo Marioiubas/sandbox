@@ -136,8 +136,11 @@ fn workspace_image(ws: &Path, img: &Path) -> anyhow::Result<()> {
     let free: u64 = std::env::var("MICROVM_FREE_MIB").ok().and_then(|v| v.parse().ok()).unwrap_or(512);
     let size = tree_bytes(ws)? * 5 / 4 + (free << 20);
     std::fs::File::create_new(img)?.set_len(size)?;
+    let m = std::fs::metadata(ws)?;
+    // `-d` copies what is in the directory, not who owns it.
+    let ext = format!("lazy_itable_init=1,root_owner={}:{}", m.uid(), m.gid());
     let out = Command::new("mkfs.ext4")
-        .args(["-q", "-F", "-m", "0", "-O", "^has_journal", "-E", "lazy_itable_init=1", "-d"])
+        .args(["-q", "-F", "-m", "0", "-O", "^has_journal", "-E", &ext, "-d"])
         .args([ws, img])
         .output()
         .context("mkfs.ext4")?;

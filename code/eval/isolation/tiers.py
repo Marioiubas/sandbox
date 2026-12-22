@@ -143,12 +143,15 @@ def procs():
     return out
 
 
-MARKS = ("bwrap", "broker-sandbox-shim", "runsc", "gvisor", "firecracker")
+MARKS = ("bwrap", "broker-sandbox-", "runsc", "gvisor", "firecracker")
 
 
 def session_procs(ps):
     """The sandbox's own processes and every descendant of one."""
-    found = {p for p, v in ps.items() if any(m in v[1] or m in v[2].split(" ")[0] for m in MARKS)}
+    # By program name, not path: a build directory may be named for a tier.
+    # Rootless runsc runs itself again as /proc/self/exe.
+    found = {p for p, v in ps.items() if any(m in v[1] or m in v[2].split(" ")[0].rsplit("/", 1)[-1] for m in MARKS)
+             or v[2].startswith("/proc/self/exe --rootless")}
     grew = True
     while grew:
         more = {p for p, v in ps.items() if v[0] in found} - found
@@ -213,8 +216,9 @@ def egress(t, m):
                 c, _ = s.accept()
             except OSError:
                 return
-            while c.recv(1 << 16):
-                pass
+            left = 256 << 20  # counted: a microVM does not pass on a half-close
+            while left and (b := c.recv(1 << 16)):
+                left -= len(b)
             c.sendall(b"!")
             c.close()
 
@@ -230,7 +234,7 @@ SEND = """
 import socket, time
 s = socket.create_connection(("127.0.0.1", 3128)); b = bytes(1 << 16); t = time.perf_counter()
 for _ in range(4096): s.sendall(b)
-s.shutdown(socket.SHUT_WR); s.recv(1); print(round(256 / (time.perf_counter() - t), 1))
+s.recv(1); print(round(256 / (time.perf_counter() - t), 1))
 """
 
 

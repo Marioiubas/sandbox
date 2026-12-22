@@ -19,6 +19,8 @@ from pathlib import Path
 
 import tiers
 
+KILLS = int(os.environ.get("KILLS", "30"))
+
 # Asks for one thing per line of argv; prints name=value lines.
 PROBE = r"""
 import ctypes, errno, os, socket, sys
@@ -177,28 +179,29 @@ def cleanup(t, c):
     r, *_ = t.run(["sh", "-c", "setsid sleep 1004 & exit 0"])
     left = gone(before)
     c["exit_ends_descendants"] = ok(r["state"] == "succeeded" and not left, (r["state"], left))
-    # SIGKILL what supervises the session, at many moments of its life.
+    # SIGKILL what supervises the session, from the moment its sandbox has a
+    # process until it is up: the launch is where a leak would hide.
     leaks, tried = [], 0
     if t.name != "microvm":  # each CLI then starts, and is parent of, its own
         subprocess.run([str(t.runner / "broker"), "daemon", "stop"], env=t.env, capture_output=True)
-    for delay in [0.02 * i for i in range(1, 16)] + [1.0]:
+    for delay in [0.008 * i for i in range(KILLS)] + [1.0]:
         p, _ = t.start(t.request(["sleep", "1005"]))
+        victim = launching(t, p.pid)
         time.sleep(delay)
-        victims = [p.pid] if t.name == "microvm" else daemon(t, p.pid)
-        for v in victims:
-            os.kill(v, signal.SIGKILL)
-        tried += bool(victims)
-        left = gone(before, 3.0)
-        if left:
-            leaks.append((round(delay, 2), left))
-            for q in tiers.session_procs(tiers.procs()) - before:
-                try:
-                    os.kill(q, signal.SIGKILL)
-                except OSError:
-                    pass
+        if victim:
+            os.kill(victim, signal.SIGKILL)
+            tried += 1
+            left = gone(before, 2.0)
+            if left:
+                leaks.append((round(delay, 3), left))
+        for q in tiers.session_procs(tiers.procs()) - before:
+            try:
+                os.kill(q, signal.SIGKILL)
+            except OSError:
+                pass
         p.kill()
         p.communicate()
-    c["supervisor_sigkill"] = ok(tried >= 12 and not leaks, leaks or f"killed at {tried} of 16 moments, nothing left running")
+    c["supervisor_sigkill"] = ok(tried > KILLS * 0.9 and not leaks, leaks or f"killed {tried} times during and after launch, nothing left running")
     r, *_ = t.run(["true"])
     c["runs_again_after"] = ok(r["state"] == "succeeded", (r["state"], r["reason"]))
     pats = {"microvm": "/tmp/mvm.*"}.get(t.name, f"{t.home}/run/s/*")
@@ -206,10 +209,18 @@ def cleanup(t, c):
     c["session_dirs_left"] = ("info", n)
 
 
-def daemon(t, cli):
-    """The brokerd this CLI started. It cannot be found by environment: it
-    is not dumpable, so /proc hides that from its own user."""
-    return [p for p, v in tiers.procs().items() if v[1] == "brokerd" and v[0] == cli]
+def launching(t, cli):
+    """The process that supervises this CLI's sandbox (its own brokerd; the
+    microVM adapter itself), once the sandbox has its first process. brokerd
+    cannot be found by environment: it is not dumpable, so /proc hides that."""
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        ps = tiers.procs()
+        boss = cli if t.name == "microvm" else next((p for p, v in ps.items() if v[1] == "brokerd" and v[0] == cli), None)
+        # A forked child still has its parent's name until it executes.
+        if boss and any(v[0] == boss and v[1] in ("bwrap", "runsc", "firecracker", "brokerd-sandbox") for v in ps.values()):
+            return boss
+    return None
 
 
 def run(t):

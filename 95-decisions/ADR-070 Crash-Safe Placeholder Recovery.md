@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/filesystem, topic/lifecycle, topic/lin
 status: proposal
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 summary: "Roadmap Phase 14. A daemon starting after a crash removes the Linux placeholders the crashed daemon journaled only if each is still the very object created (device, inode and change time, under a parent of the same device and inode), reached without following any symlink. It removes nothing while any sandbox of this broker may still run (seen by its arguments), and skips any placeholder a process visibly has a mount on. Kept entries stay journaled and are retried while the daemon runs and at the next start. The same identity check applies at normal teardown. Residual windows are listed."
 related: ["[[ADR-069 Shared Placeholders for Concurrent Sessions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[I5 Config Outside Writable Mounts]]", "[[Filesystem Control and Rollback]]", "[[MOC Decisions]]"]
 sources: []
@@ -55,7 +55,7 @@ PR 17's first version journaled placeholder paths. A starting daemon then remove
 These remain, and are stated here so that no one claims more:
 1. **Same inode, same clock tick.** An object recreated at the same path, on the same reused inode, within one tick of the kernel's coarse clock, cannot be told from the placeholder. Only an empty directory or a file holding exactly `.\n` (or nothing, for `config.worktree`) could be removed this way.
 2. **Check, then unlink.** A process that renames a different object into place between the identity check and `unlinkat` could have that object removed. A directory is still removed only if empty. At recovery, the crashed daemon's sessions have already been stopped.
-3. **Processes the scan cannot see.** A sandbox process listed as another user's (for example one that is not dumpable) is not inspected. The first line of defence is that on Linux a sandbox dies with its daemon (`--die-with-parent`); the argument scan is the second. CI checks that the scan sees running sandboxes, and stops seeing them once they end (`m13_fencing`).
+3. **Processes the scan cannot see.** A sandbox process listed as another user's (for example one that is not dumpable) is not inspected. The first line of defence is that on Linux a sandbox dies with its daemon (`--die-with-parent`, and since 2026-12-22 a parent-death signal from the launcher itself, because `bwrap`'s own came too late for a daemon killed during a launch: [[ADR-063 Lifecycle Races Found by the Chronos Model]]); the argument scan is the second. CI checks that the scan sees running sandboxes, and stops seeing them once they end (`m13_fencing`).
 4. **Unjournaled placeholders.** A crash between creating a placeholder and journaling it, or a failed journal write, leaves that placeholder behind. That is the safe direction: it is never someone else's data, and it stays read-only to later sessions.
 5. **Exclusion is per host.** Old and new workloads are kept apart on one host by ADR-063's sweeps and ADR-068's fences. Cluster-wide exclusion is Phase 15's subject and is not claimed here.
 

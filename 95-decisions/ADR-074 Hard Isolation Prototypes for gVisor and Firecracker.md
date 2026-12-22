@@ -61,6 +61,14 @@ Two changes close it in the prototype:
 
 The Linux code finds the agent as "the process whose inner PID is 2", which is true of bubblewrap only. In gVisor that names one of the guest kernel's own processes. Signalling `runsc run` instead does not work either: attached, it forwards nothing, and a SIGTERM ends the guest at once. Signals now go through `runsc kill` to the guest's init, which passes them to the agent. `m5_exec::cancellation_reaches_the_workload_before_it_is_killed` is new and runs in every tier.
 
+### The shipped tier leaked during a launch
+
+The comparison killed the daemon at many moments and found one the shipped `broker` tier did not survive: a `bwrap` sandbox left behind by a brokerd killed during a launch. It is fixed in every Linux build; [[ADR-063 Lifecycle Races Found by the Chronos Model]] has the cause, the numbers and the tests. The parent-death signal first written for the gVisor prototype now serves both.
+
+### Firecracker's vsock does not pass on a half-close
+
+A guest that finishes sending but still wants to receive is not reported to the host as end of file (Firecracker v1.19.0: the connection stays open until both directions close). HTTP and TLS do not depend on it. A protocol that does would hang, so a backend needs its own framing or must say so.
+
 ### Contract semantics
 
 - **gVisor keeps them.** The workspace is the caller's directory, live.
@@ -131,7 +139,7 @@ Pending the first CI run of the `tiers` job (`ubuntu-24.04`, nested KVM). They w
 ## Consequences
 
 - The conformance suite can now run against another tier (`BROKER_TEST_TIER`). `known-differences.txt` lists every test that differs, with its reason. A new failure and a stale entry both fail the script.
-- Default builds change in one way only: the new cancellation test runs on them too.
+- Default Linux builds get the launch-crash fixes above. Nothing else in them changes.
 - CI gains one job, `tiers`, in the non-gating `isolation-bench` workflow.
 
 ## Invariants affected
@@ -148,4 +156,10 @@ Pending the first CI run of the `tiers` job (`ubuntu-24.04`, nested KVM). They w
   - **Skipped, not passed:** `m5_aggregate::processes_bind_the_session` and `the_workload_cannot_loosen_its_cgroup` need `limits.processes`. The memory and CPU tests were skipped in the full run and pass on a rerun with a delegated cgroup.
   - **Comparison checks:** none failed. brokerd was killed at 16 moments of a session's life, and nothing was left running.
   - **Negative control:** without the parent-death signal and the sweep, three `m8_lifecycle` daemon-crash tests fail.
+- 2026-12-22, first CI run of `tiers` ([51121289760](https://github.com/Marioiubas/sandbox/actions/runs/51121289760)): both variants built, and conformance on gVisor gave 130 passes and the 4 known differences. The comparison step failed on four checks:
+  - `broker`, `supervisor_sigkill`: **a real leak in the shipped tier** (above).
+  - `container`, `supervisor_sigkill`: a false alarm. brokerd had not started at that moment, so nothing was killed. The check now waits for the sandbox's first process, then kills at 31 moments.
+  - `microvm`, `output_digest`: the workspace image's root directory belonged to root, so the workload could not write to it. Fixed with `root_owner`. The throughput run failed for the same reason.
+  - `microvm`, `system_read_only`: the workload could write to `/`. That was the guest's own tmpfs, never the host. It is now read-only.
+  - The microVM's egress test also hung on the half-close above. The test now counts bytes instead.
 - 2026-12-22, macOS 26, default build: the workspace suite passes (634 passed, 2 ignored).

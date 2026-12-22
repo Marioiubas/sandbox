@@ -3,7 +3,7 @@
 (roadmap Phase 17, ADR-073). For a machine without ComputeMesh.
 
   soak.py run BUNDLE --dir DIR --hours H [--workers N] [--slice SECONDS]
-              [--min-free-gb G]
+              [--min-free-gb G] [--min-free-memory PERCENT]
 
 Each target is fuzzed until its clean slices add up to H hours; N targets
 run at a time, one process each. Every slice is one run-fuzz-task.sh task
@@ -21,7 +21,9 @@ Three rules keep the hours honest:
     an overloaded computer can be told apart from fuzzing.
 
 It stops everything, keeping finished slices, on SIGTERM or SIGINT, or when
-less than G GB of disk is free. Standard library only.
+less than G GB of disk or PERCENT of memory is free. Low memory exits with
+75 (try again later): on 2026-12-22 a computer that ran out of memory ended
+its user's session and gave a fuzzer a false timeout. Standard library only.
 """
 import argparse
 import fcntl
@@ -38,6 +40,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import campaign  # noqa: E402
 
 SLEEP_TOLERANCE = 30
+TRY_LATER = 75  # EX_TEMPFAIL
+
+
+def free_memory_percent():
+    """What the kernel can still hand out, in percent; None if unknown."""
+    try:
+        if sys.platform == "darwin":
+            return int(subprocess.run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_level"],
+                                      capture_output=True, check=True).stdout)
+        with open("/proc/meminfo") as f:
+            m = {k: int(v.split()[0]) for k, v in (line.split(":", 1) for line in f)}
+        return 100 * m["MemAvailable"] // m["MemTotal"]
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+        return None
 
 
 class Soak:
@@ -48,6 +64,7 @@ class Soak:
             self.targets = f.read().split()
         self.queue = list(range(len(self.targets)))
         self.stop, self.why, self.lock = threading.Event(), None, threading.Lock()
+        self.low_memory = False
         for d in ("out", "rejected"):
             os.makedirs(os.path.join(self.dir, d), exist_ok=True)
 
@@ -139,9 +156,13 @@ class Soak:
         while any(t.is_alive() for t in threads):
             if shutil.disk_usage(self.dir).free < self.a.min_free_gb * 1e9:
                 self.halt(f"less than {self.a.min_free_gb} GB of disk free")
+            memory = free_memory_percent()
+            if memory is not None and memory < self.a.min_free_memory and not self.stop.is_set():
+                self.low_memory = True
+                self.halt(f"{memory}% of memory free, less than {self.a.min_free_memory}%")
             time.sleep(1)
         self.log(event="end", stopped=self.why)
-        return 1 if self.why else 0
+        return TRY_LATER if self.low_memory else 1 if self.why else 0
 
 
 def main():
@@ -153,6 +174,7 @@ def main():
     r.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     r.add_argument("--slice", type=int, default=3600)
     r.add_argument("--min-free-gb", type=float, default=6)
+    r.add_argument("--min-free-memory", type=int, default=15)
     sys.exit(Soak(p.parse_args()).run())
 
 

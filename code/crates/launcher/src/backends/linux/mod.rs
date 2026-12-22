@@ -5,6 +5,8 @@
 //! every host); probing, launching and the inner layers are Linux-only.
 
 pub mod bwrap;
+#[cfg(all(test, target_os = "linux"))]
+mod crash_tests;
 #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
 pub mod guest;
 #[cfg(target_os = "linux")]

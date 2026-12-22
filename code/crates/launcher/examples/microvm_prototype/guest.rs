@@ -64,7 +64,9 @@ fn loopback_up() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Guest loopback to the host's egress socket, over vsock.
+/// Guest loopback to the host's egress socket, over vsock. Firecracker does
+/// not tell the host that a guest finished sending while it still receives:
+/// a protocol that waits for that end of file hangs. HTTP and TLS do not.
 fn bridge() -> std::io::Result<()> {
     let l = TcpListener::bind(("127.0.0.1", wire::EGRESS as u16))?;
     std::thread::spawn(move || {
@@ -115,7 +117,9 @@ fn build_root(job: &Job) -> anyhow::Result<()> {
     }
     let ws = format!("{NEW_ROOT}{}", job.workspace);
     std::fs::create_dir_all(&ws)?;
-    mount("/dev/vdb", &ws, "ext4", libc::MS_NOSUID | libc::MS_NODEV)
+    mount("/dev/vdb", &ws, "ext4", libc::MS_NOSUID | libc::MS_NODEV)?;
+    // The mounts on it stay as they are; the root itself is done.
+    mount("none", NEW_ROOT, "none", libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY | libc::MS_NOSUID)
 }
 
 fn spawn(job: &Job) -> anyhow::Result<std::process::Child> {

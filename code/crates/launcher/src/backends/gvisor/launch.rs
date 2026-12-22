@@ -88,28 +88,6 @@ pub fn probe(b: &GvisorBackend) -> BackendReport {
     r
 }
 
-/// `runsc` tells its own children to die with it but not itself to die with
-/// us, as bubblewrap's `--die-with-parent` does. Without this a workload
-/// outlives a daemon that crashed and runs beside its replacement. The
-/// signal follows the forking thread, which brokerd keeps for the session.
-fn die_with_parent(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    let parent = std::process::id();
-    // SAFETY: prctl, getppid and _exit are async-signal-safe.
-    unsafe {
-        cmd.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            // Gone before the signal was armed: it will never come.
-            if libc::getppid() as u32 != parent {
-                libc::_exit(crate::shim::SHIM_EXIT_REFUSED);
-            }
-            Ok(())
-        })
-    };
-}
-
 /// Send `sig` to the guest's init, which passes it to the agent. Attached
 /// `runsc run` does not forward signals: one sent to it ends the guest.
 /// Runs apart from the caller, which is an async task; if it fails, the
@@ -269,7 +247,6 @@ fn start(
     };
     let mut cmd = Command::new(runsc);
     cmd.args(runsc_args(&state, &bundle, &spec.session)).env_clear().current_dir("/");
-    die_with_parent(&mut cmd);
     let procs = cgroup.as_ref().map(|c| c.procs_fd());
     let (child, status) = spawn_with_status(cmd, spec.stdio, None, procs, Duration::from_secs(20))?;
     let mut verified = report.layers;

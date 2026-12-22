@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/lifecycle, invariant/i9, invariant/i2,
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-22
 summary: "Roadmap Phase 8. The Chronos lifecycle model (Chronos ADR-0055, proposed) found five candidate races at ee6ab8b, and a real SIGKILL confirmed the first. (1) On macOS a workload outlived a killed brokerd while the CLI reported 'the session was stopped'. (2) The next attempt could run beside that orphan. (3) A revoked attempt could be reported succeeded. (4) An approval could be granted after its session was revoked. (5) An approval.granted row could be written for a grant that never took effect. Four fixes: the CLI sweeps a lost session before it reports, and says only what it found; a starting daemon sweeps sessions earlier ones left; a revocation on record when the result is written decides it; a grant checks scoped revocation and cannot be split from its row by the session ending. Each fix has a test that fails without it. The real system matches the model's predictions for 8 replayable scenarios."
 related: ["[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
 sources: []
@@ -101,6 +101,7 @@ Each change below is a semantic change, stated here before the code.
   - Against the unfixed pin, all 8 agree with `macos-pin`. L3 and L4 reproduce for real.
   - One first-run disagreement was a harness error and is recorded below.
 - A scheduler sees `cancelled`/`revoked` where it used to see `succeeded` for an attempt revoked just as it finished. That is the intended change.
+- **Correction (2026-12-22).** "On Linux the sandbox dies with brokerd" was not true during a launch. See `## Implementation notes`.
 - Container and microVM tiers do not ship (ADR-062), so their daemon-crash behaviour is not modelled or tested. A backend for either needs its own answer to "what does a dead daemon leave running".
 
 ## Invariants and notes affected
@@ -123,6 +124,31 @@ Every test below fails without its fix, except the agreement replays, which comp
 | A2 row without grant | `approvals::a_grant_row_always_has_its_grant_even_as_the_session_ends` (a hook between row and grant) | "the row is written but the grant failed" (checked by removing the lock) |
 | Agreement with the model | `m8_lifecycle::chronos_*` (8 scenarios) | — |
 
+## Implementation notes
+
+**A daemon killed during a launch could leave a Linux sandbox behind (found and fixed 2026-12-22).** The first CI comparison of isolation tiers ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]) killed brokerd 100 ms into a session and found `bwrap` and the shim's bridge still running. `m8_lifecycle` kills brokerd only once the workload runs, so it could not see this.
+
+- **How often.** With brokerd killed within 120 ms of the sandbox's first process, on a loaded arm64 container: 6 of 90 launches left something.
+- **What was left.** `bwrap`'s namespace init and the egress bridge. No workload was among the leftovers. In 2 of the 90 the workload did start after brokerd was killed; it did not stay.
+- **Why it matters even so.** The leftover keeps its mounts, so [[ADR-070 Crash-Safe Placeholder Recovery]] removes nothing while it lives, and nothing would have ended it before a reboot.
+
+Three gaps, each closed in every Linux build:
+1. **Before `bwrap` arms its own signal.** `--die-with-parent` works only once `bwrap` runs. The launcher now sets the parent-death signal between fork and exec, and gives up if brokerd has already gone.
+2. **The shim ignored a failed status write.** It started the agent although brokerd could not hear it. Now a status that cannot be delivered means no agent (all platforms).
+3. **The bridge outlived a shim that gave up,** and `bwrap`'s init waited for it. It now watches a pipe from the shim and ends with it unless an agent is starting. A signal does not work here: Landlock's signal scope forbids the shim to kill a process from before its ruleset.
+
+After the fixes, 0 of 180 launches left anything in the same race.
+
+| Gap | Test that always fails without the fix |
+|---|---|
+| 1 | `launcher` `crash_tests::a_sandbox_dies_with_brokerd_before_it_arms_its_own_signal` |
+| 2 | `launcher` `shim_status::no_agent_starts_once_brokerd_is_gone` |
+| 3 | `launcher` `crash_tests::the_bridge_ends_with_a_shim_that_started_no_agent` |
+
+`m8_launch_crash` runs the race end to end. The windows are small, so without the fixes it fails in some runs only.
+
+**Not covered:** macOS has no parent-death signal. A workload already told to start still outlives a killed brokerd there until the CLI's or the next daemon's sweep, as decided above.
+
 ## Build log
 
 - 2026-12-20: Spot-check at `ee6ab8b` (macOS 26): the workload outlived `kill -9 brokerd`, and the CLI said "the session was stopped".
@@ -142,3 +168,5 @@ Every test below fails without its fix, except the agreement replays, which comp
 - 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.
 - 2026-12-21: H1 and H3 are closed for schedulers that send a fencing token: [[ADR-068 Attempt Fencing for Scheduled Workloads]] (feature `fencing/v1`). Unfenced requests behave as above, so `m8_lifecycle` and its predictions are unchanged (8/8 still agree).
 - 2026-12-21: the daemon-start sweep also removes the placeholders a crashed daemon left in workspaces ([[ADR-069 Shared Placeholders for Concurrent Sessions]]). `Swept` gains `placeholders`.
+- 2026-12-22: the crash-during-launch gap found and closed (`backends/mod.rs`, `shim.rs`, `linux/inner/bridge.rs`; tests in `linux/crash_tests.rs`, `tests/shim_status.rs`, `m8_launch_crash.rs`), on `phase18-hard-isolation`. Details under Implementation notes.
+- 2026-12-22: checked on Linux 7.0 arm64 from a clean build: `launcher` tests, `m8_launch_crash`, `m8_lifecycle` (8), `m5_exec` (10), `invariants` (14), `m0_categories` (9), `m13_fencing` (5), `m4_kernel_denials` (2), `m4_teardown`, `m15_leases` (2). The gVisor build passes the same apart from its two listed `m4_kernel_denials` differences.

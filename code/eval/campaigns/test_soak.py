@@ -47,9 +47,10 @@ class Soak(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def soak(self, seconds, slice_=1, free=0):
+    def soak(self, seconds, slice_=1, free=0, memory=0):
         return soak.Soak(argparse.Namespace(bundle=self.bundle, dir=self.dir, hours=seconds / 3600, workers=2,
-                                            slice=slice_, min_free_gb=free))
+                                            slice=slice_, min_free_gb=free,
+                                            min_free_memory=memory))
 
     def names(self, sub):
         return sorted(n for n in os.listdir(os.path.join(self.dir, sub)) if n.endswith(".json"))
@@ -86,6 +87,14 @@ class Soak(unittest.TestCase):
         self.assertEqual(self.soak(60, slice_=60, free=1e9).run(), 1)
         with open(os.path.join(self.dir, "soak.jsonl")) as f:
             self.assertIn("disk", json.loads(f.readlines()[-1])["stopped"])
+
+    def test_low_memory_stops_it_and_asks_to_be_run_again(self):
+        self.assertIn(soak.free_memory_percent(), range(101), "measured on this system")
+        with mock.patch.object(soak, "free_memory_percent", lambda: 9):
+            self.assertEqual(self.soak(60, slice_=60, memory=10).run(), soak.TRY_LATER)
+        with open(os.path.join(self.dir, "soak.jsonl")) as f:
+            self.assertIn("9% of memory", json.loads(f.readlines()[-1])["stopped"])
+        self.assertEqual([n for n in self.names("out") if n.startswith("good")], [])
 
 
 if __name__ == "__main__":
