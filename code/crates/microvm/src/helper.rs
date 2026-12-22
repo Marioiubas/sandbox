@@ -1,10 +1,12 @@
 //! `broker-vm-jail`: the one program of the tier that runs as root
 //! (ADR-075). Started through `sudo -n` by the launcher's supervisor.
 //!
-//!     probe    what this host has, as JSON
-//!     verify   the installed files against their checksums
-//!     run      one machine; the request and descriptors come on stdin
-//!     sweep    remove what a killed helper left
+//! ```text
+//! probe    what this host has, as JSON
+//! verify   the installed files against their checksums
+//! run      one machine; the request and descriptors come on stdin
+//! sweep    remove what a killed helper left
+//! ```
 //!
 //! A machine lives in a slot, held by a lock on a file. Its first process is
 //! init of a new PID namespace and dies with this one, and the kernel kills

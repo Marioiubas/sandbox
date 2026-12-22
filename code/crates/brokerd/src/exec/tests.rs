@@ -105,11 +105,10 @@ fn admitted_requests_only_narrow() {
 #[test]
 fn refusals_name_their_reason() {
     let f = fx(POLICY);
-    let cases: Vec<Case> = vec![
+    let mut cases: Vec<Case> = vec![
         (Box::new(|r| r.isolation = Isolation::Microvm), FailureReason::IsolationUnavailable),
         (Box::new(|r| r.isolation = Isolation::Native), FailureReason::IsolationUnavailable),
         (Box::new(|r| r.limits.gpus = 1), FailureReason::GpuIsolationUnsupported),
-        (Box::new(|r| r.limits.processes = Some(32)), FailureReason::LimitUnsupported),
         (Box::new(|r| r.policy_digest = execspec::policy_digest(b"version = 1\n")), FailureReason::PolicyMismatch),
         (Box::new(|r| r.network = vec!["nope".into()]), FailureReason::UnknownNetworkGrant),
         (Box::new(|r| r.network = vec!["gh".into()]), FailureReason::CredentialNotReferenced),
@@ -120,6 +119,16 @@ fn refusals_name_their_reason() {
         (Box::new(|r| r.inputs[0].path = "missing.txt".into()), FailureReason::InputMissing),
         (Box::new(|r| r.not_after = now() - 1), FailureReason::Expired),
     ];
+    // A limit this build and host can hold is not refused: a delegated
+    // cgroup or the microVM prototype counts a session's processes.
+    let processes = |r: &mut ExecutionRequest| r.limits.processes = Some(32);
+    if limit_support().processes == execspec::Enforcement::Unsupported {
+        cases.push((Box::new(processes), FailureReason::LimitUnsupported));
+    } else {
+        let mut r = req(&f);
+        processes(&mut r);
+        assert!(admit(&f.dirs, &r, &f.ws, now()).is_ok());
+    }
     for (i, (change, reason)) in cases.into_iter().enumerate() {
         let mut r = req(&f);
         change(&mut r);

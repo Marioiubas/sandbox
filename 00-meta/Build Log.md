@@ -922,8 +922,10 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 
 - **Direction.** The owner asked to proceed with Firecracker (contract, jailer, crash cleanup, limits, governance), to keep gVisor as an experimental alternative for CPU-bound workloads, and never to downgrade isolation silently.
 - **What.** [[ADR-075 Jailed Firecracker on a Copied Workspace]]: `workspace_copy` and `tiers` in `broker.exec/v1`; the crate `microvm` (root helper, guest init, copy, messages); the backend `linux-microvm-prototype` behind the cargo feature `prototype-microvm`; outputs published only after success. The stand-alone Firecracker program of ADR-074 is gone. No release contains any of it (draft PR 23).
-- **Launch-crash fix.** Extracted from Phase 18 into its own PR against `main` (PR 22), rewritten after two review rounds. It waits for a human review.
+- **Launch-crash fix.** Extracted from Phase 18 into its own PR against `main` (PR 22), rewritten after two review rounds. The owner accepted the two AI review rounds as the independent review; no human reviewed it. Merged to `main` as `e1808d6`.
 - **First CI run on KVM.** Stopped in the installer, on two mistakes of mine:
   - `sha256sum -c` only warns about a line that is no checksum, so the two artifacts still marked `unpinned` passed. It now runs with `--strict`.
   - `SHA256SUMS` was writable by its group. The helper refused to run from there, as it should.
 - **Guest artifacts pinned.** Firecracker publishes a checksum for its release archive but none for its CI kernel and root filesystem. Their SHA-256 values are those of the first CI download: they detect a change from now on, and do not show that the first copy was good.
+- **Then the installer and the helper's `probe` and `verify` ran on a KVM host,** and CI stopped before the first machine on two tests: a usage table that rustdoc compiled as code (Linux only), and an admission test that assumed no build can limit processes. Both fixed.
+- **`m15_leases` was too tight.** Leases count whole seconds, so a 2 s renewal may lapse after little more than 1 s. It failed once on Ubuntu 24.04. With renewals slowed to 1.1 s apart the old test failed in 1 of 2 runs; the new one passes.
