@@ -17,3 +17,4 @@ code/tests/fuzz/coverage/
 code/tests/fuzz/fuzzed/
 code/tests/fuzz/soak.noindex/
 .claude/worktrees/
+__pycache__/
