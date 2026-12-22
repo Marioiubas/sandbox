@@ -57,7 +57,10 @@ fn unsupported_aggregate_limits_are_refused() {
     let (_d, ws) = workspace();
     let c = caps(&h);
     if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
-        assert_eq!(c.limits.processes, Enforcement::Aggregate, "CI runners delegate pids: {:?}", c.limits);
+        // The gVisor prototype never offers it: `pids.max` would count the
+        // guest kernel's threads (ADR-074).
+        let pids = if conformance::tier() == "container" { Enforcement::Unsupported } else { Enforcement::Aggregate };
+        assert_eq!(c.limits.processes, pids, "CI runners delegate pids: {:?}", c.limits);
         assert_eq!(c.limits.session_memory_bytes, Enforcement::Aggregate, "{:?}", c.limits);
     }
     if !cfg!(target_os = "linux") {

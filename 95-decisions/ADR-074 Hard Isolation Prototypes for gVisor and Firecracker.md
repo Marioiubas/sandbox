@@ -71,7 +71,7 @@ The Linux code finds the agent as "the process whose inner PID is 2", which is t
 - **Seccomp denials are enforced but not recorded.** gVisor has no seccomp user notification ([[ADR-043 Seccomp Denials Recorded via User Notification]]). `doctor` says so.
 - **No inner Landlock layer.** The Sentry does not offer it by default. The seccomp rules and the guest kernel remain.
 - **The agent is uid 0 inside.** Rootless `runsc run` maps only container uid 0 to the caller. It has no capabilities and no host privilege, but some coding agents refuse to run as root.
-- **`limits.processes` is refused.** `pids.max` would count the Sentry's own threads.
+- **`limits.processes` is refused.** `pids.max` would count the Sentry's own threads. Whole-session memory and CPU limits are enforced where a cgroup is delegated.
 - **Programs outside the system directories and the workspace are not visible.** Agents installed in a home directory need explicit read grants.
 
 ## Security comparison
@@ -142,4 +142,10 @@ Pending the first CI run of the `tiers` job (`ubuntu-24.04`, nested KVM). They w
 
 ## Build log
 
-- 2026-12-22: prototypes, comparison scripts and the CI job written on `phase18-hard-isolation`.
+- 2026-12-22: prototypes, comparison scripts and the CI job written on `phase18-hard-isolation` (draft PR 21).
+- 2026-12-22, gVisor on a local Linux 7.0 arm64 container, debug build:
+  - **Conformance:** 129 tests pass in one full run. Five failed: the four in `known-differences.txt`, and `m5_delegation`, whose request did not name the tier (a test error; fixed, and it passes on a rerun).
+  - **Skipped, not passed:** `m5_aggregate::processes_bind_the_session` and `the_workload_cannot_loosen_its_cgroup` need `limits.processes`. The memory and CPU tests were skipped in the full run and pass on a rerun with a delegated cgroup.
+  - **Comparison checks:** none failed. brokerd was killed at 16 moments of a session's life, and nothing was left running.
+  - **Negative control:** without the parent-death signal and the sweep, three `m8_lifecycle` daemon-crash tests fail.
+- 2026-12-22, macOS 26, default build: the workspace suite passes (634 passed, 2 ignored).
