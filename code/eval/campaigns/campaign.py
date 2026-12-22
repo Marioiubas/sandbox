@@ -3,7 +3,8 @@
 (ADR-064, roadmap Phase 9).
 
   campaign.py bundle  [--targets a,b] [--out DIR]
-      Build every fuzz target (cargo +nightly fuzz build -O) and write a
+      Build every fuzz target (cargo +nightly fuzz build -O -a: optimised,
+      with the debug assertions and overflow checks nightly has) and write a
       bundle: bin/<target>, targets.txt, seeds/, run-fuzz-task.sh, and a
       manifest naming the commit, the toolchain and each binary's SHA-256.
       The bundle digest is the SHA-256 of the canonical manifest.
@@ -85,7 +86,7 @@ def bundle(args):
     if os.path.exists(out):
         sys.exit(f"{out} exists; a bundle is written once")
     dirty = out_of(["git", "status", "--porcelain", "--", "."])
-    subprocess.run(["cargo", "+nightly", "fuzz", "build", "-O", "--fuzz-dir", FUZZ] + targets, cwd=CODE, check=True)
+    subprocess.run(["cargo", "+nightly", "fuzz", "build", "-O", "-a", "--fuzz-dir", FUZZ] + targets, cwd=CODE, check=True)
     triple = out_of(["rustc", "+nightly", "-vV"]).split("host: ")[1].split()[0]
     os.makedirs(os.path.join(out, "bin"))
     bins = {}

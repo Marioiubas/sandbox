@@ -32,6 +32,20 @@ python3 eval/campaigns/campaign.py collect /tmp/fz-out --bundle /tmp/fz --out re
 
 **Carrying hours over.** Hours stop counting for any parser whose code changes after the bundle's commit, unless someone gives a coverage rationale for that change (M4 E1). The report repeats this rule.
 
+## On one computer (Phase 17)
+
+```bash
+python3 eval/campaigns/campaign.py bundle --targets a,b --out tests/fuzz/soak.noindex/bundle
+caffeinate -i -s python3 eval/campaigns/soak.py run tests/fuzz/soak.noindex/bundle --dir tests/fuzz/soak.noindex/run --hours 24
+python3 eval/campaigns/campaign.py collect tests/fuzz/soak.noindex/run/out --bundle tests/fuzz/soak.noindex/bundle
+```
+
+`soak.py` fuzzes each target in one-hour slices until its clean slices add up to `--hours`. Running the same command again resumes it.
+- Slices the computer slept through do not count.
+- A crash stops that target.
+- Low disk stops everything.
+- `soak.jsonl` logs each slice's CPU seconds.
+
 ## Which hours count (ADR-073)
 
 The nightly workflow's per-target total never resets, so it cannot say which hours ran on today's code. `hours.py` ties each run to its commit:
