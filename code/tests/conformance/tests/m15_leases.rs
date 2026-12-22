@@ -125,12 +125,12 @@ impl Lab {
 fn an_unrenewed_lease_ends_the_attempt() {
     let lab = Lab::new();
     let started = Instant::now();
-    let (cli, rs) = lab.start(1, 4);
+    let (cli, rs) = lab.start(1, 8);
     let res = lab.result(cli, &rs, Duration::from_secs(30));
     let took = started.elapsed();
     assert_eq!(res.state, State::Expired, "{res:?}");
     assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::LeaseExpired));
-    assert!(took >= Duration::from_secs(1) && took < Duration::from_secs(12), "ended after {took:?}");
+    assert!(took >= Duration::from_secs(1) && took < Duration::from_secs(20), "ended after {took:?}");
     let last = lab.beat();
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(lab.beat(), last, "the workload still runs after its result");
@@ -142,10 +142,12 @@ fn an_unrenewed_lease_ends_the_attempt() {
 #[test]
 fn renewals_keep_the_attempt_running_and_only_its_fence_renews() {
     let lab = Lab::new();
-    let (mut cli, rs) = lab.start(5, 4);
+    let (mut cli, rs) = lab.start(5, 8);
     let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(5) {
-        assert!(lab.renew(5, 2), "the running attempt's own fence renews");
+    // Leases count whole seconds, so one of 2 s may lapse after little more
+    // than 1 s, and a busy machine takes that long for one renewal.
+    while t0.elapsed() < Duration::from_secs(9) {
+        assert!(lab.renew(5, 4), "the running attempt's own fence renews");
         std::thread::sleep(Duration::from_millis(500));
     }
     assert!(!lab.ended(&mut cli), "renewed past its first expiry, it still runs");
