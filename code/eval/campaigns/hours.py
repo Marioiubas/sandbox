@@ -21,7 +21,9 @@ the target exercises now, unless a coverage rationale carries them over.
       under 24 h or has an unresolved crash.
 
 A target's fingerprint at a commit covers: the target's source file, the
-fuzz crate's [dependencies] lines, and every package the target can reach
+fuzz crate's [dependencies] and the root [workspace.dependencies] lines for
+the packages it reaches (they choose features, which no lockfile records),
+and every package the target can reach
 through tests/fuzz/Cargo.lock from the crates it names (a workspace crate
 by the git ids of its src/ and Cargo.toml, any other by version, source and
 checksum). Any change in any of them makes earlier hours stale. That is
@@ -100,13 +102,13 @@ class Repo:
                 key = None
         return pkgs
 
-    def fuzz_deps(self, rev):
-        """{package: line} from the [dependencies] section of
-        tests/fuzz/Cargo.toml (features chosen there change what is built)."""
+    def dep_lines(self, rev, path, section):
+        """{package: line} from one dependency section of a Cargo.toml
+        (features chosen there change what is built)."""
         out, on = {}, False
-        for line in (self.show(rev, "tests/fuzz/Cargo.toml") or "").splitlines():
+        for line in (self.show(rev, path) or "").splitlines():
             if line.startswith("["):
-                on = line.strip() == "[dependencies]"
+                on = line.strip() == section
             elif on and (m := re.match(r"\s*([A-Za-z0-9_-]+)\s*[.=]", line)):
                 out[m.group(1)] = line.strip()
         return out
@@ -124,7 +126,9 @@ class Repo:
         if src is None:
             self._fp[key] = None
             return None
-        crates, lock, chosen = self.crates(rev), self.lock(rev), self.fuzz_deps(rev)
+        crates, lock = self.crates(rev), self.lock(rev)
+        chosen = {"fuzz-dependency": self.dep_lines(rev, "tests/fuzz/Cargo.toml", "[dependencies]"),
+                  "workspace-dependency": self.dep_lines(rev, "Cargo.toml", "[workspace.dependencies]")}
         by_ident = {n.replace("-", "_"): n for n in lock}
         todo = {"libfuzzer-sys"} | {by_ident[m] for m in re.findall(r"\b([a-z_][a-z0-9_]*)::", src) if m in by_ident}
         seen, parts = set(), [f"target {self.oid(rev, f'tests/fuzz/fuzz_targets/{target}.rs')}"]
@@ -140,8 +144,7 @@ class Repo:
                 parts.append(f"unresolved {ref} {len(cands)}")
                 continue
             pkg = cands[0]
-            if name in chosen:
-                parts.append(f"fuzz-dependency {chosen[name]}")
+            parts += [f"{where} {lines[name]}" for where, lines in chosen.items() if name in lines]
             if "source" not in pkg and name in crates:
                 parts.append(f"{name} {self.oid(rev, crates[name] + '/src')} {self.oid(rev, crates[name] + '/Cargo.toml')}")
             else:
@@ -210,7 +213,7 @@ def changed(repo, old, new):
     """The components (crate, package, target, fuzz dependency) whose part
     differs between two fingerprints: what a coverage rationale must address."""
     a, b = repo.parts.get(old, set()), repo.parts.get(new, set())
-    return sorted({p.split(" ")[0] if not p.startswith("fuzz-dependency") else "fuzz-dependency " + p.split(" ")[1]
+    return sorted({" ".join(p.split(" ")[:2 if p.startswith(("fuzz-dependency", "workspace-dependency")) else 1])
                    for p in a ^ b})
 
 

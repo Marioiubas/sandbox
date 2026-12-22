@@ -7,7 +7,7 @@ tags: [sandbox/build, eval, topic/evaluation, topic/supply-chain, milestone/m4]
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-22
 summary: "The current evidence for each M4 release gate (E1-E9), including the parsers and interfaces added after the milestone was written (exec contract, restriction overlay, MCP tool rules, evidence export). As of 2026-12-20, M4 is NOT met: hard gates E6 and E7 have not started, E2 lacks category 12, E9 lacks notarisation and a published release, and E1 is short: on 2026-12-21 per-commit attribution (ADR-073) found at most 14 attributable hours per target on current main, so every 24 h row needs a coverage rationale."
 related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[External Security Review Package]]"]
 sources: []
@@ -62,6 +62,12 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 **Coverage rationale for keeping `sentinel`'s hours.** The product code under the target (`Sentinels::swap`, `find_any`) did not change. Only the assertion did, and it became strictly more accurate. The 136 h exercised the same product code, so they still count, but the gate also needs a clean night with the corrected oracle.
 
 `exec_request` and `restrictions` get no such rationale. Their parsing surface is new or changed, so their hours start from zero.
+
+**The 2026-12-22 `exec_request` finding** (local campaign, commit `c4f3c9c`, after 1,603 s) is a real defect, fixed the same day.
+- **Cause.** `serde_json` parses floats fast and not exactly by default. A number too large for u64 inside the opaque `restrictions` object moved by one float step when the request was written and read again.
+- **Reach.** It widened nothing: the overlay schema has no float fields, so such a request is refused. The same drift reached pinned MCP manifests and tool-call arguments. The broker hashes, shows for approval and forwards one parsed value, so a call could not differ from what was approved, but its last digit could differ from what the agent sent.
+- **Fix.** `serde_json`'s `float_roundtrip` feature, workspace-wide. Tests: `execspec::tests::opaque_floats_survive_a_round_trip` (the fuzzer's number) and `mcpguard::manifest::tests::digests_survive_storage_with_floats`; both fail without it.
+- **Hours.** Every target that reaches `serde_json` was rebuilt, so its earlier hours are stale. `hours.py` did not see this kind of change and now does (ADR-073).
 
 **Changed since the milestone was written.** The TLS provider moved from ring to aws-lc-rs on 2026-12-14 (ADR-054). No fuzz target parses TLS records; rustls does, and the broker's `sni` target parses the ClientHello before rustls, and that code is unchanged.
 
@@ -150,3 +156,4 @@ The code they describe is built and tested with fakes, as each note's build log 
 - 2026-12-21: Phase 13 — `exec_request` gains the ADR-068 `fence` field and its bounds oracle; its hours restart (no coverage rationale is claimed).
 - 2026-12-20: local 15-minute, 3-worker runs of `restrictions`, `receipt` and `accelerators` (Apple M4): all clean, no crash artifacts. Per-target run counts were not kept, because the concurrent runs shared worker log names. These runs do not count toward the 24 h gate.
 - 2026-12-21: Phase 17 — per-commit attribution of nightly hours ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]): 74 h on current fingerprints; the 24 h rows need per-target rationales. `restrictions` gains the `allows_host` oracle (ADR-072); its hours restart.
+- 2026-12-22: local 24 h campaign started (`soak.py`, 8 newest parsers). It found the `exec_request` float drift after 27 minutes; fixed, and the campaign restarted from the fixed commit.

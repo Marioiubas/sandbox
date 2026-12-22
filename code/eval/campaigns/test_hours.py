@@ -116,6 +116,16 @@ class Hours(unittest.TestCase):
         c2 = self.commit("features")
         self.assertNotEqual(self.fp("canon", self.c1), self.fp("canon", c2))
 
+    def test_features_chosen_in_the_workspace_manifest_are_part_of_the_fingerprint(self):
+        """The lockfile does not record them (found 2026-12-22: float_roundtrip)."""
+        text = open(os.path.join(self.code, "Cargo.toml")).read()
+        write(self.code, "Cargo.toml", text + 'rand = "0.8"\n')
+        c2 = self.commit("a dependency the target does not reach")
+        self.assertEqual(self.fp("canon", self.c1), self.fp("canon", c2))
+        write(self.code, "Cargo.toml", text + 'serde = { version = "1", features = ["x"] }\n')
+        c3 = self.commit("workspace features")
+        self.assertNotEqual(self.fp("canon", self.c1), self.fp("canon", c3), "netguard reaches serde")
+
     def test_report_counts_only_the_current_fingerprint(self):
         write(self.code, "crates/policy/src/lib.rs", "// v2\n")
         c2 = self.commit("policy")

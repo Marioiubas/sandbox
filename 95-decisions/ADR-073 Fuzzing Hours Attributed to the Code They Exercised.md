@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/evaluation, topic/fuzzing, milestone/m
 status: proposal
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 summary: "Roadmap Phase 17 (the part that needs no owner compute). The nightly per-target fuzzing total never resets, so it counts hours run on older code toward today's code, which M4 E1 forbids without a coverage rationale. hours.py ties every nightly run to its commit and counts a target's hours only on its current fingerprint: the target source plus every crate and package it reaches in the fuzz lockfile. Backfilled from 65 retained nightly runs (1769 records): of about 3,470 hours, 74 fall on the fingerprints of origin/main f489c66; no target reaches 24 h there without a person's rationale. Chronos lease counterexamples are mapped to Sandbox regression tests where the host can enforce them."
 related: ["[[M4 Release-Gate Evidence Matrix]]", "[[M4 Harden and Ship]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-072 Deny Precedence Across Policy Layers]]", "[[MOC Decisions]]"]
 sources: []
@@ -39,7 +39,7 @@ M4 E1 and the owner's rule both say historical hours do not count for materially
 - **A ledger, not a total.** `hours.py fetch` reads each nightly run's per-target line (`<target>: <s> s this run (exit <code>)`) and the run's commit from the GitHub run logs. It writes them to `eval/campaigns/ledger/fuzz-nightly.jsonl`, which is committed because the logs expire after 90 days.
 - **Fingerprint per target and commit.** It covers:
   - the target's source;
-  - the fuzz crate's `[dependencies]` lines for the packages it reaches;
+  - the fuzz crate's `[dependencies]` lines and the root manifest's `[workspace.dependencies]` lines for the packages it reaches (they choose features, which no lockfile records; the root lines were added 2026-12-22);
   - every package the target reaches in `tests/fuzz/Cargo.lock`, starting from the crates it names. Workspace crates count by the git ids of their `src/` and `Cargo.toml`; others by version, source and checksum.
   An unresolvable package is recorded as such.
 - **Counting.** `hours.py report --at REV` counts a run's seconds only when its commit has REV's fingerprint for that target.
@@ -105,3 +105,5 @@ None. This changes evidence accounting, not enforcement.
 ## Build log
 
 - 2026-12-21: built on branch `phase17-assurance`, stacked on Phase 16 (PR 19).
+- 2026-12-22: fingerprints now include the root `[workspace.dependencies]` lines of reachable packages. Turning on `serde_json`'s `float_roundtrip` there changed the code under test without changing any fingerprint. Test: `test_features_chosen_in_the_workspace_manifest_are_part_of_the_fingerprint`.
+- 2026-12-22: `soak.py` runs a bundle on one computer in resumable one-hour slices; slices the computer slept through do not count.
