@@ -917,6 +917,7 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Three gaps closed**, each with a test that always fails without its fix: `crash_tests` (2) and `shim_status` in `launcher`. `m8_launch_crash` runs the race end to end.
 - **Independent review changed it.** The first version set a parent-death signal before `bwrap` ran. That could kill `bwrap` before it woke its init and leave the init asleep for good; 180 clean launches had not shown it. The signal is gone, and a sweep on Linux ends such an init.
 - **Separate from Phase 18** (PR 22), so that `main` gets it without the prototypes. Merged into the Phase 18 branch the same day. The gVisor prototype keeps the early signal, because `runsc run` does not die with its parent and has no such gap.
+- **CI flake fixed (2026-12-22).** `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` failed again on Ubuntu 24.04 with an empty probe result. The placeholder was not breached: the test read the result file before the answer was in it. The fix made higher in the stack (`de1b724`, PR 20) is brought down to PR 17.
 
 ### 2026-12-22: Phase 18b, a jailed Firecracker tier on a copied workspace (ADR-075)
 
