@@ -121,8 +121,15 @@ pub(crate) mod spawn {
 
     fn pipe_high() -> std::io::Result<(OwnedFd, OwnedFd)> {
         let mut fds = [0 as RawFd; 2];
+        // Close-on-exec from the start where the OS can: a process started
+        // meanwhile by another thread must not hold the reading end, or the
+        // shim could report to nobody and not notice.
         // SAFETY: plain pipe(2) into a two-element array.
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        #[cfg(target_os = "linux")]
+        let r = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
+        #[cfg(not(target_os = "linux"))]
+        let r = unsafe { libc::pipe(fds.as_mut_ptr()) };
+        if r != 0 {
             return Err(std::io::Error::last_os_error());
         }
         let mut out = Vec::new();
@@ -178,6 +185,11 @@ pub(crate) mod spawn {
         let limit = max_fd();
         let [i, o, e] = stdio;
         cmd.stdin(Stdio::from(i)).stdout(Stdio::from(o)).stderr(Stdio::from(e));
+        // No parent-death signal is set here. bubblewrap arms its own
+        // (`--die-with-parent`); one that arrives earlier can kill it between
+        // cloning its init and waking it, and that init then waits forever
+        // (ADR-063). Without one, a sandbox whose brokerd is gone finishes
+        // its setup and the shim starts no agent.
         // SAFETY: only async-signal-safe calls between fork and exec.
         unsafe {
             cmd.pre_exec(move || {

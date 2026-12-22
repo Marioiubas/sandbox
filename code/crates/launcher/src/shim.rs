@@ -177,20 +177,28 @@ fn layer(name: &str, required: bool, ok: bool, detail: impl Into<String>) -> Lay
     LayerStatus { name: name.into(), required, ok, detail: detail.into() }
 }
 
-fn write_status(st: &ShimStatus) {
+/// Whether brokerd can still read it: false once it has died, because it
+/// alone holds the other end.
+fn write_status(st: &ShimStatus) -> bool {
     use std::os::fd::FromRawFd;
     // SAFETY: fd 3 is the status pipe set up by the launcher; if it is not
     // open the write fails and the launcher treats the missing status as a refusal.
     let mut f = unsafe { std::fs::File::from_raw_fd(STATUS_FD) };
     let mut line = serde_json::to_vec(st).unwrap_or_default();
     line.push(b'\n');
-    let _ = f.write_all(&line);
+    let delivered = f.write_all(&line).is_ok();
     drop(f); // closes the pipe so brokerd sees EOF
+    delivered
 }
 
 fn refuse(mut layers: Vec<LayerStatus>, error: String) -> ! {
     layers.push(layer("shim", true, false, error.clone()));
     write_status(&ShimStatus { ok: false, layers, error: Some(error.clone()) });
+    leave(&error)
+}
+
+/// End without an agent; the status has been written, or cannot be.
+fn leave(error: &str) -> ! {
     eprintln!("broker: sandbox refused to start: {error}");
     std::process::exit(SHIM_EXIT_REFUSED);
 }
@@ -245,7 +253,13 @@ pub fn main_with_args(args: Vec<OsString>) -> ! {
     if let Some(fd) = closed.iter().find(|fd| !fd_closed(**fd)) {
         refuse(layers, format!("fd {fd} (the seccomp listener or its channel) is still open before exec"));
     }
-    write_status(&ShimStatus { ok: true, layers, error: None });
+    // Nobody to run for, record it or end it: a brokerd that died during the
+    // launch must not leave a workload behind (ADR-063).
+    if !write_status(&ShimStatus { ok: true, layers, error: None }) {
+        leave("brokerd is gone");
+    }
+    #[cfg(target_os = "linux")]
+    crate::backends::linux::inner::bridge::agent_starts();
     exec(&argv)
 }
 
