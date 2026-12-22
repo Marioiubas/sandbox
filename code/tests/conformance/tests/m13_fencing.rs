@@ -18,12 +18,14 @@ use std::time::{Duration, Instant};
 const WORKSPACE: &str = "ws-fence";
 const WORKLOAD: &str = "wl";
 /// Beats until `exit-ATTEMPT` appears. Once `probe-ATTEMPT` appears, it
-/// tries to replace `.mcp.json` and reports in `probed-ATTEMPT`.
+/// tries to replace `.mcp.json` and reports in `probed-ATTEMPT`, renamed
+/// into place so that it is never seen before its answer is in it.
 const WORKLOAD_SH: &str = "n=0; while [ ! -e \"exit-$1\" ]; do n=$((n+1)); echo $n > \"beat-$1.t\" && \
                            mv \"beat-$1.t\" \"beat-$1\"; \
                            if [ -e \"probe-$1\" ]; then rm -f \"probe-$1\"; \
                            if (rmdir .mcp.json || rm -f .mcp.json; echo '{}' > .mcp.json) 2>/dev/null; \
-                           then echo wrote; else echo denied; fi > \"probed-$1\"; fi; sleep 0.1; done";
+                           then echo wrote; else echo denied; fi > \"probed-$1.t\"; \
+                           mv \"probed-$1.t\" \"probed-$1\"; fi; sleep 0.1; done";
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64

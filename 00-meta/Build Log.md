@@ -888,4 +888,5 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Chronos.** The lease counterexamples are mapped: the host-enforceable ones (`rule+fences-only`, revival) to `m15_leases` tests; `early-reassign`, `skew-beyond-bound` and the unchecked receiver are outside the host.
 - **Not done.** 24 h campaigns (owner compute), CodeProof regression evidence, the rationales themselves.
 - **Phase 16.** PR 19 CI green.
-
+- **CI flake fixed (2026-12-22).** `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` failed once on Ubuntu 24.04 with an empty probe result. The probe's redirection created `probed-pb` before the attempt ran, so the test could read it too early. The placeholder was not breached. The result is now renamed into place (tight poll: old script empty 60/60, new `denied` 60/60).
+- **Local campaign (2026-12-22).** `soak.py` started 24 h per target on the owner's Mac for the 8 newest parsers, bundle `1e39bd08`, commit `c4f3c9c`. Results are not in yet.
