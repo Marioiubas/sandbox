@@ -116,6 +116,7 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 
 ## Build log
 
+- 2026-12-22: the owner keeps gVisor as an experimental alternative for CPU-bound workloads; Firecracker is the tier that goes on ([[ADR-075 Jailed Firecracker on a Copied Workspace]]).
 - 2026-12-22: prototype backend `linux-gvisor-prototype` behind the cargo feature `prototype-gvisor`; not in any release build. [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]].
 
 - 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.

@@ -138,8 +138,9 @@ impl Running {
         }
     }
 
-    pub fn session_dir(&self) -> &std::path::Path {
-        &self.session_dir
+    /// What went into its workspace copy, and where its outputs are.
+    pub fn copy(&self) -> Option<(execspec::workspace_copy::CopyReport, std::path::PathBuf)> {
+        self.copied.map(|c| (c, self.session_dir.clone()))
     }
 
     /// How the workload ended and what it used. A microVM's process here is

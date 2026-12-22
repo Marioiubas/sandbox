@@ -24,7 +24,8 @@ curl -fsSLO "https://github.com/firecracker-microvm/firecracker/releases/downloa
 curl -fsSLO "$CI/vmlinux-6.1.155" &
 curl -fsSLO "$CI/ubuntu-24.04.squashfs" &
 wait
-sha256sum -c "$HERE/firecracker.sha256" || { echo "got:"; sha256sum ./*.tgz vmlinux-* ./*.squashfs; exit 1; }
+# --strict: without it a line that is no checksum only warns, and passes.
+sha256sum --strict -c "$HERE/firecracker.sha256" || { echo "got:"; sha256sum ./*.tgz vmlinux-* ./*.squashfs; exit 1; }
 tar -xzf "firecracker-$FC-x86_64.tgz"
 
 "$HERE/initrd.sh" "$GUEST" initrd.cpio
@@ -44,7 +45,8 @@ put 0755 "$R/jailer-$FC-x86_64" bin/jailer
 put 0644 vmlinux-6.1.155 images/vmlinux
 put 0644 initrd.cpio images/initrd.cpio
 put 0644 rootfs.ext4 images/rootfs.ext4
-(cd $D && sha256sum bin/* images/*) | sudo tee $D/SHA256SUMS > /dev/null
+(cd $D && sha256sum bin/* images/*) > sums
+put 0644 sums SHA256SUMS
 rm -f rootfs.ext4
 
 # The helper's stdin carries descriptors, so sudo must not put a terminal

@@ -415,12 +415,12 @@ impl Server {
                 started_at,
                 code,
                 signal,
+                usage,
                 ended_by,
                 revoked,
                 superseded: revoked && superseded_now(),
                 lease_lapsed: lapsed,
-                usage,
-                copy: running.copied.map(|c| (c, running.session_dir().to_path_buf())),
+                copy: running.copy(),
             };
             crate::exec::result(r, &end, running.effective.as_ref(), running.executable.as_ref())
         });
@@ -428,13 +428,10 @@ impl Server {
             running.stop_detail = Some(json!({
                 "state": res.state, "failure": res.failure, "outputs": res.outputs,
                 "effective_policy": res.effective_policy_digest, "usage": res.usage,
-                "executable": res.executable, "evidence_digest": res.evidence_digest,
-                "workspace_copy": res.workspace_copy,
+                "executable": res.executable, "evidence_digest": res.evidence_digest, "workspace_copy": res.workspace_copy,
             }));
         }
-        // Tear down and flush `session.stop` before reporting the exit, so the
-        // record is complete by the time `broker run` returns.
-        running.teardown(&self.daemon, &exited);
+        running.teardown(&self.daemon, &exited); // `session.stop` is on record before the client hears of it
         if !client_gone {
             if let Some(res) = &result {
                 let _ = wr.write_all(&proto::to_line(&proto::notification("execution.result", res))).await;

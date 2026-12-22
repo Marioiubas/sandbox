@@ -266,10 +266,15 @@ people and for messages, one entry per tier:
 
 `virtualization.kvm` is `usable`, `no_access`, `absent` or `unsupported_os`.
 It says whether this user can start a virtual machine, **not** that the
-broker runs `microvm`: `usable` beside an unavailable `microvm` is normal.
+broker runs `microvm`: `usable` beside an unavailable `microvm` is normal,
+and so is `no_access` beside an available one, whose root helper opens KVM.
 If no host lists the tier, the request waits or fails. Do not resend it with
 another tier unless its owner asked for that tier: a retry with a weaker one
 is a downgrade the broker cannot see.
+
+The result names the tier that ran: `effective_policy.isolation`, which
+`effective_policy_digest` binds. Check that it is the tier you asked for
+before you count a run as done, and treat a missing one as a failure.
 
 No released broker runs `container` or `microvm` (ADR-074, ADR-075). They
 exist as prototype builds.
@@ -294,9 +299,14 @@ too (`workspace_copy_unsupported`).
 - Only declared `outputs` come back, and only from a run that `succeeded`
   with its fence, lease and capability still in force. Everything else the
   workload wrote is gone, also after a failure: declare what you need.
-- An output replaces the file in the workspace as a whole. An output that is
-  missing, not a regular file, or at a path the policy denies writing fails
-  the run (`output_invalid`), and then none of them comes back.
+- An output replaces the file in the workspace as a whole. One that is
+  missing or not a regular file fails the run (`output_invalid`), and then
+  none of them comes back. One at a path the policy denies writing refuses
+  the request before anything runs (`launch_refused`).
+- `argv[0]` is looked up in the guest's own system directories, and
+  `executable` in the result is the guest's file.
+- A host that lists `microvm` always has the feature `workspace_copy/v1`.
+  A `microvm` request that names `mcp_servers` is refused (`launch_refused`).
 
 ## Execution evidence (ADR-060, feature `exec_evidence/v1`)
 

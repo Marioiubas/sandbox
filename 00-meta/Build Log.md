@@ -910,3 +910,12 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Fuzz campaign.** Stopped at 20:30 with 9 to 12 CPU hours per target. The Mac ran out of memory at 20:28 (a Python process of 9 GB, not the campaign's; the 8 fuzzers and Docker had left little room; the owner's desktop session was killed), and `capability` hit libFuzzer's timeout in the stall. The 9-byte input replays in 4 ms, so it is not a parser defect. That slice is in `rejected`, and its hours do not count. `soak.py` now also stops when memory is low (exit 75, run it again later), and the campaign resumes overnight without Docker.
 - **Results.** CI is green at `3358b85`, and no comparison check fails on any tier ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717)). Startup p50: 68 ms shipped, 165 ms gVisor, 212 ms Firecracker. CPU work costs about 5% on either. Small files take 9 times as long on gVisor and 1.3 times on Firecracker, so ADR-074 now recommends gVisor for CPU-bound work only ([[Isolation Tier Measurements]]).
 - **Phase 18 is complete as a prototype.** ADR-074 stays a proposal until the owner decides. Neither tier ships.
+
+### 2026-12-22: Phase 18b, a jailed Firecracker tier on a copied workspace (ADR-075)
+
+- **Direction.** The owner asked to proceed with Firecracker (contract, jailer, crash cleanup, limits, governance), to keep gVisor as an experimental alternative for CPU-bound workloads, and never to downgrade isolation silently.
+- **What.** [[ADR-075 Jailed Firecracker on a Copied Workspace]]: `workspace_copy` and `tiers` in `broker.exec/v1`; the crate `microvm` (root helper, guest init, copy, messages); the backend `linux-microvm-prototype` behind the cargo feature `prototype-microvm`; outputs published only after success. The stand-alone Firecracker program of ADR-074 is gone. No release contains any of it (draft PR 23).
+- **Launch-crash fix.** Extracted from Phase 18 into its own PR against `main` (PR 22), rewritten after two review rounds. It waits for a human review.
+- **First CI run on KVM.** Stopped in the installer, on two mistakes of mine:
+  - `sha256sum -c` only warns about a line that is no checksum, so the two artifacts still marked `unpinned` passed. It now runs with `--strict`.
+  - `SHA256SUMS` was writable by its group. The helper refused to run from there, as it should.

@@ -9,10 +9,10 @@ confidence: medium
 created: 2026-12-22
 updated: 2026-12-22
 summary: "Roadmap Phase 18, a research prototype: the same broker.exec/v1 requests run on gVisor (container tier, a full launcher backend behind the off-by-default cargo feature prototype-gvisor) and in a Firecracker microVM (microvm tier, a stand-alone example program). One backend per build, so no runtime choice and no fallback; release binaries are checked to contain neither. Recommends gVisor as the first hard tier for CPU workloads that need the live workspace, and a jailed Firecracker for hostile tenants once the contract can describe a copied workspace. Neither ships."
-related: ["[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-043 Seccomp Denials Recorded via User Notification]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[Isolation Tier Measurements]]", "[[gVisor]]", "[[Firecracker]]", "[[Two-Tier Isolation Design]]", "[[Sandbox Launcher]]", "[[Conformance Probe Matrix]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[MOC Decisions]]"]
+related: ["[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-043 Seccomp Denials Recorded via User Notification]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[Isolation Tier Measurements]]", "[[gVisor]]", "[[Firecracker]]", "[[Two-Tier Isolation Design]]", "[[Sandbox Launcher]]", "[[Conformance Probe Matrix]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[ADR-075 Jailed Firecracker on a Copied Workspace]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
-code: ["code/crates/launcher/src/backends/gvisor/", "code/crates/launcher/src/backends/linux/guest.rs", "code/crates/launcher/examples/microvm_prototype/", "code/eval/isolation/tiers.py", "code/eval/isolation/checks.py", "code/eval/isolation/conformance.sh", "code/eval/isolation/known-differences.txt", "code/packaging/check-no-prototype.sh", ".github/workflows/isolation-bench.yml"]
+code: ["code/crates/launcher/src/backends/gvisor/", "code/crates/launcher/src/backends/linux/guest.rs", "code/eval/isolation/tiers.py", "code/eval/isolation/checks.py", "code/eval/isolation/conformance.sh", "code/eval/isolation/known-differences.txt", "code/packaging/check-no-prototype.sh", ".github/workflows/isolation-bench.yml"]
 ---
 
 # ADR-074 Hard Isolation Prototypes for gVisor and Firecracker
@@ -125,6 +125,8 @@ What they say:
 1. **Container tier first, on gVisor, for CPU-bound workloads.** It keeps the contract's live workspace, needs no KVM or root, and passes the conformance suite apart from the listed differences. **Not for build-and-test loops of coding agents:** the measured file and process costs are too high.
 2. **Microvm tier second, on Firecracker under its jailer,** for hosts that run tenants who may be hostile to each other. It is the stronger boundary, and the more expensive one to run correctly. It is also the faster of the two for file and process work, so if hard isolation for coding agents is the goal, this is the tier to fund, and the contract change comes first.
 3. **Offer them as separate tiers, never as substitutes.** A caller names the tier. A host that lacks it refuses.
+
+**Owner's direction (2026-12-22):** proceed with Firecracker (contract, jailer, crash cleanup, limits, governance); keep gVisor as an experimental alternative for CPU-bound workloads; never downgrade silently. The Firecracker work is [[ADR-075 Jailed Firecracker on a Copied Workspace]], which replaces the stand-alone program described here.
 
 ### Before the container tier could ship
 
