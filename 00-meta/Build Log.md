@@ -826,3 +826,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - `launcher::placeholders::tests::the_last_session_removes_a_shared_placeholder`;
   - `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` (Linux, CI).
 - **Branch.** `phase13b-placeholders`, stacked on PR 15.
+
+### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
+
+- **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers. After the fix, 0 of 180.
+- **Three gaps closed**, each with a test that always fails without its fix: `crash_tests` (2) and `shim_status` in `launcher`. `m8_launch_crash` runs the race end to end.
+- **Separate from Phase 18**, so that `main` gets it without the prototypes.

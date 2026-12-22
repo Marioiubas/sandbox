@@ -392,7 +392,7 @@ fn landlock_apply(l: &LinuxShim, layers: &mut Vec<LayerStatus>) -> anyhow::Resul
     Ok(())
 }
 
-mod bridge;
+pub(crate) mod bridge;
 mod notify;
 pub mod seccomp;
 mod syscalls;

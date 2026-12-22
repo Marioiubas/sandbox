@@ -9,7 +9,7 @@ status: verified
 confidence: high
 milestone: M0
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2026-12-22
 related: ["[[seccomp-bpf]]", "[[Landlock]]", "[[Sandbox Launcher]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[OpenAI Codex CLI]]", "[[Claude Code and sandbox-runtime]]", "[[Risk Register]]", "[[Filesystem Control and Rollback]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[Git Smart-HTTP Adapter]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[I5 Config Outside Writable Mounts]]", "[[MCP Guard]]", "[[Tech Stack]]", "[[M0 Contained Run]]", "[[Conformance Probe Matrix]]"]
 ---
 
@@ -77,6 +77,7 @@ Protect `.git/hooks` and `.git/config` rather than all of `.git`: hooks, `core.f
 - **Literal paths and the deny-glob hole.** Both srt and Codex expand deny-globs into literal bind mounts with ripgrep at start; files created *after* start that match a deny glob are not covered on Linux (research-note inference). See [[Filesystem Control and Rollback]].
 - **Nested inside unprivileged containers** only works with srt's weakened mode; the broker should refuse rather than weaken ([[I2 Fail-Closed Launch]], [[I8 No Flag Disables Isolation]]).
 - **Kernel exploits** are not covered; that is the VM tier's job.
+- **`--die-with-parent` starts late.** It takes effect only once `bwrap` runs, and its namespace init waits for every process in the namespace. A launcher killed during a launch could leave both behind (measured, [[ADR-063 Lifecycle Races Found by the Chronos Model]]). The launcher now sets the parent-death signal itself, before `bwrap` executes.
 - **Which `bwrap`.** Taking the first `bwrap` on `PATH` (Codex) lets a writable `PATH` directory substitute the sandbox binary. **Proposal:** resolve `bwrap` to an absolute, root-owned path at install time and verify its hash before each launch ([[I5 Config Outside Writable Mounts]]).
 
 ## Verdict for the broker
