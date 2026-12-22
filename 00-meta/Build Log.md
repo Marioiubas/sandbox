@@ -869,3 +869,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Also.** CI on PR 17 found that a running sandbox's `mountinfo` is unreadable on Ubuntu 24.04. Recovery now relies on sandbox arguments (ADR-070).
 - **Cross-repository.** ComputeMesh (send the fence and a lease, renew on heartbeats) and Chronos (a two-host model of the lease rule) are separate draft PRs for their owners. Nothing in either is merged.
 
+### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
+
+- **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers.
+- **Three gaps closed**, each with a test that always fails without its fix: `crash_tests` (2) and `shim_status` in `launcher`. `m8_launch_crash` runs the race end to end.
+- **Independent review changed it.** The first version set a parent-death signal before `bwrap` ran. That could kill `bwrap` before it woke its init and leave the init asleep for good; 180 clean launches had not shown it. The signal is gone, and a sweep on Linux ends such an init.
+- **Separate from Phase 18**, so that `main` gets it without the prototypes.
