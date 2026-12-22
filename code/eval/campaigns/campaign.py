@@ -86,7 +86,10 @@ def bundle(args):
     if os.path.exists(out):
         sys.exit(f"{out} exists; a bundle is written once")
     dirty = out_of(["git", "status", "--porcelain", "--", "."])
-    subprocess.run(["cargo", "+nightly", "fuzz", "build", "-O", "-a", "--fuzz-dir", FUZZ] + targets, cwd=CODE, check=True)
+    # cargo-fuzz builds one named target, or all of them when none is named.
+    for t in targets if args.targets else [None]:
+        subprocess.run(["cargo", "+nightly", "fuzz", "build", "-O", "-a", "--fuzz-dir", FUZZ] + ([t] if t else []),
+                       cwd=CODE, check=True)
     triple = out_of(["rustc", "+nightly", "-vV"]).split("host: ")[1].split()[0]
     os.makedirs(os.path.join(out, "bin"))
     bins = {}
