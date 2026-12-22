@@ -91,6 +91,24 @@ def copy(t, c):
     subprocess.run(["rm", "-rf", str(ws / ".git"), str(ws / "private")], check=True)
 
 
+def copy_cost(t, c):
+    """What a launch takes with a workspace of some size, beside an empty one."""
+    def launch():
+        t0 = time.time()
+        r, *_ = t.run(sh("true"))
+        assert r["state"] == "succeeded", r
+        return time.time() - t0
+    big = Path(t.ws) / "bulk"
+    took = {"empty": [launch() for _ in range(3)]}
+    for name, files, size in (("5000 files, 20 MiB", 5000, 4096), ("200 files, 200 MiB", 200, 1 << 20)):
+        big.mkdir()
+        for i in range(files):
+            (big / f"f{i}").write_bytes(os.urandom(size))
+        took[name] = [launch() for _ in range(3)]
+        subprocess.run(["rm", "-rf", str(big)], check=True)
+    c["vm_copy_cost_ms"] = ("info", {k: round(sorted(v)[1] * 1000) for k, v in took.items()})
+
+
 def session_limits(t, c):
     touch = "b = bytearray(600 << 20); b[::4096] = b'x' * (len(b) // 4096); print('GOT')"
     r, out, *_ = t.run(["python3", "-c", touch], limits={"wall_secs": 60, "session_memory_bytes": 256 << 20})
@@ -117,10 +135,10 @@ def jail(t, c):
             facts[n] = theirs != ours and theirs != ""
         facts["root"] = sudo("readlink", f"/proc/{q}/root").stdout.strip()
         facts["cgroup"] = Path(f"/proc/{q}/cgroup").read_text().strip()
-        facts["sockets"] = sudo("sh", "-c", f"cat /proc/{q}/net/dev | grep -vc -e lo: -e '|'").stdout.strip()
+        facts["nics"] = sudo("sh", "-c", f"cat /proc/{q}/net/dev | grep -vc -e lo: -e '|'").stdout.strip()
     p.communicate(timeout=60)
     good = facts and facts["uid"] >= 0x70000000 and facts["caps"] == 0 and facts["seccomp"] == "2" and all(facts[n] for n in ("pid", "net", "ipc", "uts", "mnt"))
-    good = good and "/broker-vm/" in facts["cgroup"] and facts["sockets"] == "0"
+    good = good and "/broker-vm/" in facts["cgroup"] and facts["nics"] == "0"
     c["vm_jail"] = ok(good, facts)
     ps = [t.start(t.request(["sh", "-c", f"sleep 1; echo {i}"], workload_id=f"par{i}")) for i in range(3)]
     outs = [p.communicate(timeout=90)[0].strip() for p, _ in ps]
@@ -188,7 +206,7 @@ def missing(t, c):
 def run(t):
     c = {}
     (Path(t.ws) / "in.txt").write_text("orders\n")
-    for f in (copy, session_limits, jail, crashes, missing):
+    for f in (copy, copy_cost, session_limits, jail, crashes, missing):
         try:
             f(t, c)
         except Exception as e:

@@ -121,5 +121,10 @@ The owner keeps gVisor as an **experimental alternative for CPU-bound workloads*
 
 ## Build log
 
-- 2026-12-22: contract step (`6cd7e5e`), backend, helper and guest (`d803467`), installer, checks, fuzz target and CI job (`92f3036`). macOS: `brokerd` 100, `launcher` 44, `execspec` 51 and `microvm` 11 unit tests pass; clippy is clean for macOS and Linux. **Not yet run on KVM.**
+- 2026-12-22: contract step (`6cd7e5e`), backend, helper and guest (`d803467`), installer, checks, fuzz target and CI job (`92f3036`). macOS: `brokerd` 100, `launcher` 44, `execspec` 51 and `microvm` 11 unit tests pass; clippy is clean for macOS and Linux.
 - 2026-12-22, found by rereading before the first run: after `unshare(CLONE_NEWPID)` the helper could not have started a thread (it now forks into the new namespaces); it could have signalled a process id it had already reaped; the supervisor could have written a second status into a reused descriptor; and an output below `.git` was refused where the policy allows it.
+- 2026-12-22, **first run on KVM** ([51162506083](https://github.com/Marioiubas/sandbox/actions/runs/51162506083), `e044496`): every check passed but one.
+  - **Passed:** no way out of the list was open; only declared outputs came back, and none from a failed run; denied files were not copied; the VMM ran as its own user with no capabilities, seccomp on, its own namespaces and no network interface but loopback; three machines ran side by side; killing brokerd, the supervisor, the helper or Firecracker left nothing running (31 kills at spread moments and 11 aimed ones), and the next run worked.
+  - **No stand-in:** without `/dev/kvm`, without the jailer, or with an image others can write, the request was refused with `isolation_unavailable`, and `capabilities` said why. It ran again once the piece was back.
+  - **Failed:** running out of session memory was reported as `nonzero_exit`. The guest kernel refused an allocation larger than the whole guest, so nothing was killed. The guest now overcommits, as a host with more memory than one session does, and the kill is reported as `memory_limit`.
+  - Measurements: [[Isolation Tier Measurements]].

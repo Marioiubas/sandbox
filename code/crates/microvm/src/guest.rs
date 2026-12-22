@@ -306,6 +306,10 @@ fn wait(pid: i32) -> std::io::Result<(Option<i32>, Option<i32>)> {
 fn setup() -> anyhow::Result<Job> {
     std::fs::create_dir_all("/proc")?;
     mount("proc", "/proc", "proc", libc::MS_NOSUID)?;
+    // As on a host with far more memory than one session: a large allocation
+    // succeeds, and using it ends the workload, which is then reported as
+    // `memory_limit`. The kernel's default refuses one larger than the guest.
+    std::fs::write("/proc/sys/vm/overcommit_memory", "1").context("overcommit")?;
     let job: Job = wire::read_json(std::fs::File::open("/dev/vdc")?)?;
     loopback_up()?;
     build_root(&job)?;
