@@ -71,6 +71,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         challenge: None,
         fence: None,
         lease_expires_at: None,
+        workspace_copy: None,
     }
 }
 
@@ -405,6 +406,7 @@ fn a_request_runs_only_in_the_tier_it_names() {
         for asked in tiers {
             let mut r = req(&f);
             r.isolation = asked;
+            r.workspace_copy = (asked == Isolation::Microvm).then(Default::default);
             let got = admit_on(&f.dirs, &r, &f.ws, now(), host);
             if host == Some(asked) {
                 let a = got.unwrap_or_else(|e| panic!("{host:?} {asked:?}: {}", e.message));
@@ -428,6 +430,29 @@ fn a_request_runs_only_in_the_tier_it_names() {
     assert!(!p.admitted, "plan answers for the host's tier too");
 }
 
+/// ADR-075: a microVM request says it runs on a copy, and no other may. A
+/// host without the tier answers that first: the tier is what is missing.
+#[test]
+fn where_writes_go_is_said_and_matches_the_tier() {
+    let f = fx(POLICY);
+    let on = |tier, copy: bool, host| {
+        let mut r = req(&f);
+        r.isolation = tier;
+        r.workspace_copy = copy.then(Default::default);
+        admit_on(&f.dirs, &r, &f.ws, now(), Some(host)).map(|_| ()).map_err(|e| e.reason)
+    };
+    use Isolation::{Broker, Container, Microvm};
+    assert_eq!(on(Microvm, true, Microvm), Ok(()));
+    assert_eq!(on(Microvm, false, Microvm), Err(FailureReason::WorkspaceCopyRequired));
+    for t in [Broker, Container] {
+        assert_eq!(on(t, false, t), Ok(()));
+        assert_eq!(on(t, true, t), Err(FailureReason::WorkspaceCopyUnsupported));
+    }
+    for copy in [false, true] {
+        assert_eq!(on(Microvm, copy, Broker), Err(FailureReason::IsolationUnavailable));
+    }
+}
+
 /// The backend for an OS without one (Windows among them) offers no tier,
 /// so capabilities list none and every request is refused.
 #[test]
@@ -435,7 +460,9 @@ fn an_unsupported_host_offers_no_tier() {
     let f = fx(POLICY);
     let b = launcher::backends::unsupported::Unsupported;
     assert_eq!(tier_of(&b), None);
-    assert!(capabilities(&f.dirs, &b).isolation.is_empty());
+    let c = capabilities(&f.dirs, &b);
+    assert!(c.isolation.is_empty() && c.tiers.iter().all(|t| !t.available && t.reason.is_some()));
+    assert!(c.virtualization.is_some());
     for t in [Isolation::Broker, Isolation::Container, Isolation::Microvm] {
         let mut r = req(&f);
         r.isolation = t;

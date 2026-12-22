@@ -54,6 +54,7 @@ fn request(c: &Capability) -> ExecutionRequest {
         challenge: None,
         fence: None,
         lease_expires_at: None,
+        workspace_copy: None,
     }
 }
 

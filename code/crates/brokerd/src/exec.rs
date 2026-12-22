@@ -76,7 +76,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         .unwrap_or_default();
     let usable = report.as_ref().is_some_and(|r| r.missing_required().is_empty());
     let isolation: Vec<execspec::Isolation> = if usable { tier_of(backend).into_iter().collect() } else { vec![] };
-    let tiers: Vec<&str> = isolation.iter().map(|i| i.as_str()).collect();
+    let names: Vec<&str> = isolation.iter().map(|i| i.as_str()).collect();
     Capabilities {
         version: VERSION.into(),
         contract_versions: vec![VERSION.into()],
@@ -91,7 +91,9 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
         features: execspec::features::ALL.iter().map(|f| f.to_string()).collect(),
-        accelerators: Some(crate::accelerators::report(&tiers)),
+        accelerators: Some(crate::accelerators::report(&names)),
+        tiers: tiers::tiers(&isolation, tier_of(backend), report.as_ref()),
+        virtualization: Some(tiers::virtualization()),
         governance_digest: crate::governance::load().ok().flatten().map(|g| g.digest),
     }
 }
@@ -179,6 +181,8 @@ pub fn admit_on(
             format!("this host runs {host} isolation only, not {}; no other tier stands in", req.isolation.as_str()),
         ));
     }
+    // The tier and the request agree on where writes go (ADR-075).
+    execspec::workspace_copy::check_tier(req).map_err(|e| Refusal::new(e.reason, e.message))?;
     if let Some(l) = limit_support().first_unsupported(&req.limits) {
         let reason = if l == "gpus" { FailureReason::GpuIsolationUnsupported } else { FailureReason::LimitUnsupported };
         return Err(Refusal::new(reason, format!("limit {l} cannot be enforced on this host")));
@@ -408,6 +412,7 @@ mod ending;
 pub use ending::{Ending, result, settle};
 
 pub mod identity;
+pub mod tiers;
 
 #[cfg(test)]
 mod tests;

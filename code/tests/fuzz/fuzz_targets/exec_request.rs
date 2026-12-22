@@ -4,7 +4,8 @@
 //! request does not depend on the order of its grants (ADR-055); a valid
 //! fence is 1 to 2^53 on a request that starts within the horizon (ADR-068);
 //! a valid lease has a fence, is ahead of now by at most 300 s and is not
-//! after `not_after` (ADR-071).
+//! after `not_after` (ADR-071); a valid workspace copy is bounded, and only a
+//! microVM request has one once its tier is checked (ADR-075).
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
@@ -22,6 +23,14 @@ fuzz_target!(|data: &[u8]| {
         assert!(r.lease_expires_at.is_none_or(|at| {
             r.fence.is_some() && at > 0 && at <= execspec::bounds::MAX_LEASE_SECS && at <= r.not_after
         }));
+        assert!(r.workspace_copy.is_none_or(|c| {
+            (execspec::workspace_copy::MIN_SCRATCH..=execspec::workspace_copy::LIMIT).contains(&c.scratch())
+                && (1..=execspec::workspace_copy::LIMIT).contains(&c.max())
+        }));
+        assert_eq!(
+            execspec::workspace_copy::check_tier(&r).is_ok(),
+            r.workspace_copy.is_some() == (r.isolation == execspec::Isolation::Microvm)
+        );
         // ADR-055 bindings, when present, are digests (or `none`), and the
         // identity of a valid request is deterministic and order-free.
         let digest = |d: &str| d.len() == 71 && d.starts_with("sha256:");

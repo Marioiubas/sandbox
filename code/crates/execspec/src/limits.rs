@@ -1,8 +1,68 @@
 //! How a host enforces each limit, and what a session used (ADR-050,
 //! ADR-056).
 
-use crate::Limits;
 use serde::{Deserialize, Serialize};
+
+/// Resource limits. Each one set must be enforced by the host, or the
+/// request is refused (`limit_unsupported`); none is a scheduler hint.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// Wall-clock seconds from launch; the session is killed at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_secs: Option<u64>,
+    /// CPU seconds, per process (RLIMIT_CPU).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_secs: Option<u64>,
+    /// Largest file a process may write (RLIMIT_FSIZE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_size_bytes: Option<u64>,
+    /// Open descriptors per process (RLIMIT_NOFILE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_files: Option<u64>,
+    /// Address space per process (RLIMIT_AS, Linux only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    /// Processes and threads of the whole session together, including the
+    /// sandbox's own few (Linux cgroup `pids.max`, ADR-056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processes: Option<u64>,
+    /// Memory of the whole session together, without swap; at the limit
+    /// the whole session is killed (Linux cgroup `memory.max`, ADR-056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_memory_bytes: Option<u64>,
+    /// CPU bandwidth of the whole session in thousandths of a CPU (1000 =
+    /// one CPU); a session over it is throttled, not killed (Linux cgroup
+    /// `cpu.max`, ADR-056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_millicores: Option<u64>,
+    /// GPU devices (no backend isolates a GPU yet).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gpus: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// How cancellation ends the workload: SIGTERM to the session, then every
+/// process of it is stopped and killed after `grace_secs` (ADR-049).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cancellation {
+    #[serde(default = "default_grace")]
+    pub grace_secs: u32,
+}
+
+impl Default for Cancellation {
+    fn default() -> Self {
+        Cancellation { grace_secs: default_grace() }
+    }
+}
+
+fn default_grace() -> u32 {
+    5
+}
 
 /// How a host enforces each limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

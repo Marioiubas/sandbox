@@ -40,6 +40,7 @@ result goes to `--result` (or stderr).
 | `data_policy` | Optional. Data-policy decisions on the request's route, its payload manifest and any fulfilment evidence (below). Any effective obligation refuses the request (`obligation_unverified`). |
 | `challenge` | Optional (feature `exec_receipt/v1`). A verifier's fresh nonce, 32 to 128 lowercase hex digits (an even count). It is recorded on the session's `session.start` row and bound by the receipt. A malformed one refuses the request (`invalid_request`). |
 | `fence` | Optional (feature `fencing/v1`). The scheduler's fencing token for this workload, an integer from 1 to 2^53, higher for each newer lease. A fenced request's `not_after` is at most 7 days ahead. See "Attempt fencing" below. |
+| `workspace_copy` | Required for `isolation: "microvm"`, refused for every other tier (feature `workspace_copy/v1`). The workload runs on a copy of the workspace and only declared outputs come back. See "Running on a copy" below. |
 | `lease_expires_at` | Optional (feature `leases/v1`), only with `fence`. When the scheduler's lease on this attempt lapses, as unix seconds: after now, at most 300 s ahead, and not after `not_after`. See "Leases across hosts" below. |
 
 A request **only narrows** the host's policy. It never carries a secret:
@@ -69,7 +70,8 @@ credentials stay in the broker and reach the workload as sentinels.
 `capability_exceeded`, `obligation_unverified`, `data_policy_missing`,
 `data_policy_rejected`, `executable_missing`, `nonzero_exit`,
 `signalled`, `deadline`, `cancelled`, `revoked`, `superseded`,
-`lease_expired`, `memory_limit`, `broker_unavailable`.
+`lease_expired`, `memory_limit`, `workspace_copy_required`,
+`workspace_copy_unsupported`, `workspace_too_large`, `broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
 a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on error.
@@ -251,6 +253,50 @@ The broker checks, in order:
    - otherwise, evidence that binds all of these but is not authenticated.
 
 Digests use the `noetform.digest/v1` encoding in [`../restrictions-v2/`](../restrictions-v2/README.md), which also holds the shared interface, schemas, test vectors and fixtures.
+
+## Choosing a tier (ADR-075, feature `tiers/v1`)
+
+`capabilities.isolation` alone says what a host runs. Place a request only on
+a host whose `isolation` lists the tier it names. `tiers` explains it for
+people and for messages, one entry per tier:
+
+- `available`: exactly whether `isolation` lists it;
+- `workspace`: `live` (writes land in the workspace at once) or `copied`;
+- `reason`: why it is not available.
+
+`virtualization.kvm` is `usable`, `no_access`, `absent` or `unsupported_os`.
+It says whether this user can start a virtual machine, **not** that the
+broker runs `microvm`: `usable` beside an unavailable `microvm` is normal.
+If no host lists the tier, the request waits or fails. Do not resend it with
+another tier unless its owner asked for that tier: a retry with a weaker one
+is a downgrade the broker cannot see.
+
+No released broker runs `container` or `microvm` (ADR-074, ADR-075). They
+exist as prototype builds.
+
+## Running on a copy (ADR-075, feature `workspace_copy/v1`)
+
+A microVM shares no directory with the host. So a `microvm` request must say
+it knows that: `"workspace_copy": {}`, or with `scratch_bytes` (room for what
+the workload adds; 16 MiB to 64 GiB, default 512 MiB) and `max_bytes` (the
+largest workspace to copy; at most 64 GiB, default 1 GiB).
+`request-microvm.json` is the example. Without the field the request is
+refused (`workspace_copy_required`); with it on another tier it is refused
+too (`workspace_copy_unsupported`).
+
+- The copy is taken at launch. `inputs` are checked **on the copy**, so what
+  was verified is what runs. A change in the workspace after that is not seen.
+- A workspace over `max_bytes` refuses the request (`workspace_too_large`).
+  Nothing is copied in part.
+- Files the policy denies reading, and sockets, devices and pipes, are left
+  out. The result's `workspace_copy` counts them as `withheld`, beside the
+  `files` and `bytes` copied.
+- Only declared `outputs` come back, and only from a run that `succeeded`
+  with its fence, lease and capability still in force. Everything else the
+  workload wrote is gone, also after a failure: declare what you need.
+- An output replaces the file in the workspace as a whole. An output that is
+  missing, not a regular file, or at a path the policy denies writing fails
+  the run (`output_invalid`), and then none of them comes back.
 
 ## Execution evidence (ADR-060, feature `exec_evidence/v1`)
 

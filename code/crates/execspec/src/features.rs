@@ -36,8 +36,13 @@ pub const FENCING: &str = "fencing/v1";
 /// `lease_expires_at` on a fenced request, `broker renew`, and the
 /// `lease_expired` reason (ADR-071).
 pub const LEASES: &str = "leases/v1";
+/// `workspace_copy` on a request and a result: the `microvm` tier runs on a
+/// copy and returns declared outputs only (ADR-075).
+pub const WORKSPACE_COPY: &str = "workspace_copy/v1";
+/// `tiers` and `virtualization` in capabilities (ADR-075).
+pub const TIERS: &str = "tiers/v1";
 /// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 12] = [
+pub const ALL: [&str; 14] = [
     EFFECTIVE_POLICY,
     CAPABILITY,
     RESTRICTIONS_V2,
@@ -50,4 +55,6 @@ pub const ALL: [&str; 12] = [
     AUDIT_PROOFS,
     FENCING,
     LEASES,
+    WORKSPACE_COPY,
+    TIERS,
 ];

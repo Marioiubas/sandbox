@@ -127,6 +127,7 @@ proptest::proptest! {
     }
 }
 
+const MICROVM: &str = include_str!("../../../docs/contracts/execution-v1/request-microvm.json");
 const BOUND: &str = include_str!("../../../docs/contracts/execution-v1/request-bound.json");
 const EFFECTIVE: &str = include_str!("../../../docs/contracts/execution-v1/effective-policy.json");
 const PLAN: &str = include_str!("../../../docs/contracts/execution-v1/plan.json");
@@ -171,6 +172,13 @@ fn effective_policy_fixtures_agree() {
 #[test]
 fn aggregate_limits_in_capabilities_and_requests() {
     let linux: Capabilities = serde_json::from_str(CAPS_LINUX).unwrap();
+    // Each tier's entry agrees with `isolation`, which alone decides.
+    assert_eq!(linux.tiers.len(), tiers::TIERS.len());
+    for t in &linux.tiers {
+        assert_eq!((t.available, t.reason.is_none()), (linux.isolation.contains(&t.tier), t.available));
+    }
+    let vm = ExecutionRequest::parse(MICROVM.as_bytes()).unwrap();
+    assert!(validate(&vm, vm.not_after - 1).is_ok() && workspace_copy::check_tier(&vm).is_ok());
     assert_eq!(linux.limits.memory_bytes, Enforcement::PerProcess);
     assert_eq!(linux.limits.session_memory_bytes, Enforcement::Aggregate);
     assert_eq!(linux.limits.processes, Enforcement::Aggregate);
@@ -273,4 +281,68 @@ fn opaque_floats_survive_a_round_trip() {
     assert_eq!(again, first);
     let want: f64 = n.parse().unwrap();
     assert_eq!(first.restrictions.unwrap()["n"].as_f64(), Some(want), "read as the nearest float");
+}
+
+/// ADR-075: a request and its tier agree on where writes go.
+#[test]
+fn a_copied_workspace_is_asked_for_exactly_where_it_is_used() {
+    use crate::workspace_copy::{WorkspaceCopy, check_tier};
+    let with = |isolation, workspace_copy| ExecutionRequest { isolation, workspace_copy, ..req() };
+    let copy = Some(WorkspaceCopy::default());
+    assert!(check_tier(&with(Isolation::Microvm, copy)).is_ok());
+    let r = check_tier(&with(Isolation::Microvm, None)).unwrap_err();
+    assert_eq!(r.reason, FailureReason::WorkspaceCopyRequired);
+    for t in [Isolation::Broker, Isolation::Container] {
+        assert!(check_tier(&with(t, None)).is_ok());
+        assert_eq!(check_tier(&with(t, copy)).unwrap_err().reason, FailureReason::WorkspaceCopyUnsupported);
+    }
+    let sized = |s, m| with(Isolation::Microvm, Some(WorkspaceCopy { scratch_bytes: s, max_bytes: m }));
+    for (s, m, ok) in [
+        (None, None, true),
+        (Some(16 << 20), Some(1), true),
+        (Some((16 << 20) - 1), None, false),
+        (Some((64 << 30) + 1), None, false),
+        (None, Some(0), false),
+        (None, Some(u64::MAX), false),
+    ] {
+        assert_eq!(validate(&sized(s, m), 0).is_ok(), ok, "{s:?} {m:?}");
+    }
+    assert!(serde_json::from_str::<WorkspaceCopy>(r#"{"scratch": 1}"#).is_err(), "unknown fields are refused");
+}
+
+/// The bounds are part of the identity a request is planned against; a
+/// request without a copy keeps the identity it had.
+#[test]
+fn the_copy_bounds_are_in_the_effective_policy() {
+    use crate::workspace_copy::WorkspaceCopy;
+    let layers = Layers {
+        policy_digest: "sha256:0",
+        restrictions_digest: None,
+        repository_policy: None,
+        capability: None,
+        task_restrictions_digest: None,
+        governance_digest: None,
+    };
+    let of = |r: &ExecutionRequest| EffectivePolicy::of(r, &layers, &LimitSupport::this_host());
+    let live = req();
+    assert!(!of(&live).limits.iter().any(|l| l.name.starts_with("workspace_")));
+    let small = ExecutionRequest { workspace_copy: Some(WorkspaceCopy::default()), ..req() };
+    let large = ExecutionRequest {
+        workspace_copy: Some(WorkspaceCopy { max_bytes: Some(2 << 30), scratch_bytes: None }),
+        ..req()
+    };
+    assert_ne!(of(&small).digest(), of(&live).digest());
+    assert_ne!(of(&small).digest(), of(&large).digest());
+}
+
+#[test]
+fn a_tier_report_repeats_isolation_and_explains_the_rest() {
+    let t = crate::tiers::report(&[Isolation::Broker], |t| format!("no {}", t.as_str()));
+    let v = serde_json::to_value(&t).unwrap();
+    assert_eq!(v[0], serde_json::json!({"tier": "broker", "available": true, "workspace": "live"}));
+    assert_eq!(
+        v[2],
+        serde_json::json!({"tier": "microvm", "available": false, "workspace": "copied", "reason": "no microvm"})
+    );
+    assert_eq!(v.as_array().unwrap().len(), 3);
 }

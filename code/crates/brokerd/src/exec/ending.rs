@@ -106,6 +106,7 @@ pub fn result(
         }),
         executable: executable.cloned(),
         evidence_digest: None,
+        workspace_copy: None,
     };
     // Bound to what ran (ADR-060); on the stop row too.
     res.evidence_digest = Some(execspec::evidence::digest(req, &res));
