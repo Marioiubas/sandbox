@@ -23,7 +23,7 @@ use std::path::Path;
 
 /// Rounds of finding and stopping members before the kill. Each round only
 /// adds processes forked before the previous round's stops landed.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const ROUNDS: usize = 32;
 
 /// SIGKILL the session whose sandbox root is `root` (the leader of its
@@ -52,10 +52,12 @@ pub fn kill_session(root: u32, session_dir: Option<&Path>) -> Vec<i32> {
 /// Stop what is left of a session whose daemon is gone, found by its
 /// directory alone: there is no root process to name (ADR-063). On macOS
 /// that is every process under the session's own Seatbelt profile and every
-/// descendant of one; they are stopped, then killed. Elsewhere it does
-/// nothing: on Linux the sandbox's init dies with its parent
-/// (`--die-with-parent`), taking the PID namespace with it. Returns the
-/// pids killed.
+/// descendant of one; they are stopped, then killed. On Linux it is every
+/// `bwrap` that names the directory. Normally there is none: the sandbox's
+/// init dies with its parent (`--die-with-parent`), taking the PID namespace
+/// with it. But a `bwrap` killed after it cloned that init and before it
+/// woke it leaves the init waiting forever, with no signal armed. Returns
+/// the pids killed.
 pub fn sweep_session_dir(session_dir: &Path) -> Vec<i32> {
     #[cfg(target_os = "macos")]
     {
@@ -66,14 +68,33 @@ pub fn sweep_session_dir(session_dir: &Path) -> Vec<i32> {
         }
         held
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        let mut killed = Vec::new();
+        for _ in 0..ROUNDS {
+            let found = bwraps_of(session_dir);
+            if found.is_empty() {
+                break;
+            }
+            for p in found {
+                // Another user's cannot be killed and is not counted.
+                // SAFETY: plain kill(2).
+                if unsafe { libc::kill(p, libc::SIGKILL) } == 0 && !killed.contains(&p) {
+                    killed.push(p);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        killed.extend(sweep_other(Some(session_dir)));
+        killed
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         sweep_other(Some(session_dir))
     }
 }
 
-/// Off macOS: nothing to find for bubblewrap, whose PID namespace dies with
-/// its init. The gVisor prototype's processes are found by their directory.
+/// Off macOS, what [`bwraps_of`] does not look for. The gVisor prototype's processes are found by their directory.
 #[cfg(not(target_os = "macos"))]
 fn sweep_other(session_dir: Option<&Path>) -> Vec<i32> {
     #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
@@ -89,6 +110,26 @@ fn sweep_other(session_dir: Option<&Path>) -> Vec<i32> {
         let _ = session_dir;
         Vec::new()
     }
+}
+
+/// Every `bwrap` with an argument in `session_dir`, which is private to one
+/// session. Its init has the same command line. The agent does not (it is
+/// another program), and neither has anything else that names the directory.
+#[cfg(target_os = "linux")]
+fn bwraps_of(session_dir: &Path) -> Vec<i32> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let ours = |cmd: &[u8]| {
+        let mut args = cmd.split(|b| *b == 0).map(|a| Path::new(OsStr::from_bytes(a)));
+        args.next().and_then(Path::file_name) == Some(OsStr::new("bwrap")) && args.any(|a| a.starts_with(session_dir))
+    };
+    let Ok(entries) = std::fs::read_dir("/proc") else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|e| Some((e.file_name().to_str()?.parse().ok()?, std::fs::read(e.path().join("cmdline")).ok()?)))
+        .filter(|(_, cmd)| ours(cmd))
+        .map(|(pid, _)| pid)
+        .collect()
 }
 
 #[cfg(target_os = "macos")]

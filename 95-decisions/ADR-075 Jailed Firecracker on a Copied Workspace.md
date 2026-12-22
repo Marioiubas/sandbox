@@ -83,7 +83,7 @@ The executable's identity comes from the guest, because the host's file of that 
 - **Any user with the sudo rule can fill all 16 slots.** It is for a host with one trusted operator account.
 - **A crash between two renames can publish some outputs and not others.** Each file is whole.
 - **MCP servers and `broker run` are refused.** So is a workspace owned by root.
-- **Not vendored:** the guest kernel and root filesystem are Firecracker's CI artifacts, pinned by checksum. They are not a reviewed or minimal guest.
+- **Not vendored:** the guest kernel and root filesystem are Firecracker's CI artifacts, pinned by the checksum of our first download, because Firecracker publishes none for them. They are not a reviewed or minimal guest.
 - **SMT, KSM and swap** are reported by the probe and not enforced.
 
 ## gVisor

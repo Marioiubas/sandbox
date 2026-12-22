@@ -911,6 +911,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Results.** CI is green at `3358b85`, and no comparison check fails on any tier ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717)). Startup p50: 68 ms shipped, 165 ms gVisor, 212 ms Firecracker. CPU work costs about 5% on either. Small files take 9 times as long on gVisor and 1.3 times on Firecracker, so ADR-074 now recommends gVisor for CPU-bound work only ([[Isolation Tier Measurements]]).
 - **Phase 18 is complete as a prototype.** ADR-074 stays a proposal until the owner decides. Neither tier ships.
 
+### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
+
+- **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers.
+- **Three gaps closed**, each with a test that always fails without its fix: `crash_tests` (2) and `shim_status` in `launcher`. `m8_launch_crash` runs the race end to end.
+- **Independent review changed it.** The first version set a parent-death signal before `bwrap` ran. That could kill `bwrap` before it woke its init and leave the init asleep for good; 180 clean launches had not shown it. The signal is gone, and a sweep on Linux ends such an init.
+- **Separate from Phase 18** (PR 22), so that `main` gets it without the prototypes. Merged into the Phase 18 branch the same day. The gVisor prototype keeps the early signal, because `runsc run` does not die with its parent and has no such gap.
+
 ### 2026-12-22: Phase 18b, a jailed Firecracker tier on a copied workspace (ADR-075)
 
 - **Direction.** The owner asked to proceed with Firecracker (contract, jailer, crash cleanup, limits, governance), to keep gVisor as an experimental alternative for CPU-bound workloads, and never to downgrade isolation silently.
@@ -919,3 +926,4 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **First CI run on KVM.** Stopped in the installer, on two mistakes of mine:
   - `sha256sum -c` only warns about a line that is no checksum, so the two artifacts still marked `unpinned` passed. It now runs with `--strict`.
   - `SHA256SUMS` was writable by its group. The helper refused to run from there, as it should.
+- **Guest artifacts pinned.** Firecracker publishes a checksum for its release archive but none for its CI kernel and root filesystem. Their SHA-256 values are those of the first CI download: they detect a change from now on, and do not show that the first copy was good.

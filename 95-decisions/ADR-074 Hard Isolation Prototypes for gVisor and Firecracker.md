@@ -63,7 +63,7 @@ The Linux code finds the agent as "the process whose inner PID is 2", which is t
 
 ### The shipped tier leaked during a launch
 
-The comparison killed the daemon at many moments and found one the shipped `broker` tier did not survive: a `bwrap` sandbox left behind by a brokerd killed during a launch. It is fixed in every Linux build; [[ADR-063 Lifecycle Races Found by the Chronos Model]] has the cause, the numbers and the tests. The parent-death signal first written for the gVisor prototype now serves both.
+The comparison killed the daemon at many moments and found one the shipped `broker` tier did not survive: a `bwrap` sandbox left behind by a brokerd killed during a launch. It is fixed in every Linux build; [[ADR-063 Lifecycle Races Found by the Chronos Model]] has the cause, the numbers and the tests. A parent-death signal set before exec, first written for the gVisor prototype, was tried for `bwrap` too and turned out to be wrong there, so only the gVisor prototype sets it.
 
 ### Firecracker's vsock does not pass on a half-close
 
