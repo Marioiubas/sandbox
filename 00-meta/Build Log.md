@@ -910,3 +910,10 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Fuzz campaign.** Stopped at 20:30 with 9 to 12 CPU hours per target. The Mac ran out of memory at 20:28 (a Python process of 9 GB, not the campaign's; the 8 fuzzers and Docker had left little room; the owner's desktop session was killed), and `capability` hit libFuzzer's timeout in the stall. The 9-byte input replays in 4 ms, so it is not a parser defect. That slice is in `rejected`, and its hours do not count. `soak.py` now also stops when memory is low (exit 75, run it again later), and the campaign resumes overnight without Docker.
 - **Results.** CI is green at `3358b85`, and no comparison check fails on any tier ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717)). Startup p50: 68 ms shipped, 165 ms gVisor, 212 ms Firecracker. CPU work costs about 5% on either. Small files take 9 times as long on gVisor and 1.3 times on Firecracker, so ADR-074 now recommends gVisor for CPU-bound work only ([[Isolation Tier Measurements]]).
 - **Phase 18 is complete as a prototype.** ADR-074 stays a proposal until the owner decides. Neither tier ships.
+
+### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
+
+- **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers.
+- **Three gaps closed**, each with a test that always fails without its fix: `crash_tests` (2) and `shim_status` in `launcher`. `m8_launch_crash` runs the race end to end.
+- **Independent review changed it.** The first version set a parent-death signal before `bwrap` ran. That could kill `bwrap` before it woke its init and leave the init asleep for good; 180 clean launches had not shown it. The signal is gone, and a sweep on Linux ends such an init.
+- **Separate from Phase 18** (PR 22), so that `main` gets it without the prototypes. Merged into the Phase 18 branch the same day. The gVisor prototype keeps the early signal, because `runsc run` does not die with its parent and has no such gap.

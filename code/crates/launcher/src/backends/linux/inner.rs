@@ -42,14 +42,15 @@ fn seccomp_available() -> Result<String, String> {
 fn userns_test(bwrap: &Path) -> Result<(), String> {
     // The same namespaces and mounts a real launch uses, so `doctor` reports
     // what `run` will hit (for example a procfs that cannot be mounted
-    // inside an unprivileged container).
+    // inside an unprivileged container). Without `--die-with-parent`: it ends
+    // by itself, and a signal at the wrong moment could leave its init asleep
+    // where no sweep would find it (ADR-063).
     let out = Command::new(bwrap)
         .args([
             "--unshare-user",
             "--unshare-net",
             "--unshare-pid",
             "--unshare-ipc",
-            "--die-with-parent",
             "--ro-bind",
             "/",
             "/",

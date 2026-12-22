@@ -3,7 +3,7 @@
 use super::oci::{OciInputs, config, runsc_args};
 use super::{GvisorBackend, layer};
 use crate::backends::seatbelt::check_outside_writable;
-use crate::backends::spawn::spawn_with_status;
+use crate::backends::spawn::{die_with_parent, spawn_with_status};
 use crate::shim::{LinuxShim, ShimSpec, Verify};
 use crate::{BackendReport, EgressEndpoint, LayerStatus, SandboxHandle, SandboxSpec};
 use std::net::SocketAddr;
@@ -248,6 +248,7 @@ fn start(
     let mut cmd = Command::new(runsc);
     cmd.args(runsc_args(&state, &bundle, &spec.session)).env_clear().current_dir("/");
     let procs = cgroup.as_ref().map(|c| c.procs_fd());
+    die_with_parent(&mut cmd);
     let (child, status) = spawn_with_status(cmd, spec.stdio, None, procs, Duration::from_secs(20))?;
     let mut verified = report.layers;
     verified.extend(status.layers);
