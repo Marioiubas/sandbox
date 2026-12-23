@@ -56,6 +56,7 @@ python3 eval/campaigns/hours.py report --ledger eval/campaigns/ledger/fuzz-night
 ```
 
 - `fetch` reads each nightly run's per-target line and commit from the run logs and merges them into the ledger. **Logs expire after 90 days**, so fetch and commit the ledger at least that often; hours whose logs have expired cannot be attributed and do not count.
+- `import DIR --bundle BUNDLE` adds a campaign run by `soak.py` or fetched from ComputeMesh, under the commit the bundle was built from. Local runs are kept in `ledger/local-soak.jsonl`; give `report` both files with two `--ledger` flags.
 - `report` counts, per target, only runs whose commit has the same **fingerprint** as the commit asked about. The fingerprint covers the target's source, the fuzz crate's dependency lines, and every package the target reaches in `tests/fuzz/Cargo.lock`. Workspace crates count by their `src/` and `Cargo.toml`; other packages by version and checksum. For stale hours it names the components that changed: that is what a coverage rationale must address.
 - The fingerprint works at crate level, which is coarse on purpose. It may discard hours a reviewer would keep, never the reverse.
 - Hours carry across fingerprints only through an entry a person writes in a carry-over file (`--carry`, entries `{target, from, to, rationale, by}`). The script never writes one.

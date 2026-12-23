@@ -892,6 +892,7 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Local campaign (2026-12-22).** `soak.py` started 24 h per target on the owner's Mac for the 8 newest parsers, bundle `1e39bd08`, commit `c4f3c9c`. Results are not in yet.
 - **Fuzz finding fixed (2026-12-22).** The campaign crashed `exec_request` after 27 minutes: floats in opaque JSON drifted by one step on a round trip. Fixed with `serde_json`'s `float_roundtrip`; nothing was widened ([[M4 Release-Gate Evidence Matrix]]). The first campaign was stopped after 29 minutes, because its binaries predate the fix, and restarted.
 - **Fingerprint gap fixed.** `hours.py` now sees feature choices in the root manifest ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]).
+- **Local campaign finished (2026-12-23).** 24 clean wall hours on each of the eight newest parsers at `2e40b8a`, no finding; 280 slices imported with the new `hours.py import`. They count at PR 20 and PR 21 only. One `capability` slice was thrown out as a timeout caused by the computer running out of memory ([[M4 Release-Gate Evidence Matrix]]).
 
 ### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
 

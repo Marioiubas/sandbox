@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/evaluation, topic/fuzzing, milestone/m
 status: proposal
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-22
+updated: 2026-12-23
 summary: "Roadmap Phase 17 (the part that needs no owner compute). The nightly per-target fuzzing total never resets, so it counts hours run on older code toward today's code, which M4 E1 forbids without a coverage rationale. hours.py ties every nightly run to its commit and counts a target's hours only on its current fingerprint: the target source plus every crate and package it reaches in the fuzz lockfile. Backfilled from 65 retained nightly runs (1769 records): of about 3,470 hours, 74 fall on the fingerprints of origin/main f489c66; no target reaches 24 h there without a person's rationale. Chronos lease counterexamples are mapped to Sandbox regression tests where the host can enforce them."
 related: ["[[M4 Release-Gate Evidence Matrix]]", "[[M4 Harden and Ship]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-072 Deny Precedence Across Policy Layers]]", "[[MOC Decisions]]"]
 sources: []
@@ -107,3 +107,4 @@ None. This changes evidence accounting, not enforcement.
 - 2026-12-21: built on branch `phase17-assurance`, stacked on Phase 16 (PR 19).
 - 2026-12-22: fingerprints now include the root `[workspace.dependencies]` lines of reachable packages. Turning on `serde_json`'s `float_roundtrip` there changed the code under test without changing any fingerprint. Test: `test_features_chosen_in_the_workspace_manifest_are_part_of_the_fingerprint`.
 - 2026-12-22: `soak.py` runs a bundle on one computer in resumable one-hour slices; slices the computer slept through do not count.
+- 2026-12-23: `hours.py import` adds a local or ComputeMesh campaign to the ledger, under the commit its bundle was built from. It takes only records of exactly those binaries, refuses a bundle built from uncommitted changes, and keeps tasks that did not end cleanly. `report` reads several ledgers. Four tests; each of the three rules has a negative control. First use: 24 h on each of eight parsers at `2e40b8a` ([[M4 Release-Gate Evidence Matrix]]).
