@@ -337,6 +337,7 @@ mod review_tests {
             copied: None,
             cgroup: None,
             workload_slot: None,
+            lease: None,
         };
         let mut child = running.take_child().unwrap();
         running.teardown(&daemon, &Exited::default());

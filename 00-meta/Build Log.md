@@ -950,3 +950,11 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Merged at the owner's request:** PR 21 (`85c9e4e`, [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]) and PR 23 (`73c0caf`, [[ADR-075 Jailed Firecracker on a Copied Workspace]]). After each merge, `main` had exactly the tree CI had tested. Both ADRs are `built`, as prototypes: no release contains either tier, and the external review is open.
 - **Fuzzing.** On the new `main`, only `governance` and `restrictions` keep their 24 h. A campaign on the other 34 targets is running ([[M4 Release-Gate Evidence Matrix]]).
 - **One failure on `main` looked into.** `real-mcp` failed at `f84cfe2` ([51296099785](https://github.com/Marioiubas/sandbox/actions/runs/51296099785)): `api.github.com` resolved to a loopback address on that runner, and the broker refused it (`loopback_addr`), as it should. PR 17 had not changed name resolution. The same job passed the day before and again at `73073e4`, which contains the same resolver. We take it for a fault of that runner; the log does not show which component gave the wrong answer.
+
+### 2026-12-23: fix, lease renewals refused while an attempt starts (ADR-071)
+
+- **Merged at the owner's request:** PR 24 (`b5bd38c`, notes only).
+- **`main` was red** at `85c9e4e` and `73c0caf`: `m15_leases` failed on Ubuntu 22.04, although both trees had passed on their pull requests. It was a race in the product, not a slow runner: the first renewal came before the broker had registered the lease of an attempt that was already running.
+- **Fixed** in `brokerd`: the lease is taken before the launch ([[ADR-071 Expiring Leases for Cross-Host Fencing]], Build log). Two tests that do not depend on timing; the first fails without the fix, the second when a failed launch keeps its lease.
+- **Local results (macOS 26):** `brokerd` 102/102, clippy and fmt clean, and the 16 conformance test binaries that cover `broker exec` and the invariants pass (`m8_launch_crash` runs only on Linux). The rest of the suite is left to CI.
+- **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it (`fetch_url`, `jsonrpc`, `kernel_report`) restart once this is merged. The other targets keep theirs.
