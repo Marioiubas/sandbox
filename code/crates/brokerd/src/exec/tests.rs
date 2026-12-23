@@ -22,13 +22,13 @@ host = "example.com"
 write = ["/tmp"]
 "#;
 
-struct Fx {
+pub(super) struct Fx {
     _d: tempfile::TempDir,
-    dirs: BrokerDirs,
-    ws: PathBuf,
+    pub(super) dirs: BrokerDirs,
+    pub(super) ws: PathBuf,
 }
 
-fn fx(policy: &str) -> Fx {
+pub(super) fn fx(policy: &str) -> Fx {
     use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
     let root = d.path().canonicalize().unwrap();
@@ -44,7 +44,7 @@ fn fx(policy: &str) -> Fx {
 
 const HELLO: &str = "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03";
 
-fn req(f: &Fx) -> ExecutionRequest {
+pub(super) fn req(f: &Fx) -> ExecutionRequest {
     ExecutionRequest {
         version: VERSION.into(),
         workspace_id: "ws1".into(),
@@ -71,6 +71,7 @@ fn req(f: &Fx) -> ExecutionRequest {
         challenge: None,
         fence: None,
         lease_expires_at: None,
+        workspace_copy: None,
     }
 }
 
@@ -104,11 +105,10 @@ fn admitted_requests_only_narrow() {
 #[test]
 fn refusals_name_their_reason() {
     let f = fx(POLICY);
-    let cases: Vec<Case> = vec![
+    let mut cases: Vec<Case> = vec![
         (Box::new(|r| r.isolation = Isolation::Microvm), FailureReason::IsolationUnavailable),
         (Box::new(|r| r.isolation = Isolation::Native), FailureReason::IsolationUnavailable),
         (Box::new(|r| r.limits.gpus = 1), FailureReason::GpuIsolationUnsupported),
-        (Box::new(|r| r.limits.processes = Some(32)), FailureReason::LimitUnsupported),
         (Box::new(|r| r.policy_digest = execspec::policy_digest(b"version = 1\n")), FailureReason::PolicyMismatch),
         (Box::new(|r| r.network = vec!["nope".into()]), FailureReason::UnknownNetworkGrant),
         (Box::new(|r| r.network = vec!["gh".into()]), FailureReason::CredentialNotReferenced),
@@ -119,6 +119,16 @@ fn refusals_name_their_reason() {
         (Box::new(|r| r.inputs[0].path = "missing.txt".into()), FailureReason::InputMissing),
         (Box::new(|r| r.not_after = now() - 1), FailureReason::Expired),
     ];
+    // A limit this build and host can hold is not refused: a delegated
+    // cgroup or the microVM prototype counts a session's processes.
+    let processes = |r: &mut ExecutionRequest| r.limits.processes = Some(32);
+    if limit_support().processes == execspec::Enforcement::Unsupported {
+        cases.push((Box::new(processes), FailureReason::LimitUnsupported));
+    } else {
+        let mut r = req(&f);
+        processes(&mut r);
+        assert!(admit(&f.dirs, &r, &f.ws, now()).is_ok());
+    }
     for (i, (change, reason)) in cases.into_iter().enumerate() {
         let mut r = req(&f);
         change(&mut r);
@@ -175,6 +185,7 @@ fn results_follow_the_ending() {
         superseded: false,
         lease_lapsed: false,
         usage: None,
+        copy: None,
     };
     let ok = result(&r, &end(Some(0), None, None), None, None);
     assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
@@ -206,6 +217,7 @@ fn a_revocation_on_record_before_the_result_decides_it() {
             superseded,
             lease_lapsed,
             usage: None,
+            copy: None,
         };
         result(&r, &end, None, None)
     };
@@ -355,6 +367,7 @@ fn the_result_names_the_identity() {
         superseded: false,
         lease_lapsed: false,
         usage: None,
+        copy: None,
     };
     let res = result(&r, &end, Some(&eff), None);
     assert_eq!(res.effective_policy_digest, Some(eff.digest()));
@@ -386,6 +399,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         superseded: false,
         lease_lapsed: false,
         usage: Some(usage),
+        copy: None,
     };
     let res = result(&r, &end, None, None);
     assert_eq!((res.state, res.failure.unwrap().reason), (State::Failed, FailureReason::MemoryLimit));
@@ -405,6 +419,7 @@ fn a_request_runs_only_in_the_tier_it_names() {
         for asked in tiers {
             let mut r = req(&f);
             r.isolation = asked;
+            r.workspace_copy = (asked == Isolation::Microvm).then(Default::default);
             let got = admit_on(&f.dirs, &r, &f.ws, now(), host);
             if host == Some(asked) {
                 let a = got.unwrap_or_else(|e| panic!("{host:?} {asked:?}: {}", e.message));
@@ -428,6 +443,29 @@ fn a_request_runs_only_in_the_tier_it_names() {
     assert!(!p.admitted, "plan answers for the host's tier too");
 }
 
+/// ADR-075: a microVM request says it runs on a copy, and no other may. A
+/// host without the tier answers that first: the tier is what is missing.
+#[test]
+fn where_writes_go_is_said_and_matches_the_tier() {
+    let f = fx(POLICY);
+    let on = |tier, copy: bool, host| {
+        let mut r = req(&f);
+        r.isolation = tier;
+        r.workspace_copy = copy.then(Default::default);
+        admit_on(&f.dirs, &r, &f.ws, now(), Some(host)).map(|_| ()).map_err(|e| e.reason)
+    };
+    use Isolation::{Broker, Container, Microvm};
+    assert_eq!(on(Microvm, true, Microvm), Ok(()));
+    assert_eq!(on(Microvm, false, Microvm), Err(FailureReason::WorkspaceCopyRequired));
+    for t in [Broker, Container] {
+        assert_eq!(on(t, false, t), Ok(()));
+        assert_eq!(on(t, true, t), Err(FailureReason::WorkspaceCopyUnsupported));
+    }
+    for copy in [false, true] {
+        assert_eq!(on(Microvm, copy, Broker), Err(FailureReason::IsolationUnavailable));
+    }
+}
+
 /// The backend for an OS without one (Windows among them) offers no tier,
 /// so capabilities list none and every request is refused.
 #[test]
@@ -435,7 +473,9 @@ fn an_unsupported_host_offers_no_tier() {
     let f = fx(POLICY);
     let b = launcher::backends::unsupported::Unsupported;
     assert_eq!(tier_of(&b), None);
-    assert!(capabilities(&f.dirs, &b).isolation.is_empty());
+    let c = capabilities(&f.dirs, &b);
+    assert!(c.isolation.is_empty() && c.tiers.iter().all(|t| !t.available && t.reason.is_some()));
+    assert!(c.virtualization.is_some());
     for t in [Isolation::Broker, Isolation::Container, Isolation::Microvm] {
         let mut r = req(&f);
         r.isolation = t;

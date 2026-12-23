@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-22
+updated: 2026-12-23
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -919,3 +919,28 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Independent review changed it.** The first version set a parent-death signal before `bwrap` ran. That could kill `bwrap` before it woke its init and leave the init asleep for good; 180 clean launches had not shown it. The signal is gone, and a sweep on Linux ends such an init.
 - **Separate from Phase 18** (PR 22), so that `main` gets it without the prototypes. Merged into the Phase 18 branch the same day. The gVisor prototype keeps the early signal, because `runsc run` does not die with its parent and has no such gap.
 - **CI flake fixed (2026-12-22).** `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` failed again on Ubuntu 24.04 with an empty probe result. The placeholder was not breached: the test read the result file before the answer was in it. The fix made higher in the stack (`de1b724`, PR 20) is brought down to PR 17.
+
+### 2026-12-22: Phase 18b, a jailed Firecracker tier on a copied workspace (ADR-075)
+
+- **Direction.** The owner asked to proceed with Firecracker (contract, jailer, crash cleanup, limits, governance), to keep gVisor as an experimental alternative for CPU-bound workloads, and never to downgrade isolation silently.
+- **What.** [[ADR-075 Jailed Firecracker on a Copied Workspace]]: `workspace_copy` and `tiers` in `broker.exec/v1`; the crate `microvm` (root helper, guest init, copy, messages); the backend `linux-microvm-prototype` behind the cargo feature `prototype-microvm`; outputs published only after success. The stand-alone Firecracker program of ADR-074 is gone. No release contains any of it (draft PR 23).
+- **Launch-crash fix.** Extracted from Phase 18 into its own PR against `main` (PR 22), rewritten after two review rounds. The owner accepted the two AI review rounds as the independent review; no human reviewed it. Merged to `main` as `e1808d6`.
+- **First CI run on KVM.** Stopped in the installer, on two mistakes of mine:
+  - `sha256sum -c` only warns about a line that is no checksum, so the two artifacts still marked `unpinned` passed. It now runs with `--strict`.
+  - `SHA256SUMS` was writable by its group. The helper refused to run from there, as it should.
+- **Guest artifacts pinned.** Firecracker publishes a checksum for its release archive but none for its CI kernel and root filesystem. Their SHA-256 values are those of the first CI download: they detect a change from now on, and do not show that the first copy was good.
+- **Then the installer and the helper's `probe` and `verify` ran on a KVM host,** and CI stopped before the first machine on two tests: a usage table that rustdoc compiled as code (Linux only), and an admission test that assumed no build can limit processes. Both fixed.
+- **`m15_leases` was too tight.** Leases count whole seconds, so a 2 s renewal may lapse after little more than 1 s. It failed once on Ubuntu 24.04. With renewals slowed to 1.1 s apart the old test failed in 1 of 2 runs; the new one passes.
+- **First run on KVM** ([51162506083](https://github.com/Marioiubas/sandbox/actions/runs/51162506083)). Jail, copy, crash, limit and no-KVM checks pass. One failed: running out of memory was reported as a failed command. Fixed in the guest (overcommit). Startup p50 is 329 ms against 77 ms for the shipped tier on the same runner ([[Isolation Tier Measurements]]).
+- **Second run on KVM** ([51168681978](https://github.com/Marioiubas/sandbox/actions/runs/51168681978)): the `memory_limit` fix works and every isolation, limit and crash check passes. The new copy-cost measurement failed on a naming error in `vm_checks.py`, now fixed; it has not produced numbers yet.
+- **Fuzzing (2026-12-23).** Of the 24 h campaign on eight parsers, only the hours of `governance` and `restrictions` count on this branch: `execspec` changed here and the other six reach it ([[M4 Release-Gate Evidence Matrix]]).
+- **Third run on KVM is green** ([51173192772](https://github.com/Marioiubas/sandbox/actions/runs/51173192772)). Copying costs more by file count than by size: 5,000 small files add about 1.2 s to a launch, 200 MiB in 200 files about 0.6 s ([[Isolation Tier Measurements]]).
+
+### 2026-12-23: Phases 14 to 16 merged; ADR-075 accepted
+
+- **Merged at the owner's request:** PR 17 (`f84cfe2`, [[ADR-070 Crash-Safe Placeholder Recovery]]), PR 18 (`d8ec041`, [[ADR-071 Expiring Leases for Cross-Host Fencing]]) and PR 19 (`f2ceb5f`, [[ADR-072 Deny Precedence Across Policy Layers]]). After each merge, `main` had exactly the tree CI had tested. PR 20 now targets `main`.
+- **Status.** ADR-070 and ADR-071 are `built`. ADR-072 stays a proposal, because the joint review of the shared restrictions-v2 fixtures is open.
+- **Accepted by the owner:** [[ADR-075 Jailed Firecracker on a Copied Workspace]]. PR 23 stays a draft. The external review, new fuzzing hours, a guest the project builds itself and a real installer are still needed before any release contains it.
+- **Later the same day:** PR 20 merged (`73073e4`, [[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]], now `built`). `main` again had exactly the tested tree. Checked there: eight fuzz targets count 24.0 h, the other 27 none, so M4 E1 stays short.
+- **The owner accepted** [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]. PR 21 now targets `main` and stays a draft; neither tier ships.
+- **`graphql` fuzz target fixed.** The smoke test of the next campaign's bundle found that its oracle rejected every valid mutation. The product was right. The nightly runs had never reached one, so about 128 h of clean fuzzing did not cover the write mapping ([[M4 Release-Gate Evidence Matrix]]). The target now builds writes from every input.

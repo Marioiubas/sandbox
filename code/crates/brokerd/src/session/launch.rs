@@ -155,7 +155,10 @@ impl Daemon {
         }
 
         let tty = tty_path(&stdio);
-        let agent_path = resolve_command(&params.argv[0], path_var.as_deref(), cwd);
+        // A microVM runs its own image's file of that name, which the guest
+        // names once it is up; the host's is another one (ADR-075).
+        let copy = params.execution.as_ref().and_then(crate::exec::copy_in);
+        let agent_path = copy.is_none().then(|| resolve_command(&params.argv[0], path_var.as_deref(), cwd)).flatten();
         let agent_sha = agent_path.as_deref().and_then(|p| self.hash_binary(p));
         let spec = SandboxSpec {
             session: id.to_string(),
@@ -171,6 +174,7 @@ impl Daemon {
             shim: self.shim.clone(),
             rlimits: params.execution.as_ref().map(crate::exec::rlimits).unwrap_or_default(),
             aggregate: params.execution.as_ref().map(crate::exec::aggregate).unwrap_or_default(),
+            copy,
         };
 
         // Start the data plane before the agent, so its first request has a
@@ -290,11 +294,13 @@ impl Daemon {
             Ok(h) => h,
             Err(e) => {
                 accept.abort();
-                let layers = match e.downcast_ref::<launcher::LaunchError>() {
+                let refused = e.downcast_ref::<launcher::LaunchError>();
+                let layers = match refused {
                     Some(le) if !le.layers.is_empty() => le.layers.clone(),
                     _ => self.backend.probe().map(|r| r.layers).unwrap_or_default(),
                 };
-                return Err(StartFailure { message: format!("{e:#}"), layers, exec_reason: None });
+                let exec_reason = refused.and_then(|le| le.refused).map(crate::exec::refused);
+                return Err(StartFailure { message: format!("{e:#}"), layers, exec_reason });
             }
         };
         // Linux: the syscalls seccomp refused so far (the shim's own check
@@ -304,9 +310,17 @@ impl Daemon {
         }
 
         // The layers as verified from inside the sandbox by the shim.
-        let ready = AuditEvent::new(EventKind::SessionReady)
+        let mut ready = AuditEvent::new(EventKind::SessionReady)
             .attributed_as(&attribution)
             .detail("layers", serde_json::to_value(&handle.verified).unwrap_or_default());
+        let copied = handle.copied.map(crate::exec::copy_report);
+        let executable: Option<execspec::evidence::Executable> =
+            launcher::guest::executable(session_dir).and_then(|e| serde_json::from_str(&e).ok());
+        if let Some(c) = &copied {
+            ready = ready
+                .detail("workspace_copy", serde_json::to_value(c).unwrap_or_default())
+                .detail("guest_executable", serde_json::to_value(&executable).unwrap_or_default());
+        }
         if self.recorder.append(&ready).is_err() {
             // I9: no audit, no session.
             let mut child = handle.child;
@@ -350,7 +364,8 @@ impl Daemon {
             _launch_thread: launch_thread,
             stop_detail: None,
             effective: None,
-            executable: None,
+            executable,
+            copied,
             cgroup: handle.cgroup,
             workload_slot: None,
         })

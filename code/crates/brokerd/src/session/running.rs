@@ -138,6 +138,24 @@ impl Running {
         }
     }
 
+    /// What went into its workspace copy, and where its outputs are.
+    pub fn copy(&self) -> Option<(execspec::workspace_copy::CopyReport, std::path::PathBuf)> {
+        self.copied.map(|c| (c, self.session_dir.clone()))
+    }
+
+    /// How the workload ended and what it used. A microVM's process here is
+    /// its supervisor, so there only what the guest reported says how the
+    /// workload ended: without a report there is no exit status (ADR-075).
+    pub fn ending(&self, exited: &Exited) -> (Option<i32>, Option<i32>, Option<launcher::cgroup::Usage>) {
+        if self.copied.is_none() {
+            return (exited.code, exited.signal, self.cgroup.as_ref().map(|c| c.usage()));
+        }
+        match launcher::guest::end(&self.session_dir) {
+            Some(g) => (exited.code, exited.signal, Some(g.usage)),
+            None => (None, None, None),
+        }
+    }
+
     pub fn take_child(&mut self) -> Option<std::process::Child> {
         self.child.take()
     }
@@ -316,6 +334,7 @@ mod review_tests {
             stop_detail: None,
             effective: None,
             executable: None,
+            copied: None,
             cgroup: None,
             workload_slot: None,
         };

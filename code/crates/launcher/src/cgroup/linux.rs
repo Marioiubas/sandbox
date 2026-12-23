@@ -28,12 +28,23 @@ pub fn init() {
 
 /// What this daemon can enforce. Before [`init`], nothing.
 pub fn support() -> Support {
+    // The microVM prototype: the machine's size, its jail's cgroup and the
+    // guest's own limits, none of them this daemon's cgroup (ADR-075).
+    #[cfg(feature = "prototype-microvm")]
+    return Support {
+        memory: true,
+        pids: true,
+        cpu: true,
+        kill: true,
+        detail: "the virtual machine's memory and its jail's cgroup".into(),
+    };
+    #[cfg(not(feature = "prototype-microvm"))]
     match STATE.get() {
         // In the gVisor prototype `pids.max` would count the guest kernel's
         // host threads, not the workload's processes, so it is not offered.
         #[cfg(feature = "prototype-gvisor")]
         Some(Ok(d)) => Support { pids: false, ..d.support.clone() },
-        #[cfg(not(feature = "prototype-gvisor"))]
+        #[cfg(not(any(feature = "prototype-gvisor", feature = "prototype-microvm")))]
         Some(Ok(d)) => d.support.clone(),
         Some(Err(e)) => Support { detail: e.clone(), ..Default::default() },
         None => Support { detail: "cgroup delegation not initialised".into(), ..Default::default() },

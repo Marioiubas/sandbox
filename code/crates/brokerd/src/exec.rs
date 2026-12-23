@@ -76,7 +76,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         .unwrap_or_default();
     let usable = report.as_ref().is_some_and(|r| r.missing_required().is_empty());
     let isolation: Vec<execspec::Isolation> = if usable { tier_of(backend).into_iter().collect() } else { vec![] };
-    let tiers: Vec<&str> = isolation.iter().map(|i| i.as_str()).collect();
+    let names: Vec<&str> = isolation.iter().map(|i| i.as_str()).collect();
     Capabilities {
         version: VERSION.into(),
         contract_versions: vec![VERSION.into()],
@@ -91,7 +91,9 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
         features: execspec::features::ALL.iter().map(|f| f.to_string()).collect(),
-        accelerators: Some(crate::accelerators::report(&tiers)),
+        accelerators: Some(crate::accelerators::report(&names)),
+        tiers: tiers::tiers(&isolation, tier_of(backend), report.as_ref()),
+        virtualization: Some(tiers::virtualization()),
         governance_digest: crate::governance::load().ok().flatten().map(|g| g.digest),
     }
 }
@@ -178,6 +180,11 @@ pub fn admit_on(
             FailureReason::IsolationUnavailable,
             format!("this host runs {host} isolation only, not {}; no other tier stands in", req.isolation.as_str()),
         ));
+    }
+    // The tier and the request agree on where writes go (ADR-075).
+    execspec::workspace_copy::check_tier(req).map_err(|e| Refusal::new(e.reason, e.message))?;
+    if req.isolation == Isolation::Microvm && !req.mcp_servers.is_empty() {
+        return Err(Refusal::new(FailureReason::LaunchRefused, "MCP servers do not run in the microvm tier"));
     }
     if let Some(l) = limit_support().first_unsupported(&req.limits) {
         let reason = if l == "gpus" { FailureReason::GpuIsolationUnsupported } else { FailureReason::LimitUnsupported };
@@ -381,6 +388,34 @@ pub fn aggregate(req: &ExecutionRequest) -> launcher::cgroup::Aggregate {
     }
 }
 
+/// What the launcher needs to run a request on a copy (ADR-075); `None`
+/// for every tier that runs in the workspace itself.
+pub fn copy_in(req: &ExecutionRequest) -> Option<launcher::guest::CopyIn> {
+    let c = req.workspace_copy.as_ref().filter(|_| req.isolation == Isolation::Microvm)?;
+    Some(launcher::guest::CopyIn {
+        inputs: req.inputs.iter().map(|i| (i.path.clone(), i.sha256.clone())).collect(),
+        outputs: req.outputs.iter().map(|o| o.path.clone()).collect(),
+        max_bytes: c.max(),
+        scratch_bytes: c.scratch(),
+    })
+}
+
+pub fn copy_report(c: launcher::guest::Copied) -> execspec::workspace_copy::CopyReport {
+    execspec::workspace_copy::CopyReport { files: c.files, bytes: c.bytes, withheld: c.withheld }
+}
+
+/// The contract's word for what a launch found (ADR-075).
+pub fn refused(r: launcher::guest::Refused) -> FailureReason {
+    use launcher::guest::Refused;
+    match r {
+        Refused::Unavailable => FailureReason::IsolationUnavailable,
+        Refused::WorkspaceTooLarge => FailureReason::WorkspaceTooLarge,
+        Refused::InputMismatch => FailureReason::InputMismatch,
+        Refused::ExecutableMissing => FailureReason::ExecutableMissing,
+        Refused::LimitUnsupported => FailureReason::LimitUnsupported,
+    }
+}
+
 /// The per-process limits for the shim.
 pub fn rlimits(req: &ExecutionRequest) -> Vec<Rlimit> {
     let l = &req.limits;
@@ -408,6 +443,9 @@ mod ending;
 pub use ending::{Ending, result, settle};
 
 pub mod identity;
+pub mod tiers;
 
+#[cfg(test)]
+mod copy_tests;
 #[cfg(test)]
 mod tests;

@@ -137,6 +137,8 @@ pub struct Running {
     pub effective: Option<execspec::EffectivePolicy>,
     /// `broker exec`: what `argv[0]` was right before the start (ADR-060).
     pub executable: Option<execspec::evidence::Executable>,
+    /// `broker exec` in a microVM: the workspace copy it runs on (ADR-075).
+    pub copied: Option<execspec::workspace_copy::CopyReport>,
     /// The session's cgroup when it has aggregate limits (ADR-056);
     /// dropping it kills what is left and removes it.
     pub cgroup: Option<launcher::cgroup::SessionCgroup>,
@@ -242,10 +244,13 @@ impl Daemon {
                     self.workloads.wait_alone(&slot, superseded, crate::fence::slots::WAIT).await?;
                 }
                 workload_slot = Some(slot);
-                // As the session will resolve it (ADR-060).
-                let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
-                executable =
-                    Some(crate::exec::identity::executable(argv0, params.env.get("PATH").map(String::as_str), &cwd)?);
+                // As the session will resolve it (ADR-060). A microVM has its
+                // own files, so there the guest says (ADR-075).
+                if crate::exec::copy_in(req).is_none() {
+                    let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
+                    let path = params.env.get("PATH").map(String::as_str);
+                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd)?);
+                }
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }
             None => (load_user_policy(&self.dirs)?, None),
@@ -299,7 +304,7 @@ impl Daemon {
         };
         let mut running = started.inspect_err(|_| self.approvals.unregister(id.as_str()))?;
         running.effective = effective;
-        running.executable = executable;
+        running.executable = executable.or(running.executable);
         running.workload_slot = workload_slot;
         Ok(running)
     }

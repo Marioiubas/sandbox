@@ -195,7 +195,15 @@ impl SandboxBackend for SeatbeltBackend {
         let (child, status) = spawn_with_status(cmd, spec.stdio, None, None, Duration::from_secs(15))?;
         let mut verified = report.layers;
         verified.extend(status.layers);
-        Ok(SandboxHandle { pid: child.id(), child, verified, placeholders: vec![], seccomp: None, cgroup: None })
+        Ok(SandboxHandle {
+            pid: child.id(),
+            child,
+            verified,
+            placeholders: vec![],
+            seccomp: None,
+            cgroup: None,
+            copied: None,
+        })
     }
 }
 

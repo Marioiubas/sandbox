@@ -29,7 +29,9 @@ mod limits;
 pub mod merkle;
 pub mod proofs;
 pub mod receipt;
-pub use limits::{Enforcement, LimitSupport, ResourceUsage};
+pub mod tiers;
+pub mod workspace_copy;
+pub use limits::{Cancellation, Enforcement, LimitSupport, Limits, ResourceUsage};
 mod validate;
 pub use effective::{
     CapabilityRef, EFFECTIVE_VERSION, EffectivePolicy, ExecutionPlan, Layers, LimitIdentity, NO_RESTRICTIONS,
@@ -74,9 +76,10 @@ pub enum Isolation {
     Native,
     /// The process sandbox with brokered egress and credentials.
     Broker,
-    /// Reserved: no backend yet.
+    /// A guest kernel in user space (gVisor). No release runs it (ADR-074).
     Container,
-    /// Reserved: no backend yet.
+    /// A virtual machine per request, on a copy of the workspace (ADR-075).
+    /// No release runs it.
     Microvm,
 }
 
@@ -104,67 +107,6 @@ pub struct ArtifactRef {
 #[serde(deny_unknown_fields)]
 pub struct OutputSpec {
     pub path: String,
-}
-
-/// Resource limits. Each one set must be enforced by the host, or the
-/// request is refused (`limit_unsupported`); none is a scheduler hint.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Limits {
-    /// Wall-clock seconds from launch; the session is killed at the end.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wall_secs: Option<u64>,
-    /// CPU seconds, per process (RLIMIT_CPU).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu_secs: Option<u64>,
-    /// Largest file a process may write (RLIMIT_FSIZE).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub file_size_bytes: Option<u64>,
-    /// Open descriptors per process (RLIMIT_NOFILE).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub open_files: Option<u64>,
-    /// Address space per process (RLIMIT_AS, Linux only).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_bytes: Option<u64>,
-    /// Processes and threads of the whole session together, including the
-    /// sandbox's own few (Linux cgroup `pids.max`, ADR-056).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub processes: Option<u64>,
-    /// Memory of the whole session together, without swap; at the limit
-    /// the whole session is killed (Linux cgroup `memory.max`, ADR-056).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_memory_bytes: Option<u64>,
-    /// CPU bandwidth of the whole session in thousandths of a CPU (1000 =
-    /// one CPU); a session over it is throttled, not killed (Linux cgroup
-    /// `cpu.max`, ADR-056).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu_millicores: Option<u64>,
-    /// GPU devices (no backend isolates a GPU yet).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub gpus: u32,
-}
-
-fn is_zero(n: &u32) -> bool {
-    *n == 0
-}
-
-/// How cancellation ends the workload: SIGTERM to the session, then every
-/// process of it is stopped and killed after `grace_secs` (ADR-049).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cancellation {
-    #[serde(default = "default_grace")]
-    pub grace_secs: u32,
-}
-
-impl Default for Cancellation {
-    fn default() -> Self {
-        Cancellation { grace_secs: default_grace() }
-    }
-}
-
-fn default_grace() -> u32 {
-    5
 }
 
 /// What a scheduler asks the broker to run.
@@ -247,6 +189,10 @@ pub struct ExecutionRequest {
     /// may hand the workload to another host once the lease has lapsed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lease_expires_at: Option<i64>,
+    /// The workload runs on a copy of the workspace and only `outputs` come
+    /// back (ADR-075): required for `microvm`, refused for any other tier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_copy: Option<workspace_copy::WorkspaceCopy>,
 }
 
 impl ExecutionRequest {
@@ -312,6 +258,13 @@ pub enum FailureReason {
     SecretEnvironment,
     WorkspaceInvalid,
     WorkspaceInRepository,
+    /// The tier runs on a copy and the request does not say it knows
+    /// (ADR-075).
+    WorkspaceCopyRequired,
+    /// The request asks for a copy and the tier runs in the workspace.
+    WorkspaceCopyUnsupported,
+    /// The workspace is over `workspace_copy.max_bytes`.
+    WorkspaceTooLarge,
     InputMissing,
     InputMismatch,
     OutputInvalid,
@@ -407,6 +360,9 @@ pub struct ExecutionResult {
     /// also on the session's audit stop row; absent on a refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_digest: Option<String>,
+    /// What was copied in, for a request with `workspace_copy` (ADR-075).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_copy: Option<workspace_copy::CopyReport>,
 }
 
 impl ExecutionResult {
@@ -430,6 +386,7 @@ impl ExecutionResult {
             usage: None,
             executable: None,
             evidence_digest: None,
+            workspace_copy: None,
         }
     }
 }
@@ -493,6 +450,11 @@ pub struct Capabilities {
     /// The machine's managed governance (`sha256:` of its bytes), ADR-066.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub governance_digest: Option<String>,
+    /// Why each tier is or is not available (ADR-075); `isolation` decides.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tiers: Vec<tiers::TierReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtualization: Option<tiers::Virtualization>,
 }
 
 #[cfg(test)]

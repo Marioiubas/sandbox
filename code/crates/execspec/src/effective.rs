@@ -111,6 +111,8 @@ impl EffectivePolicy {
             ("session_memory_bytes", l.session_memory_bytes, support.session_memory_bytes),
             ("cpu_millicores", l.cpu_millicores, support.cpu_millicores),
             ("wall_secs", l.wall_secs, support.wall_secs),
+            ("workspace_max_bytes", req.workspace_copy.map(|c| c.max()), Enforcement::Session),
+            ("workspace_scratch_bytes", req.workspace_copy.map(|c| c.scratch()), Enforcement::Session),
         ]
         .into_iter()
         .filter_map(|(name, v, enforcement)| v.map(|value| LimitIdentity { name: name.into(), value, enforcement }))

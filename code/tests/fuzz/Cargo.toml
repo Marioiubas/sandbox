@@ -21,6 +21,7 @@ mcpguard = { path = "../../crates/mcpguard" }
 grant = { path = "../../crates/grant" }
 launcher = { path = "../../crates/launcher" }
 execspec = { path = "../../crates/execspec" }
+microvm = { path = "../../crates/microvm" }
 http = "1"
 serde_json = "1"
 sha2 = "0.10"
@@ -264,6 +265,13 @@ bench = false
 [[bin]]
 name = "audit_proofs"
 path = "fuzz_targets/audit_proofs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vm_wire"
+path = "fuzz_targets/vm_wire.rs"
 test = false
 doc = false
 bench = false

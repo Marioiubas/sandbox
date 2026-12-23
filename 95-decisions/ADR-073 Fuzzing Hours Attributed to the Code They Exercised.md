@@ -4,7 +4,7 @@ aliases: ["ADR-073", "Phase 17", "fuzz-hours ledger", "fuzzing hours attribution
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/evaluation, topic/fuzzing, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-21
 updated: 2026-12-23
@@ -21,10 +21,10 @@ code: ["code/eval/campaigns/hours.py", "code/eval/campaigns/test_hours.py", "cod
 
 ## Status
 
-Proposal (2026-12-21). Phase 17 of the roadmap: continuous adversarial assurance.
-- **Built here** (branch `phase17-assurance`, stacked on Phase 16): the parts that need no new compute.
+Built (2026-12-23; merged in PR 20, `73073e4`). Proposed 2026-12-21. Phase 17 of the roadmap: continuous adversarial assurance.
+- **Built here:** the parts that need no new compute.
 - **Not done:**
-  - new long campaigns, which need owner-authorized isolated compute;
+  - long campaigns for the other 27 targets. Eight targets had theirs on the owner's Mac (2026-12-22 to 2026-12-23);
   - CodeProof regression evidence, which is CodeProof's to produce;
   - any decision about whether hours count. That belongs to the [[M4 Release-Gate Evidence Matrix]] and its owners.
 
@@ -108,3 +108,4 @@ None. This changes evidence accounting, not enforcement.
 - 2026-12-22: fingerprints now include the root `[workspace.dependencies]` lines of reachable packages. Turning on `serde_json`'s `float_roundtrip` there changed the code under test without changing any fingerprint. Test: `test_features_chosen_in_the_workspace_manifest_are_part_of_the_fingerprint`.
 - 2026-12-22: `soak.py` runs a bundle on one computer in resumable one-hour slices; slices the computer slept through do not count.
 - 2026-12-23: `hours.py import` adds a local or ComputeMesh campaign to the ledger, under the commit its bundle was built from. It takes only records of exactly those binaries, refuses a bundle built from uncommitted changes, and keeps tasks that did not end cleanly. `report` reads several ledgers. Four tests; each of the three rules has a negative control. First use: 24 h on each of eight parsers at `2e40b8a` ([[M4 Release-Gate Evidence Matrix]]).
+- 2026-12-23: merged (PR 20, `73073e4`) after CI passed on Linux and macOS. `hours.py report --at origin/main` counts 24.0 h for eight targets and none for the other 27. Status `built`.

@@ -81,6 +81,9 @@ impl FailureReason {
             | SecretEnvironment
             | WorkspaceInvalid
             | WorkspaceInRepository
+            | WorkspaceCopyRequired
+            | WorkspaceCopyUnsupported
+            | WorkspaceTooLarge
             | InputMissing
             | InputMismatch
             | ExecutableMissing

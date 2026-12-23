@@ -246,7 +246,15 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
                     detail: format!("{} ({:?})", c.path().display(), spec.aggregate),
                 });
             }
-            Ok(SandboxHandle { pid: child.id(), child, verified, placeholders, seccomp: Some(feed), cgroup })
+            Ok(SandboxHandle {
+                pid: child.id(),
+                child,
+                verified,
+                placeholders,
+                seccomp: Some(feed),
+                cgroup,
+                copied: None,
+            })
         }
         Err(e) => {
             drop(feed);

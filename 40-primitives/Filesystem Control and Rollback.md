@@ -9,7 +9,7 @@ status: proposal
 confidence: medium
 milestone: M0
 created: 2026-09-24
-updated: 2026-12-21
+updated: 2026-12-23
 related: ["[[Sandbox Launcher]]", "[[I5 Config Outside Writable Mounts]]", "[[Landlock]]", "[[bubblewrap]]", "[[Seatbelt]]", "[[Docker Sandboxes]]", "[[Git Smart-HTTP Adapter]]", "[[Cursor DuneSlide Sandbox Escape]]", "[[broker.toml Human Policy Layer]]", "[[Open Questions and Unverified Claims]]", "[[Claude Code Path and Command Injection CVEs]]", "[[Sentinel Swap Pattern]]", "[[Copilot Auto-Approve Settings Write]]", "[[Cursor CurXecute and MCPoison]]", "[[I6 Single Canonicaliser]]", "[[I1 No Secrets in the Sandbox]]", "[[M0 Contained Run]]", "[[Conformance Probe Matrix]]", "[[ADR-069 Shared Placeholders for Concurrent Sessions]]"]
 ---
 
@@ -123,4 +123,4 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 - 2026-09-24: M0 slice built (deny-read of credential stores, writable repository and session temp, mandatory deny-write compiled to SBPL, bwrap re-binds and Landlock allowlists); rollback deferred. See [[ADR-019 Mandatory Deny-Write List Additions]] for the `.git` rename-and-replant escape found and closed while building.
 - 2026-09-24 (M1): default deny-read gains the agents' own login-token files (`~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.gemini/oauth_creds.json`); `~/Library/Keychains` can no longer be exempted; a profile's own `filesystem.deny_read`/`write` are now applied (they were ignored in M0).
 - 2026-12-21: [[ADR-069 Shared Placeholders for Concurrent Sessions]]: Linux placeholders for missing protected names are shared and reference-counted across the daemon's sessions. A session's teardown no longer removes a placeholder another session in the workspace relies on, and a second session no longer binds the first session's `.git` placeholder writable. Test `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` (Linux).
-- 2026-12-21: [[ADR-070 Crash-Safe Placeholder Recovery]] (proposal, PR 17): crash recovery removes a crashed daemon's placeholder only if it is still the object created and no process has a mount on it, so recovery can never uncover a running sandbox or remove a user's object.
+- 2026-12-21: [[ADR-070 Crash-Safe Placeholder Recovery]] (merged 2026-12-23, PR 17): crash recovery removes a crashed daemon's placeholder only if it is still the object created and no process has a mount on it, so recovery can never uncover a running sandbox or remove a user's object.

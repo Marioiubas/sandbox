@@ -1,0 +1,41 @@
+[package]
+name = "microvm"
+description = "The Firecracker prototype of the microvm tier: guest init, root jail helper, workspace copy (ADR-075)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# A research prototype (ADR-075). Its programs exist only with this feature,
+# which `launcher/prototype-microvm` turns on and no release build does.
+prototype = []
+
+# The guest's init (static).
+[[bin]]
+name = "broker-vm-guest"
+path = "src/bin/broker-vm-guest.rs"
+required-features = ["prototype"]
+
+# The one privileged program: starts Firecracker's jailer (runs as root).
+[[bin]]
+name = "broker-vm-jail"
+path = "src/bin/broker-vm-jail.rs"
+required-features = ["prototype"]
+
+[dependencies]
+anyhow.workspace = true
+hex.workspace = true
+libc.workspace = true
+nix = { workspace = true, features = ["dir"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

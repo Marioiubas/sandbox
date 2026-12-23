@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/policy, topic/composition, milestone/m
 status: proposal
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-23
 summary: "Roadmap Phase 16 (Sandbox side). A data-policy route's final destination must be allowed by every layer (broker.toml with the request's network, the approved host overlay, the request's own restrictions); before this, admission checked broker.toml only, so a route whose destination an overlay forbade was admitted and ran (egress was still denied at the proxy). Seven synthetic fixtures added to the shared restrictions-v2 contract: deny precedence (4) and unavailable authorities (3). Transformation enforcement stays gated; nothing here authenticates decisions."
 related: ["[[ADR-058 Restrictive Policy Composition]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-066 Managed Governance and Approval Rules]]", "[[I3 Probabilistic Components Only Narrow]]", "[[MOC Decisions]]"]
 sources: []
@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/exec.rs", "code/crates/policy/src/restrictions.r
 
 ## Status
 
-Proposal (2026-12-21). Phase 16 of the roadmap, Sandbox side only. It is built on branch `phase16-conformance`, stacked on Phase 15 (PR 18). The shared fixtures are part of the restrictions-v2 interface, which still awaits joint review by the AegisQ, IntelligenceOS and Sandbox owners. CodeProof's review was asked for in the directive and has not happened. Nothing here is accepted on their behalf.
+Proposal (2026-12-21), merged in PR 19 (`f2ceb5f`, 2026-12-23). Phase 16 of the roadmap, Sandbox side only. The code is on `main`; the status stays `proposal`, like ADR-058, until the joint review. The shared fixtures are part of the restrictions-v2 interface, which still awaits joint review by the AegisQ, IntelligenceOS and Sandbox owners. CodeProof's review was asked for in the directive and has not happened. Nothing here is accepted on their behalf.
 
 ## Context
 
@@ -91,3 +91,4 @@ None is weakened.
 ## Build log
 
 - 2026-12-21: built on branch `phase16-conformance`, stacked on PR 18. Full workspace suite passes on macOS 26 (81 test binaries), clippy and fmt clean.
+- 2026-12-23: merged (PR 19, `f2ceb5f`) after CI passed on Linux and macOS. The joint review of the shared fixtures is still open, and transformation enforcement stays gated.

@@ -4,25 +4,23 @@
     tiers.py OUT_DIR TIER=RUNNER...
 
 RUNNER is a directory holding `broker` and `brokerd` (a default build gives
-`broker`, a `prototype-gvisor` build gives `container`), or, for `microvm`,
-the `microvm_prototype` program (with FC_BIN, FC_KERNEL, FC_ROOTFS and
-FC_INITRD set). Every tier gets the same requests, end to end: checks,
-launch, run, output digests, result.
+`broker`, a `prototype-gvisor` build `container`, a `prototype-microvm`
+build `microvm`, on a host prepared by broker-vm-setup.sh). Every tier gets
+the same requests through brokerd, end to end: checks, launch, run, output
+digests, result.
 
 Writes OUT_DIR/tiers.json and OUT_DIR/tiers.md. Measured on one machine at
 one time; not requirements, and not evidence of resistance to an attacker.
 """
 
+import hashlib
 import json
 import os
 import shutil
-import signal
-import socket
 import statistics
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -75,20 +73,23 @@ class Tier:
     def __init__(self, name, runner, out):
         self.name, self.runner, self.out = name, Path(runner).resolve(), out / name
         shutil.rmtree(self.out, ignore_errors=True)
-        (self.out / "home" / "config").mkdir(parents=True)
-        self.policy = self.out / "home" / "config" / "broker.toml"
-        self.policy.write_text(POLICY)
+        self.out.mkdir(parents=True)
         self.home = tempfile.mkdtemp(prefix=f"bk.{name[:3]}.", dir="/tmp")
         os.makedirs(f"{self.home}/config")
-        Path(f"{self.home}/config/broker.toml").write_text(POLICY)
-        self.env = {**os.environ, "BROKER_HOME": self.home, "MICROVM_TIMINGS": str(self.out / "microvm.jsonl")}
+        self.env = {**os.environ, "BROKER_HOME": self.home}
         self.n = 0
         self.ws = tempfile.mkdtemp(prefix="ws.", dir="/tmp")
-        import hashlib
-        self.digest = "sha256:" + hashlib.sha256(POLICY.encode()).hexdigest()
+        self.set_policy(POLICY)
+
+    def set_policy(self, text):
+        Path(f"{self.home}/config/broker.toml").write_text(text)
+        self.digest = "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
     def request(self, argv, **over):
         self.n += 1
+        if self.name == "microvm":  # it runs on a copy, and must be told so
+            over = {"workspace_copy": {}, **over}
+        over = {k: v for k, v in over.items() if v is not None}
         return {
             "version": "broker.exec/v1", **SCHEDULER, "workload_id": f"w{self.n}", "argv": argv,
             "workspace": os.path.realpath(self.ws), "isolation": self.name, "policy_digest": self.digest,
@@ -98,11 +99,7 @@ class Tier:
     def start(self, req, extra=()):
         rq, rs = self.out / f"{self.n}.req.json", self.out / f"{self.n}.res.json"
         rq.write_text(json.dumps(req))
-        if self.name == "microvm":
-            cmd = [str(self.runner), "--policy", str(self.policy)]
-        else:
-            cmd = [str(self.runner / "broker"), "exec"]
-        cmd += ["--request", str(rq), "--result", str(rs), *extra]
+        cmd = [str(self.runner / "broker"), "exec", "--request", str(rq), "--result", str(rs), *extra]
         p = subprocess.Popen(cmd, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         return p, rs
 
@@ -116,8 +113,7 @@ class Tier:
         return r, out, err, ms
 
     def close(self):
-        if self.name != "microvm":
-            subprocess.run([str(self.runner / "broker"), "daemon", "stop"], env=self.env, capture_output=True)
+        subprocess.run([str(self.runner / "broker"), "daemon", "stop"], env=self.env, capture_output=True)
         for d in (self.home, self.ws):
             shutil.rmtree(d, ignore_errors=True)
 
@@ -143,7 +139,7 @@ def procs():
     return out
 
 
-MARKS = ("bwrap", "broker-sandbox-", "runsc", "gvisor", "firecracker")
+MARKS = ("bwrap", "broker-sandbox-", "runsc", "gvisor", "firecracker", "broker-vm-")
 
 
 def session_procs(ps):
@@ -199,42 +195,24 @@ def memory(t, m):
 
 
 def egress(t, m):
-    """Bytes a second through the tier's only way out, to a host sink."""
-    if t.name != "microvm":
-        # These two share brokerd's proxy; the `m4_latency` conformance test
-        # measures requests through it from inside each (see isolation-bench).
-        return
-    d = tempfile.mkdtemp(prefix="eg.", dir="/tmp")
-    path = f"{d}/s"
-    s = socket.socket(socket.AF_UNIX)
-    s.bind(path)
-    s.listen(8)
-
-    def serve():
-        while True:
-            try:
-                c, _ = s.accept()
-            except OSError:
-                return
-            left = 256 << 20  # counted: a microVM does not pass on a half-close
-            while left and (b := c.recv(1 << 16)):
-                left -= len(b)
-            c.sendall(b"!")
-            c.close()
-
-    threading.Thread(target=serve, daemon=True).start()
-    r, out, err, _ = t.run(["python3", "-c", SEND], extra=("--egress-sock", path))
-    s.close()
-    shutil.rmtree(d, ignore_errors=True)
+    """A request brokerd refuses, over the tier's only way out: the whole
+    path (bridge, proxy, policy, audit row) without a network. `m4_latency`
+    measures allowed requests where a tier can run it."""
+    r, out, err, _ = t.run(["python3", "-c", DENIED])
     assert r["state"] == "succeeded", (r, out, err[-500:])
-    m["egress_mib_s"] = float(out.split()[-1])
+    status, p50 = out.split()[-2:]
+    assert status == "403", out
+    m["denied_request_p50_ms"] = float(p50)
 
 
-SEND = """
-import socket, time
-s = socket.create_connection(("127.0.0.1", 3128)); b = bytes(1 << 16); t = time.perf_counter()
-for _ in range(4096): s.sendall(b)
-s.recv(1); print(round(256 / (time.perf_counter() - t), 1))
+DENIED = """
+import socket, statistics, time
+xs = []
+for _ in range(200):
+    t = time.perf_counter(); s = socket.create_connection(("127.0.0.1", 3128))
+    s.sendall(b"CONNECT example.com:443 HTTP/1.1\\r\\nHost: example.com:443\\r\\n\\r\\n"); a = s.recv(4096); s.close()
+    xs.append((time.perf_counter() - t) * 1000)
+print(a.split()[1].decode(), round(statistics.median(xs), 2))
 """
 
 
@@ -255,6 +233,9 @@ def main():
                 except Exception as e:  # one failed measurement is a result
                     m[f"{f.__name__}_error"] = repr(e)[:600]
             c = checks.run(t)
+            if name == "microvm":
+                import vm_checks
+                c |= vm_checks.run(t)
         finally:
             t.close()
         results[name] = {"metrics": m, "checks": c}

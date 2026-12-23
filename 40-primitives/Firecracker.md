@@ -126,6 +126,7 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 
 ## Build log
 
+- 2026-12-22: prototype launcher backend `linux-microvm-prototype` behind the cargo feature `prototype-microvm`, with Firecracker under its jailer and a small root helper (`code/crates/microvm/`). It replaces the stand-alone program below. Not in any release build. [[ADR-075 Jailed Firecracker on a Copied Workspace]].
 - 2026-12-22: prototype adapter and guest init in `code/crates/launcher/examples/microvm_prototype/`; not a launcher backend, not under the jailer, not in any release build. [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]].
 
 - 2026-12-20: measured on CPU workloads in the non-gating `isolation-bench` workflow (`code/eval/isolation/`); results in [[Isolation Tier Measurements]]. No backend ships: [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] keeps the tier refused until its own ADR and the conformance probes pass.

@@ -5536,5 +5536,43 @@
       "microVM prototype"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-075 Jailed Firecracker on a Copied Workspace.md",
+    "title": "ADR-075 Jailed Firecracker on a Copied Workspace",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "The microvm tier as a prototype launcher backend: jailed Firecracker started by one small root helper, on a bounded copy of the workspace that broker.exec/v1 now names; outputs published only after success; same proxy, policy and audit as every tier; no fallback; not in any release.",
+    "links_to": [
+      "ADR-074 Hard Isolation Prototypes for gVisor and Firecracker",
+      "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
+      "ADR-002 OS Process Sandbox by Default with VM Hard Tier",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-056 Aggregate Session Limits via Delegated cgroup v2",
+      "ADR-063 Lifecycle Races Found by the Chronos Model",
+      "Firecracker",
+      "gVisor",
+      "Two-Tier Isolation Design",
+      "Sandbox Launcher",
+      "Isolation Tier Measurements",
+      "I1 No Secrets in the Sandbox",
+      "I2 Fail-Closed Launch",
+      "I8 No Flag Disables Isolation",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-075",
+      "Phase 18b",
+      "copied workspace",
+      "workspace_copy",
+      "microVM backend",
+      "broker-vm-jail"
+    ],
+    "sources": [
+      "https://github.com/firecracker-microvm/firecracker/blob/main/docs/jailer.md",
+      "https://github.com/firecracker-microvm/firecracker/blob/main/docs/prod-host-setup.md"
+    ]
   }
 ]
