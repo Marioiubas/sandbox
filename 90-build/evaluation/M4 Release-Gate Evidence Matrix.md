@@ -66,7 +66,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | receipt | 24.0 | 18.5 |
 | restrictions | 24.0 | 14.6 |
 
-- **These hours count only for the code they ran on.** `hours.py report` counts them at PR 20 and PR 21. On `main` they count for nothing until PR 20 is merged. Any later change to a crate or package a target reaches makes them stale again.
+- **These hours count only for the code they ran on.** `hours.py report` counts them on `main` since PR 20 was merged (checked at `73073e4`), and at PR 21. Any later change to a crate or package a target reaches makes them stale again.
 - **At PR 23 (Phase 18b) only `governance` and `restrictions` keep them.** The other six reach `execspec`, which gained the workspace copy, the tier names and new limits there, and the `exec_request` target changed too. They need a new campaign, or a written rationale, once that code is settled. The microVM wire target is new and has no hours.
 - **CPU hours are lower**, because eight fuzzers shared the computer with other work. The nightly figures are wall hours too, so the two can be compared.
 - **One slice was thrown out.** `capability` task 107 ended with a libFuzzer timeout at 20:28 on 2026-12-22, while the computer was running out of memory. Its 9-byte input replays in 4 ms on the same binary. We judged it not a defect of the parser; its hour is not counted, and another was run instead. A reviewer may want to check that call.

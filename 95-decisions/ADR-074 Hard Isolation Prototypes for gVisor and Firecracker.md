@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/isolation, topic/evaluation, invariant
 status: proposal
 confidence: medium
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 summary: "Roadmap Phase 18, a research prototype: the same broker.exec/v1 requests run on gVisor (container tier, a full launcher backend behind the off-by-default cargo feature prototype-gvisor) and in a Firecracker microVM (microvm tier, a stand-alone example program). One backend per build, so no runtime choice and no fallback; release binaries are checked to contain neither. Recommends gVisor as the first hard tier for CPU workloads that need the live workspace, and a jailed Firecracker for hostile tenants once the contract can describe a copied workspace. Neither ships."
 related: ["[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-043 Seccomp Denials Recorded via User Notification]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[Isolation Tier Measurements]]", "[[gVisor]]", "[[Firecracker]]", "[[Two-Tier Isolation Design]]", "[[Sandbox Launcher]]", "[[Conformance Probe Matrix]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[ADR-075 Jailed Firecracker on a Copied Workspace]]", "[[MOC Decisions]]"]
 sources: []
@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/backends/gvisor/", "code/crates/launcher/src/ba
 
 ## Status
 
-Proposal (2026-12-22). Phase 18 of the roadmap, on branch `phase18-hard-isolation` (stacked on Phase 17). This is a research prototype and an architecture proposal for the owner to accept, change or reject.
+**Accepted by the owner (2026-12-23).** Proposed 2026-12-22. Phase 18 of the roadmap, a research prototype on branch `phase18-hard-isolation` (PR 21, draft); the status becomes `built` when it merges. Neither tier ships. Acceptance covers this design and its recommendation. It is not the external review below, and it does not allow a release.
 
 ## Context
 
@@ -130,7 +130,7 @@ What they say:
 
 ### Before the container tier could ship
 
-- The owner accepts this ADR, and an external review covers the backend.
+- An external review covers the backend. (The owner accepted this ADR on 2026-12-23.)
 - `runsc` is pinned by version and digest, and older versions are refused.
 - The uid 0 question is decided: accept it, or require a root helper for a full id map.
 - `limits.processes` gets an answer.
@@ -184,3 +184,4 @@ What they say:
   - The microVM's egress test also hung on the half-close above. The test now counts bytes instead.
 - 2026-12-22, second CI run ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717), `3358b85`): every PR check passes, including `tiers`. No comparison check fails on any tier. Conformance on gVisor: 131 passes and the 4 known differences.
 - 2026-12-22, macOS 26, default build: the workspace suite passes (634 passed, 2 ignored).
+- 2026-12-23: the owner accepted this ADR.
