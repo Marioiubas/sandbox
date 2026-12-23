@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, evidence/unverified]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-20
+updated: 2026-12-22
 summary: "Every gap, source conflict and unverified claim from the report and research notes, each linked to the note that must carry the caveat."
 related: ["[[Landlock]]", "[[Filesystem Control and Rollback]]", "[[Audit Recorder and Event Schema]]", "[[EchoLeak M365 Copilot Exfiltration]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[Mythos Preview Evaluation Escape]]", "[[Broker Cedar Schema]]", "[[Tech Stack]]", "[[Netguard Ingress]]", "[[Measurement Gaps]]", "[[Macaroons and Biscuit]]", "[[July 2026 Artifactory Egress Incident]]", "[[ADR-041 Kernel Denials on the Audit Record]]"]
 sources: []
@@ -63,6 +63,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
     - the G-CRYPTO signature scheme, key custody and trust-anchor distribution.
 - [x] Which TLS crypto provider. **Resolved 2026-12-14:** Adopt aws-lc-rs (rustls's recommended provider). AegisQ's per-destination hybrid requirements come later via the policy interface, after G-CRYPTO approval. → [[ADR-054 TLS Provider aws-lc-rs]], [[TLS Termination and Per-Session CA]]
 - [ ] ⚙ What a dead daemon leaves running under a container or microVM tier. ADR-063 sweeps Seatbelt sessions by profile (macOS), and Linux bwrap sessions end with the daemon (parent-death signal). Neither gVisor nor Firecracker ships (ADR-062), and neither is modelled; a backend for either must answer this first. → [[ADR-063 Lifecycle Races Found by the Chronos Model]] (2026-12-20)
+  - 2026-12-22 (partly answered, [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]): gVisor's `runsc run` outlived a killed daemon, and the next attempt ran beside it. The prototype now sets a parent-death signal and sweeps the session's `runsc` processes by their `--root`. In the Firecracker prototype no process stays (31 kills in CI), but the session directory with the copied workspace does; under brokerd the question is still open.
 - [ ] The Chronos lifecycle model (Chronos ADR-0055) awaits its owner's acceptance; its predictions in `code/tests/conformance/chronos/` are pinned to Chronos `e9cbd0c`. The three owner questions are in that ADR. → [[Chronos Lifecycle Model]] (2026-12-20)
 - [ ] ⚙ G-CRYPTO for receipts and checkpoints ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]): signature scheme, key custody (AegisQ or a KMS, per-host or central) and trust-anchor distribution to verifiers. Until decided, receipts are `unauthenticated` and a claimed signature is refused.
 - [x] Compact inclusion proofs. **Resolved 2026-12-21:** RFC 9162 Merkle tree heads, inclusion and consistency proofs computed from the log, with no change to its format. A verifier holding a witnessed head checks a receipt without the log. → [[ADR-067 Merkle Proofs over the Audit Log]]
@@ -112,7 +113,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 
 - [ ] ∅ Docker Sandboxes does not document its hypervisor per OS or its start times; Docker sbx and MCP Gateway enterprise pricing and interceptor semantics unknown. → [[Docker Sandboxes]], [[MCP Gateways]] (N01 Q1, N05 section 1)
 - [ ] ∅ QEMU `microvm` and krunvm boot and memory figures; Apple Virtualization.framework per-VM memory overhead; realistic coding-agent VM density per laptop. → [[Cloud Hypervisor]], [[Apple Virtualization Framework]], [[Two-Tier Isolation Design]] (N01 Q1 and Q7)
-- [ ] ∅ No gVisor Sentry escape CVE found for 2023-2026 (may be indexing, not absence); no 2026 Systrap per-syscall latency; no crun or rootless Podman advisory review. → [[gVisor]], [[Container Runtimes and Escape History]] (N01 Q2)
+- [ ] ∅ ~~No gVisor Sentry escape CVE found for 2023-2026~~ (corrected 2026-12-22: CVE-2026-96812 and CVE-2026-95702, see [[gVisor]]); no 2026 Systrap per-syscall latency; no crun or rootless Podman advisory review. → [[gVisor]], [[Container Runtimes and Escape History]] (N01 Q2)
 - [ ] ∅ Apple has made no statement on `sandbox-exec` removal or a replacement per-process sandbox API. → [[Seatbelt]] (N01 Q3, N05 section 4)
 - [ ] ∅ Windows AppContainer, Windows Sandbox and agent-workspace MCP containment details; Microsoft Hyperlight not reviewed. → [[MVP Plan]], [[Two-Tier Isolation Design]] (N01 Q3, N05 section 1)
 - [ ] ∅ Extism and Spin status; Wassette's permission-policy format; WASI 0.3 socket and thread status. → [[Wasmtime and WASI]] (N01 Q4)

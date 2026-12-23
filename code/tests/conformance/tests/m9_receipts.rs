@@ -43,7 +43,7 @@ fn request(h: &Harness, ws: &Path, attempt: &str, challenge: Option<&str>) -> Va
         "argv": ["sh", "-c", "echo ok > out.txt"],
         "workspace": ws.display().to_string(),
         "outputs": [{"path": "out.txt"}],
-        "isolation": "broker",
+        "isolation": conformance::tier(),
         "policy_digest": execspec::policy_digest(&policy),
         "not_after": now() + 600,
     });

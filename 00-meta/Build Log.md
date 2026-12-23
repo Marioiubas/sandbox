@@ -894,10 +894,28 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Fingerprint gap fixed.** `hours.py` now sees feature choices in the root manifest ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]).
 - **Local campaign finished (2026-12-23).** 24 clean wall hours on each of the eight newest parsers at `2e40b8a`, no finding; 280 slices imported with the new `hours.py import`. They count at PR 20 and PR 21 only. One `capability` slice was thrown out as a timeout caused by the computer running out of memory ([[M4 Release-Gate Evidence Matrix]]).
 
+### 2026-12-22: Phase 18, hard isolation prototypes (ADR-074)
+
+- **What.** The same `broker.exec/v1` requests can now run on gVisor and in a Firecracker microVM, to compare them on evidence ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]). Neither ships.
+  - gVisor is a full launcher backend, compiled only with the cargo feature `prototype-gvisor`. A build has one backend, so there is no runtime choice and no fallback.
+  - Firecracker is a stand-alone program (`code/crates/launcher/examples/microvm_prototype`), outside brokerd and without the jailer.
+  - `packaging/check-no-prototype.sh` fails CI if a release program contains either.
+- **Found while building.**
+  - **A crashed daemon left the gVisor workload running,** and the next attempt ran beside it. Three `m8_lifecycle` tests failed. Fixed in the prototype with a parent-death signal and a sweep.
+  - **Cancellation never reached the gVisor workload.** Fixed through `runsc kill`. The new test `m5_exec::cancellation_reaches_the_workload_before_it_is_killed` runs on every tier.
+  - **A check of mine was broken.** `tiers.py` could not find brokerd (it is not dumpable), so its first `supervisor_sigkill` failure did not come from a leak. It now finds the daemon through its parent and requires that at least 12 of 16 kills happened.
+  - **ADR-062 was wrong about gVisor's record.** Two advisories from 2026 are known.
+- **Tests.** The conformance fixtures read `BROKER_TEST_TIER`. Tests that differ on gVisor are listed with reasons in `code/eval/isolation/known-differences.txt`.
+- **Not done.** Escape testing, the jailer, brokerd integration for the microVM, and any claim of isolation between hostile tenants.
+- **Then CI found a leak in the shipped Linux tier.** The comparison killed brokerd 100 ms into a session and `bwrap` stayed. Reproduced locally in 6 of 90 launches; no workload was among the leftovers. Three gaps closed, each with a test that always fails without its fix ([[ADR-063 Lifecycle Races Found by the Chronos Model]], Implementation notes). The first version of the end-to-end test passed on the broken launcher too, which is why the certain tests exist.
+- **Fuzz campaign.** Stopped at 20:30 with 9 to 12 CPU hours per target. The Mac ran out of memory at 20:28 (a Python process of 9 GB, not the campaign's; the 8 fuzzers and Docker had left little room; the owner's desktop session was killed), and `capability` hit libFuzzer's timeout in the stall. The 9-byte input replays in 4 ms, so it is not a parser defect. That slice is in `rejected`, and its hours do not count. `soak.py` now also stops when memory is low (exit 75, run it again later), and the campaign resumes overnight without Docker.
+- **Results.** CI is green at `3358b85`, and no comparison check fails on any tier ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717)). Startup p50: 68 ms shipped, 165 ms gVisor, 212 ms Firecracker. CPU work costs about 5% on either. Small files take 9 times as long on gVisor and 1.3 times on Firecracker, so ADR-074 now recommends gVisor for CPU-bound work only ([[Isolation Tier Measurements]]).
+- **Phase 18 is complete as a prototype.** ADR-074 stays a proposal until the owner decides. Neither tier ships.
+
 ### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
 
 - **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers.
 - **Three gaps closed**, each with a test that always fails without its fix: `crash_tests` (2) and `shim_status` in `launcher`. `m8_launch_crash` runs the race end to end.
 - **Independent review changed it.** The first version set a parent-death signal before `bwrap` ran. That could kill `bwrap` before it woke its init and leave the init asleep for good; 180 clean launches had not shown it. The signal is gone, and a sweep on Linux ends such an init.
-- **Separate from Phase 18**, so that `main` gets it without the prototypes.
+- **Separate from Phase 18** (PR 22), so that `main` gets it without the prototypes. Merged into the Phase 18 branch the same day. The gVisor prototype keeps the early signal, because `runsc run` does not die with its parent and has no such gap.
 - **CI flake fixed (2026-12-22).** `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` failed again on Ubuntu 24.04 with an empty probe result. The placeholder was not breached: the test read the result file before the answer was in it. The fix made higher in the stack (`de1b724`, PR 20) is brought down to PR 17.

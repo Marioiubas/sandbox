@@ -1,5 +1,7 @@
 //! Sandbox backends and the spawn helper they share.
 
+#[cfg(feature = "prototype-gvisor")]
+pub mod gvisor;
 pub mod linux;
 pub mod seatbelt;
 
@@ -166,6 +168,28 @@ pub(crate) mod spawn {
         }
         // SAFETY: hi is a fresh descriptor we own.
         Ok(unsafe { OwnedFd::from_raw_fd(hi) })
+    }
+
+    /// `cmd` dies with brokerd from its first instant. For `runsc run`, which
+    /// arms such a signal for its children only. Not for bubblewrap: see
+    /// [`spawn_with_status`]. The signal follows the forking thread, which
+    /// brokerd keeps for the session.
+    #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
+    pub fn die_with_parent(cmd: &mut Command) {
+        let parent = std::process::id();
+        // SAFETY: prctl, getppid and _exit are async-signal-safe.
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                // Gone before the signal was armed: it will never come.
+                if libc::getppid() as u32 != parent {
+                    libc::_exit(crate::shim::SHIM_EXIT_REFUSED);
+                }
+                Ok(())
+            })
+        };
     }
 
     /// `notify`: the sandbox's end of the seccomp notify channel (ADR-043),

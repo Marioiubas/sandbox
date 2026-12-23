@@ -101,6 +101,7 @@ Each change below is a semantic change, stated here before the code.
   - Against the unfixed pin, all 8 agree with `macos-pin`. L3 and L4 reproduce for real.
   - One first-run disagreement was a harness error and is recorded below.
 - A scheduler sees `cancelled`/`revoked` where it used to see `succeeded` for an attempt revoked just as it finished. That is the intended change.
+- **Correction (2026-12-22).** "On Linux the sandbox dies with brokerd" was not true during a launch. See `## Implementation notes`.
 - Container and microVM tiers do not ship (ADR-062), so their daemon-crash behaviour is not modelled or tested. A backend for either needs its own answer to "what does a dead daemon leave running".
 
 **Correction (2026-12-22).** "On Linux the sandbox dies with brokerd" was not true during a launch. See `## Implementation notes`.
@@ -131,7 +132,7 @@ Every test below fails without its fix, except the agreement replays, which comp
 
 - **How often.** With brokerd killed within 120 ms of the sandbox's first process, on a loaded arm64 container: 6 of 90 launches left something.
 - **What was left.** `bwrap`'s namespace init and the egress bridge. No workload was among the leftovers. In 2 of the 90 the workload did start after brokerd was killed; it did not stay.
-- **Why it matters even so.** The leftover keeps its mounts of the workspace, and nothing would have ended it before a reboot.
+- **Why it matters even so.** The leftover keeps its mounts, so [[ADR-070 Crash-Safe Placeholder Recovery]] removes nothing while it lives, and nothing would have ended it before a reboot.
 
 Three gaps, each closed in every Linux build:
 1. **The shim ignored a failed status write.** It started the agent although brokerd could not hear it. Now a status that cannot be delivered means no agent (all platforms).
@@ -140,7 +141,7 @@ Three gaps, each closed in every Linux build:
 
 A sandbox whose brokerd died before `bwrap` armed its signal finishes its setup; then gap 1's rule stops it. It ends by itself.
 
-**A first version of this fix was wrong.** It also set the parent-death signal between fork and exec. That made gap 3 wider: the signal could then arrive at any moment between the clone and the wake-up. Independent review of PR 22 found it by reading `bubblewrap.c`; 180 clean launches had not. That signal is gone, and the count of 180 says nothing about the present code.
+**A first version of this fix was wrong.** It also set the parent-death signal between fork and exec. That made gap 3 wider: the signal could then arrive at any moment between the clone and the wake-up. Independent review of PR 22 found it by reading `bubblewrap.c`; 180 clean launches had not. That signal is gone from the shipped tier (the gVisor prototype still sets it for `runsc run`, which arms none of its own and has no such gap), and the count of 180 says nothing about the present code.
 
 | Gap | Test that always fails without the fix |
 |---|---|
@@ -173,3 +174,4 @@ A sandbox whose brokerd died before `bwrap` armed its signal finishes its setup;
 - 2026-12-21: H1 and H3 are closed for schedulers that send a fencing token: [[ADR-068 Attempt Fencing for Scheduled Workloads]] (feature `fencing/v1`). Unfenced requests behave as above, so `m8_lifecycle` and its predictions are unchanged (8/8 still agree).
 - 2026-12-21: the daemon-start sweep also removes the placeholders a crashed daemon left in workspaces ([[ADR-069 Shared Placeholders for Concurrent Sessions]]). `Swept` gains `placeholders`.
 - 2026-12-22: the crash-during-launch gaps found and closed (`shim.rs`, `linux/inner/bridge.rs`, `reap.rs`; tests in `linux/crash_tests.rs`, `tests/shim_status.rs`, `m8_launch_crash.rs`). Taken out of Phase 18 (PR 21) as its own change to `main`, at the owner's request. The counts were made on the Phase 18 branch with the first version of the fix, on Linux 7.0 arm64. Revised after independent review the same day: the early signal removed, the Linux sweep added, the status pipe close-on-exec from the start, and `m8_launch_crash` timed from the real sandbox instead of a probe. A second review found that `m8_launch_crash` then accepted a surviving bridge or workload; it now accepts only a `bwrap` with no child. It also led to the start-up probe running without `--die-with-parent`.
+- 2026-12-22: the first version was checked on Linux 7.0 arm64 from a clean build: `launcher` tests, `m8_launch_crash`, `m8_lifecycle` (8), `m5_exec` (10), `invariants` (14), `m0_categories` (9), `m13_fencing` (5), `m4_kernel_denials` (2), `m4_teardown`, `m15_leases` (2). The gVisor build passes the same apart from its two listed `m4_kernel_denials` differences.

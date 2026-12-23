@@ -7,11 +7,11 @@ tags: [sandbox/build, eval, topic/isolation, topic/evaluation, milestone/m4]
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
-summary: "Measured comparison of four execution tiers on the same CPU workloads (Phase 7, ADR-062): native, broker (Seatbelt; bwrap+seccomp+Landlock), gVisor (runsc, Systrap, no network) and Firecracker (no NIC). On a GitHub ubuntu-24.04 runner: startup p50 12 / 83 / 51 / 1035 ms, CPU throughput within about 10% of native for all four, all compatibility probes pass and no tier has a network. Planning numbers from shared CI runners, not requirements; no backend for gVisor or Firecracker ships."
-related: ["[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Two-Tier Isolation Design]]", "[[gVisor]]", "[[Firecracker]]", "[[Seatbelt]]", "[[bubblewrap]]", "[[L4 Product Metrics]]", "[[Evaluation Harness]]", "[[Open Questions and Unverified Claims]]", "[[MOC Build]]"]
+updated: 2026-12-22
+summary: "Measured comparison of four execution tiers on the same CPU workloads (Phase 7, ADR-062): native, broker (Seatbelt; bwrap+seccomp+Landlock), gVisor (runsc, Systrap, no network) and Firecracker (no NIC). On a GitHub ubuntu-24.04 runner: startup p50 12 / 83 / 51 / 1035 ms, CPU throughput within about 10% of native for all four, all compatibility probes pass and no tier has a network. Phase 18 (ADR-074) repeats it through broker.exec/v1 for broker, gVisor and Firecracker: startup p50 68 / 165 / 212 ms, CPU within about 5%, but 2,000 small files take 9 times as long on gVisor and 1.3 times on Firecracker. Planning numbers from shared CI runners, not requirements; no backend for gVisor or Firecracker ships."
+related: ["[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Two-Tier Isolation Design]]", "[[gVisor]]", "[[Firecracker]]", "[[Seatbelt]]", "[[bubblewrap]]", "[[L4 Product Metrics]]", "[[Evaluation Harness]]", "[[Open Questions and Unverified Claims]]", "[[MOC Build]]"]
 sources: []
-code: ["code/eval/isolation/bench.sh", "code/eval/isolation/firecracker-setup.sh", "code/eval/isolation/report.py", ".github/workflows/isolation-bench.yml"]
+code: ["code/eval/isolation/tiers.py", "code/eval/isolation/checks.py", "code/eval/isolation/conformance.sh", "code/eval/isolation/bench.sh", "code/eval/isolation/firecracker-setup.sh", "code/eval/isolation/report.py", ".github/workflows/isolation-bench.yml"]
 ---
 
 # Isolation Tier Measurements
@@ -67,6 +67,31 @@ Earlier runs on the same day, on AWS-hosted runners, put broker startup at 69–
 
 Two other runs that day: broker startup p50 175 ms on `macos-15`, and 237 ms locally (macOS 26, arm64).
 
+## Phase 18: the same requests in three tiers
+
+`code/eval/isolation/tiers.py` sends the same `broker.exec/v1` requests to the shipped build, the gVisor prototype build and the Firecracker prototype ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]). `checks.py` then checks isolation, limits and cleanup. It runs in the `tiers` job of `isolation-bench`.
+
+Run [51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717), 2026-12-22, `3358b85`: GitHub `ubuntu-24.04`, Linux 7.0 (Azure), 4 vCPU, nested KVM, release builds, gVisor `release-20261222.0`, Firecracker v1.19.0.
+
+| metric | broker | container (gVisor) | microvm (Firecracker) |
+|---|---|---|---|
+| startup p50 / p90 | 68 / 129 ms | 165 / 287 ms | 212 / 263 ms |
+| sha256 of 512 MiB | 298 ms | 311 ms | 313 ms |
+| 100,000 `getppid` calls | 43 ms | 65 ms | 52 ms |
+| start 100 processes | 45 ms | 242 ms | 76 ms |
+| 2,000 small files | 127 ms | 1,143 ms | 168 ms |
+| write 256 MiB and fsync | 1,337 ms | 1,008 ms | 910 ms |
+| read 256 MiB back | 11 ms | 17 ms | 15 ms |
+| idle memory, processes | 1 MiB, 3 | 65 MiB, 14 | 56 MiB, 1 |
+| added latency through the proxy, warm connection, p50 (spliced / terminated) | 0.2 / 2.8 ms | 1.4 / 3.8 ms | not measured |
+| guest to one host socket | not measured | not measured | 261 MiB/s |
+
+- **Not the same as the table above.** There, gVisor ran as root with a bare script and started in 51 ms. Here it runs without root, behind brokerd, with every launch check. Firecracker's 1,035 ms included a general-purpose guest and a fixed 300 ms pause; here the guest is one static program.
+- **The microVM's workspace was almost empty.** It is copied in as a disk image, so a large one takes longer. That was not measured.
+- **Disk writes are noise.** All three depend on the runner's disk, and the shipped tier came out slowest.
+- **An earlier run the same day** ([51121289760](https://github.com/Marioiubas/sandbox/actions/runs/51121289760)) gave startup of 106 / 155 / 215 ms and the same ratios for files and processes on gVisor.
+- **Every check passes on every tier.** That covers a list of known ways out, not escape testing.
+
 ## Reading the numbers
 
 - **CPU-bound work runs at near-native speed in every tier.** The cost of isolation for CPU workloads is almost entirely in startup.
@@ -81,7 +106,7 @@ Two other runs that day: broker startup p50 175 ms on `macos-15`, and 237 ms loc
 ## What these numbers do not show
 
 - **Security.** No escape testing was done. The security comparison in [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] comes from the primitives notes, not from these runs.
-- **Workloads other than CPU-bound ones.** I/O, network through the broker, and GPU were not measured. GPU isolation is not claimed for any tier.
+- **GPU, large workspaces and parallel sessions.** None of these was measured. GPU isolation is not claimed for any tier.
 - **Variance across hosts.** Each figure comes from one run on shared runners.
 
 ## Build log

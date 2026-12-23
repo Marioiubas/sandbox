@@ -31,6 +31,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 15 | Cross-host fencing: expiring leases the host enforces; per-host exclusion kept apart from the scheduler's cluster-wide authority | ADR-071 | proposal (stacked on PR 17, draft); ComputeMesh and Chronos sides are draft PRs awaiting their owners | [contracts/execution-v1](contracts/execution-v1/README.md) "Leases across hosts" |
 | 16 | Cross-authority policy conformance (Sandbox side): deny precedence across layers; synthetic fixtures for deny precedence and unavailable authorities | ADR-072 | proposal (stacked on PR 18, draft); AegisQ, IntelligenceOS and CodeProof review not yet done; transformation enforcement stays gated | [contracts/restrictions-v2](contracts/restrictions-v2/README.md) §2, §8 |
 | 17 | Continuous adversarial assurance, the part needing no new compute: fuzzing hours attributed per commit and fingerprint; Chronos lease counterexamples mapped to host regressions | ADR-073 | proposal (stacked on PR 19, draft); 24 h campaigns need owner-authorized compute; CodeProof regression evidence not started | [eval/campaigns](../eval/campaigns/README.md) "Which hours count" |
+| 18 | Hard isolation, research prototype: gVisor as a launcher backend behind an off-by-default build feature, and Firecracker as a stand-alone program, both on `broker.exec/v1`; one tier per build, no fallback | ADR-074 | proposal (stacked on PR 20, draft); **neither tier ships**; no claim of multi-tenant isolation | `eval/isolation/`; `isolation-bench` job `tiers` |
 
 ## Roadmap deliverables
 
@@ -76,7 +77,7 @@ These items are owned by others or need the owner's decision. None is done here:
 - **The external security review (M4 E7).** Not engaged.
 - **Model-driven evaluations** (E4, E5, E6). These need a paid budget.
 - **Release signing and notarisation (E9).** These need the owner's credentials and approval.
-- **A hard isolation tier backend** (microVM or gVisor). Investigated; not shipped.
+- **A hard isolation tier backend** (microVM or gVisor). Prototyped (ADR-074); not shipped. The owner decides whether either goes on, and an external review comes first.
 - **Accelerator access for sessions.** None today. Any design would need physical validation on the owner's hardware and an independent review first.
 - **Multi-party approval and signed fleet governance.** Approvals come from the host user only; governance is trusted by file ownership. Both need authenticated remote principals and G-CRYPTO.
 - **Sustained fuzzing to at least 24 h** on the targets that are new or changed. The owner runs it on ComputeMesh.

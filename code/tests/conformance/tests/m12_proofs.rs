@@ -53,7 +53,7 @@ fn exec(h: &Harness, ws: &Path, tag: &str, challenge: Option<&str>) -> PathBuf {
         "argv": ["sh", "-c", "echo ok > out.txt"],
         "workspace": ws.display().to_string(),
         "outputs": [{"path": "out.txt"}],
-        "isolation": "broker",
+        "isolation": conformance::tier(),
         "policy_digest": execspec::policy_digest(&policy),
         "not_after": now() + 600,
     });

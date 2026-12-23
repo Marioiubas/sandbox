@@ -48,6 +48,13 @@ pub struct LinuxShim {
     /// [`NOTIFY_FD`] is open: hand the seccomp listener to brokerd (ADR-043).
     #[serde(default)]
     pub seccomp_notify: bool,
+    /// The gVisor prototype: the host's kernel release. The shim refuses to
+    /// start on that kernel, and leaves out Landlock, which the guest's does
+    /// not have. Absent from every other build, whose shim cannot be told
+    /// to leave Landlock out.
+    #[cfg(feature = "prototype-gvisor")]
+    #[serde(default)]
+    pub host_kernel: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -260,6 +267,10 @@ pub fn main_with_args(args: Vec<OsString>) -> ! {
     }
     #[cfg(target_os = "linux")]
     crate::backends::linux::inner::bridge::agent_starts();
+    #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
+    if spec.linux.as_ref().is_some_and(|l| l.host_kernel.is_some()) {
+        crate::backends::linux::guest::run_as_init();
+    }
     exec(&argv)
 }
 

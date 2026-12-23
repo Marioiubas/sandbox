@@ -38,7 +38,7 @@ fn processes() -> Vec<(i32, i32, String, String)> {
     v
 }
 
-/// The sandbox's processes: bubblewrap names this harness's
+/// The sandbox's processes: bubblewrap and `runsc` name this harness's
 /// directories on their command lines. Not the CLI, and not brokerd or its
 /// forked child, which has brokerd's name until it executes the sandbox.
 fn sandbox(h: &Harness, ws: &Path) -> Vec<i32> {
@@ -58,7 +58,7 @@ fn start(h: &Harness, ws: &Path, n: u32) -> Child {
     let req = json!({
         "version": "broker.exec/v1", "workspace_id": "ws", "workload_id": format!("w{n}"), "attempt_id": "a",
         "argv": ["sh", "-c", "echo x >> ran; exec sleep 600"],
-        "workspace": ws.display().to_string(), "isolation": "broker",
+        "workspace": ws.display().to_string(), "isolation": conformance::tier(),
         "policy_digest": execspec::policy_digest(&policy), "not_after": now + 600,
     });
     let dir = h.config_dir().parent().unwrap().join("exec");
@@ -78,9 +78,10 @@ fn start(h: &Harness, ws: &Path, n: u32) -> Child {
 
 /// brokerd, once it is about to launch (`false`: a process of its launch
 /// thread, which may be a probe of the sandbox), or once the sandbox itself
-/// runs (`true`: a bubblewrap that names the workspace; probes do not).
-fn launching(cli: &Child, ws: &Path, sandbox_runs: bool) -> i32 {
-    let ws = ws.display().to_string();
+/// runs (`true`: a bubblewrap that names the workspace, or a `runsc` that
+/// names a session directory; probes do not).
+fn launching(cli: &Child, h: &Harness, ws: &Path, sandbox_runs: bool) -> i32 {
+    let (home, ws) = (h.home.path().display().to_string(), ws.display().to_string());
     let end = Instant::now() + Duration::from_secs(30);
     while Instant::now() < end {
         let ps = processes();
@@ -89,8 +90,8 @@ fn launching(cli: &Child, ws: &Path, sandbox_runs: bool) -> i32 {
             && ps.iter().any(|p| {
                 p.1 == b
                     && match sandbox_runs {
-                        true => p.2 == "bwrap" && p.3.contains(&ws),
-                        false => ["brokerd-sandbox", "bwrap"].contains(&p.2.as_str()),
+                        true => (p.2 == "bwrap" && p.3.contains(&ws)) || (p.2 == "runsc" && p.3.contains(&home)),
+                        false => ["brokerd-sandbox", "bwrap", "runsc"].contains(&p.2.as_str()),
                     }
             })
         {
@@ -116,7 +117,7 @@ fn lane() -> Vec<String> {
     for n in 0..KILLS {
         let mut cli = start(&h, &ws, n);
         let timed = n % 2 == 1;
-        let brokerd = launching(&cli, &ws, timed);
+        let brokerd = launching(&cli, &h, &ws, timed);
         asleep.retain(|p| sandbox(&h, &ws).contains(p));
         assert!(asleep.is_empty(), "the next brokerd launched before it ended what was left: {asleep:?}");
         std::thread::sleep(STEP * (n / 2));
@@ -149,7 +150,7 @@ fn lane() -> Vec<String> {
     // kills above could have left one.
     let before = ran();
     let mut cli = start(&h, &ws, KILLS);
-    let brokerd = launching(&cli, &ws, true);
+    let brokerd = launching(&cli, &h, &ws, true);
     let end = Instant::now() + Duration::from_secs(30);
     while ran() == before && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));

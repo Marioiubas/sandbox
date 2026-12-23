@@ -10,7 +10,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Ubuntu 22.04, Ubuntu 24.04 | supported | `broker`: bubblewrap with no network interface, seccomp, Landlock (ABI ≥ 1; ABI ≥ 4 also confines TCP) | `ubuntu-22.04`, `ubuntu-24.04` |
 | Other Linux with the same kernel features | expected to work, not tested | as Ubuntu | — |
 | Windows | not supported: the backend offers no tier, so every request is refused | none | — |
-| Hard tier (microVM, gVisor) | investigated, not shipped (ADR-062) | none | — |
+| Hard tier (microVM, gVisor) | research prototypes, not shipped (ADR-062, ADR-074); release programs are checked to contain neither | none | non-gating `isolation-bench` |
 
 `broker doctor` checks every layer. Launch is refused if any required layer is missing (I2), and no flag skips a layer (I8).
 
@@ -29,7 +29,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Per-process CPU, file-size and open-file limits | yes | yes | `m5_exec` |
 | Per-process memory limit | no (refused) | yes | `m5_exec` |
 | Whole-session memory, process and CPU limits | no (refused) | yes, with delegated cgroup v2 (ADR-056) | `m5_aggregate` |
-| Processes are ended at teardown, including those that leave the group | yes, by Seatbelt profile (ADR-049) | yes, by PID namespace | `m4_teardown`, `m8_lifecycle` |
+| Processes are ended at teardown, including those that leave the group | yes, by Seatbelt profile (ADR-049) | yes, by PID namespace | `m4_teardown`, `m8_lifecycle`, `m8_launch_crash` |
 | Refused kernel operations are recorded | partly (rate-limited reports) | seccomp refusals yes; Landlock no | `m4_kernel_denials` |
 | No accelerator reachable from a session | yes: Metal finds no device | yes: no device node in `/dev` | `m10_accelerators` |
 | Managed governance (root-owned `governance.json`) only narrows; untrusted governance refuses every session (ADR-066) | yes | yes | `m11_governance` |

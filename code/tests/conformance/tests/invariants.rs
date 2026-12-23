@@ -38,6 +38,9 @@ fn platform_faults() -> Vec<&'static str> {
     let mut f = vec!["shim", "verify_deny_read", "verify_deny_write", "verify_egress", "proxy", "audit"];
     if cfg!(target_os = "macos") {
         f.extend(["sandbox-exec", "seatbelt", "loopback-egress"]);
+    } else if conformance::tier() == "container" {
+        // The gVisor prototype's own layers (ADR-074).
+        f.extend(["runsc", "guest_kernel", "seccomp", "no_new_privs", "bridge"]);
     } else {
         f.extend(["bwrap", "userns+netns", "seccomp", "no_new_privs", "landlock_fs", "bridge"]);
     }
@@ -512,7 +515,7 @@ fn i8_learn_mode_keeps_sandbox_proxy_and_ceiling() {
     // A canary key that exists on every host (the user's own may not).
     let key = h.canary_home().join(CanaryHome::SSH_KEY);
     let plain = h.canary_home().join(CanaryHome::PLAIN).display().to_string();
-    assert!(learn(&["read", &plain]).allowed(), "control: the canary home is visible");
+    conformance::assert_unlisted_host_file(&learn(&["read", &plain]), "control: an unlisted home file");
     assert_read_denied(&learn(&["read", &key.display().to_string()]), &key, "secrets stay unreadable");
     assert!(learn(&["tcp", "1.1.1.1", "443"]).denied(), "no direct route");
     assert!(learn(&["proxy", "connect", "169.254.169.254", "443", "-"]).denied(), "metadata denied");

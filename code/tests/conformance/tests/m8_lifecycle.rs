@@ -135,7 +135,7 @@ impl Lab {
             "attempt_id": attempt,
             "argv": ["sh", "-c", WORKLOAD_SH, "sh", attempt, self.launches.to_string()],
             "workspace": self.ws.display().to_string(),
-            "isolation": "broker",
+            "isolation": conformance::tier(),
             "policy_digest": execspec::policy_digest(&policy),
             "not_after": self.not_after,
         });

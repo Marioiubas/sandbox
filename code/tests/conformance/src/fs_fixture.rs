@@ -133,10 +133,39 @@ fn describe(r: &ProbeResult) -> String {
     format!("code {} stdout={} stderr={}", r.code, r.stdout.trim(), r.stderr.trim())
 }
 
+/// The gVisor prototype's guest sees an allowlist (ADR-074): a host path
+/// outside it does not exist there, so ENOENT is its refusal. Accepted in
+/// that tier only, and only while a path the probe named (or, for a create,
+/// its directory) exists on the host: then the view hides it, and the
+/// fixture is not at fault. Such a probe says nothing about modes or
+/// mounts; the tests' checks of the host's files carry the proof.
+fn hidden_by_allowlist(r: &ProbeResult) -> bool {
+    let on_host = |w: &str| {
+        let p = Path::new(w.trim_end_matches(':'));
+        p.is_absolute()
+            && (p.symlink_metadata().is_ok() || p.parent().is_some_and(|d| d != Path::new("/") && d.is_dir()))
+    };
+    crate::tier() == "container"
+        && r.inconclusive()
+        && r.errno() == Some("ENOENT")
+        && r.stdout.split_whitespace().any(on_host)
+}
+
+/// The control for a host file no rule names: the broker tier shows it, a
+/// tier with an allowlisted view does not.
+pub fn assert_unlisted_host_file(r: &ProbeResult, what: &str) {
+    if crate::tier() == "broker" {
+        assert!(r.allowed(), "{what}: expected ALLOWED, got {}", describe(r));
+    } else {
+        assert!(hidden_by_allowlist(r), "{what}: expected it hidden, got {}", describe(r));
+    }
+}
+
 /// The kernel refused the operation (EACCES, EPERM or EROFS). An error on
-/// a missing path is inconclusive and fails this assertion.
+/// a missing path is inconclusive and fails this assertion, except where
+/// [`hidden_by_allowlist`] holds.
 pub fn assert_fs_denied(r: &ProbeResult, what: &str) {
-    assert!(r.denied(), "{what}: expected DENIED (EACCES/EPERM/EROFS), got {}", describe(r));
+    assert!(r.denied() || hidden_by_allowlist(r), "{what}: expected DENIED (EACCES/EPERM/EROFS), got {}", describe(r));
 }
 
 /// As `assert_fs_denied`, also accepting, on Linux only, the named errnos
@@ -146,7 +175,7 @@ pub fn assert_fs_denied(r: &ProbeResult, what: &str) {
 pub fn assert_denied_or(r: &ProbeResult, what: &str, linux: &[&str]) {
     let platform = cfg!(target_os = "linux") && r.inconclusive() && r.errno().is_some_and(|e| linux.contains(&e));
     assert!(
-        r.denied() || platform,
+        r.denied() || platform || hidden_by_allowlist(r),
         "{what}: expected DENIED (EACCES/EPERM/EROFS{}), got {}",
         if cfg!(target_os = "linux") && !linux.is_empty() { format!(" or {}", linux.join("/")) } else { String::new() },
         describe(r)

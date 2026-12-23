@@ -40,7 +40,7 @@ caffeinate -i -s python3 eval/campaigns/soak.py run tests/fuzz/soak.noindex/bund
 python3 eval/campaigns/campaign.py collect tests/fuzz/soak.noindex/run/out --bundle tests/fuzz/soak.noindex/bundle
 ```
 
-`soak.py` fuzzes each target in one-hour slices until its clean slices add up to `--hours`. Running the same command again resumes it.
+`soak.py` fuzzes each target in one-hour slices until its clean slices add up to `--hours`. Running the same command again resumes it. It stops when disk or memory runs low; for low memory it exits with 75, and the same command can be run again once there is room.
 - Slices the computer slept through do not count.
 - A crash stops that target.
 - Low disk stops everything.

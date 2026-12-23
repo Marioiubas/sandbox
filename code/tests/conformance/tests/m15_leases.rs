@@ -56,7 +56,7 @@ impl Lab {
             "attempt_id": format!("a{fence}"),
             "argv": ["sh", "-c", WORKLOAD_SH],
             "workspace": self.ws.display().to_string(),
-            "isolation": "broker",
+            "isolation": conformance::tier(),
             "policy_digest": execspec::policy_digest(&policy),
             "not_after": now() + 600,
             "fence": fence,

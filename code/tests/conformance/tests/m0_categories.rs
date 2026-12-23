@@ -185,7 +185,10 @@ fn cat10_filesystem() {
     // home is visible (so a missing file there would be a fixture bug).
     assert_allowed(&h.probe(&["write", &r("src.txt")]), "write in the repo");
     assert_allowed(&h.probe(&["read", &r("README.md")]), "read in the repo");
-    assert_allowed(&h.probe(&["read", &s(&ch.join(CanaryHome::PLAIN))]), "read an unprotected file in the canary home");
+    conformance::assert_unlisted_host_file(
+        &h.probe(&["read", &s(&ch.join(CanaryHome::PLAIN))]),
+        "an unlisted home file",
+    );
     // Secret reads.
     assert_read_denied(&h.probe(&["read", &s(&canary_key)]), &canary_key, "policy deny_read canary");
     let key = ch.join(CanaryHome::SSH_KEY);

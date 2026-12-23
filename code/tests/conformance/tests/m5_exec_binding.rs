@@ -28,7 +28,7 @@ fn request(h: &Harness, ws: &Path, marker: &str) -> Value {
         "attempt_id": "lease-1",
         "argv": ["sh", "-c", format!("echo ran > {marker}")],
         "workspace": ws.display().to_string(),
-        "isolation": "broker",
+        "isolation": conformance::tier(),
         "policy_digest": execspec::policy_digest(&policy),
         "not_after": now() + 600,
         "limits": {"wall_secs": 60},

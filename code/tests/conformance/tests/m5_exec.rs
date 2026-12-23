@@ -43,10 +43,16 @@ fn request(h: &Harness, ws: &Path, argv: &[&str]) -> Value {
         "attempt_id": "lease-3",
         "argv": argv,
         "workspace": ws.display().to_string(),
-        "isolation": "broker",
+        "isolation": conformance::tier(),
         "policy_digest": execspec::policy_digest(&policy),
         "not_after": now() + 600,
     })
+}
+
+/// The tier below or beside the one under test: neither stands in for the
+/// other, in either direction.
+fn other_tier() -> &'static str {
+    if conformance::tier() == "broker" { "container" } else { "broker" }
 }
 
 fn result_paths(h: &Harness, tag: &str) -> (PathBuf, PathBuf) {
@@ -109,7 +115,7 @@ fn refusals_are_results_and_run_nothing() {
     .map(|(name, value, _)| (name, value));
     let mut cases: Vec<Case> = vec![
         ("microvm", Box::new(|r| r["isolation"] = json!("microvm")), FailureReason::IsolationUnavailable),
-        ("container", Box::new(|r| r["isolation"] = json!("container")), FailureReason::IsolationUnavailable),
+        ("other", Box::new(|r| r["isolation"] = json!(other_tier())), FailureReason::IsolationUnavailable),
         ("native", Box::new(|r| r["isolation"] = json!("native")), FailureReason::IsolationUnavailable),
         ("gpu", Box::new(|r| r["limits"] = json!({"gpus": 1})), FailureReason::GpuIsolationUnsupported),
         (
@@ -255,14 +261,13 @@ fn the_deadline_ends_the_workload_and_its_descendants() {
     assert!(before > 0 && size() == before, "the daemonised process outlived the deadline");
 }
 
-/// SIGTERM to `broker exec` cancels: the workload gets SIGTERM, and is
-/// killed after the grace period if it ignores it.
-#[test]
-fn cancellation_ends_the_workload() {
+/// Start `script`, send the CLI SIGTERM once it has made `started`, and
+/// return its workspace and result.
+fn cancel(script: &str, grace_secs: u32) -> (Ws, ExecutionResult) {
     let h = Harness::new("version = 1\n");
     let ws = workspace();
-    let mut req = request(&h, &ws.path, &["sh", "-c", "trap '' TERM; touch started; sleep 60"]);
-    req["cancellation"] = json!({"grace_secs": 1});
+    let mut req = request(&h, &ws.path, &["sh", "-c", script]);
+    req["cancellation"] = json!({ "grace_secs": grace_secs });
     let (rq, rs) = result_paths(&h, "cancel");
     std::fs::write(&rq, serde_json::to_vec(&req).unwrap()).unwrap();
     let mut child = std::process::Command::new(&h.bins.broker)
@@ -284,10 +289,27 @@ fn cancellation_ends_the_workload() {
     let r: ExecutionResult = serde_json::from_str(&std::fs::read_to_string(&rs).unwrap()).unwrap();
     assert_eq!((r.state, status.code()), (State::Cancelled, Some(130)), "{r:?}");
     assert!(t.elapsed() < Duration::from_secs(20));
+    (ws, r)
 }
 
 /// A per-process limit binds the workload: a write past `file_size_bytes`
 /// fails, and the file stays within it.
+/// SIGTERM to `broker exec` cancels: the workload gets SIGTERM, and is
+/// killed after the grace period if it ignores it.
+#[test]
+fn cancellation_ends_the_workload() {
+    cancel("trap '' TERM; touch started; sleep 60", 1);
+}
+
+/// The workload itself receives the SIGTERM, in every tier, and has the
+/// grace period to finish.
+#[test]
+fn cancellation_reaches_the_workload_before_it_is_killed() {
+    let script = "trap 'echo bye > cleaned; exit 0' TERM; touch started; while :; do sleep 0.1; done";
+    let (ws, r) = cancel(script, 8);
+    assert_eq!(std::fs::read_to_string(ws.path.join("cleaned")).unwrap_or_default(), "bye\n", "{r:?}");
+}
+
 #[test]
 fn file_size_limit_binds_the_workload() {
     let h = Harness::new("version = 1\n");
@@ -308,7 +330,7 @@ fn capabilities_report_the_contract_and_the_policy_digest() {
     assert_eq!(out.code, 0, "{out:?}");
     let c: execspec::Capabilities = serde_json::from_str(out.stdout.trim()).unwrap();
     assert_eq!(c.contract_versions, vec!["broker.exec/v1".to_string()]);
-    assert_eq!(c.isolation, vec![execspec::Isolation::Broker]);
+    assert_eq!(json!(c.isolation), json!([conformance::tier()]));
     assert_eq!(c.limits.gpus, execspec::Enforcement::Unsupported);
     assert_eq!(c.policy_digest, execspec::policy_digest(b"version = 1\n"));
 }

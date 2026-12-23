@@ -30,7 +30,9 @@ fn scratch(h: &Harness) -> PathBuf {
     d
 }
 
-fn capability(h: &Harness, parent: Option<&str>, tag: &str, att: Value) -> Result<Value, String> {
+fn capability(h: &Harness, parent: Option<&str>, tag: &str, mut att: Value) -> Result<Value, String> {
+    // One that names no tier holds `broker` alone.
+    att["isolation"] = json!([conformance::tier()]);
     let f = scratch(h).join(format!("{tag}.json"));
     std::fs::write(&f, serde_json::to_vec(&att).unwrap()).unwrap();
     let f = f.display().to_string();
@@ -45,7 +47,7 @@ fn request(h: &Harness, ws: &Path, script: &str, cap: &str, network: &[&str]) ->
     let policy = std::fs::read(h.config_dir().join("broker.toml")).unwrap();
     json!({
         "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "j", "attempt_id": "a",
-        "argv": ["sh", "-c", script], "workspace": ws.display().to_string(), "isolation": "broker",
+        "argv": ["sh", "-c", script], "workspace": ws.display().to_string(), "isolation": conformance::tier(),
         "network": network, "limits": {"wall_secs": 120},
         "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 120, "capability": cap,
     })

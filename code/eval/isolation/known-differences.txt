@@ -1,0 +1,7 @@
+# Conformance tests that fail on the gVisor prototype for a reason ADR-074
+# records. conformance.sh fails if any other test fails, or if one of these
+# starts to pass.
+m4_kernel_denials::seccomp_denials_are_on_the_sessions_record gVisor has no seccomp user notification, so refusals are enforced but not recorded (ADR-043)
+m4_kernel_denials::an_unserved_seccomp_listener_refuses_the_launch there is no listener to leave unserved
+m4_doctor::doctor_reports_layers_the_tls_matrix_and_identity doctor says "enforced but not recorded", as is true there
+m3_mcp::d3_d4_pinned_server_is_approved_confined_and_revoked_on_change the server's own data directory is outside the allowlisted view; needs explicit read grants
