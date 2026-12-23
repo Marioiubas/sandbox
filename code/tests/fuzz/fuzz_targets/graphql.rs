@@ -14,7 +14,8 @@ fn check(m: &[l7::github::graphql::Mapped], query_only: bool) {
         assert!(x.node.is_none() || write || x.verb == "repo.read");
         assert!(x.node.is_none() || !l7::github::graphql::node_types(x.verb).is_empty());
         assert!(!x.public || (x.verb == "github.read" && !x.bodies));
-        assert_eq!(x.verb == "repo.read", x.repo.is_some() || x.node.is_some());
+        // What names a repository is a repository read or a write.
+        assert_eq!(x.verb == "repo.read" || write, x.repo.is_some() || x.node.is_some());
         assert!(x.repo.is_none() || x.node.is_none());
     }
 }
@@ -25,8 +26,20 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(m) = l7::github::graphql::map(&host, data) {
         check(&m, false);
     }
-    // The input as a document.
     let Ok(src) = std::str::from_utf8(data) else { return };
+    // The input as the result selection of each known write. Fuzzing from an
+    // empty corpus does not find a valid mutation by itself.
+    for (field, key) in
+        [("createPullRequest", "repositoryId"), ("mergePullRequest", "pullRequestId"), ("addComment", "subjectId")]
+    {
+        let q = format!("mutation {{ {field}(input: {{{key}: \"N_1\"}}) {{ {src}\n}} }}");
+        let body = serde_json::to_vec(&serde_json::json!({ "query": q })).unwrap();
+        if let Ok(m) = l7::github::graphql::map(&host, &body) {
+            check(&m, false);
+            assert!(m.iter().any(|x| !policy::github::is_read_verb(x.verb)), "{field} mapped to reads only");
+        }
+    }
+    // The input as a document.
     let Ok(doc) = l7::graphql::parse(src) else { return };
     let body = serde_json::to_vec(&serde_json::json!({ "query": src })).unwrap();
     if let Ok(m) = l7::github::graphql::map(&host, &body) {

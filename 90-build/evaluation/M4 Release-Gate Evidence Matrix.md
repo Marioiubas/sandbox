@@ -74,6 +74,12 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 - **An earlier run found a real defect**: `exec_request` crashed on `c4f3c9c` (JSON floats changed on a round trip). It is fixed in `2e40b8a`, and that run's hours are not used.
 - **E1 stays short.** The other targets were not in this campaign and still lack attributable hours or a rationale.
 
+**The 2026-12-23 `graphql` finding** was a defect in the fuzz target's oracle, not in the product.
+- Its check said that only a repository read may name a node. Every write names one (ADR-035), so the target aborted on any valid mutation. A smoke test hit it at once, on a corpus input from 2026-09-25.
+- **About 128 nightly hours had passed because they never reached a valid mutation.** They say nothing about how writes are mapped, and should not be carried over for that code. None of them count today.
+- The check is fixed. The target now also wraps each input in the three known writes and asserts that such a request never maps to reads only. With the old check put back, an empty corpus fails after about 20 inputs; the fixed target ran 1.1 million inputs clean.
+- **Lesson:** hours do not show what was reached. Coverage of the accepting paths is worth checking for the other targets before their hours are relied on.
+
 **The 2026-12-15 `sentinel` finding** (run 49653632051) was a defect in the fuzz target's oracle, not in the product.
 - The oracle counted overlapping occurrences of the sentinel.
 - A sentinel whose value ends in the same character it starts with overlaps itself by one byte, so the oracle expected 171 swaps where 170 non-overlapping ones exist.
