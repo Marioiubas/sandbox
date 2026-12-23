@@ -4,7 +4,7 @@ aliases: ["ADR-068", "Phase 13 fencing", "attempt fencing", "fencing token", "fe
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/execution, topic/lifecycle, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-21
 updated: 2026-12-21
@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/fence.rs", "code/crates/brokerd/src/state_file.r
 
 ## Status
 
-Proposal (2026-12-21). This is Phase 13 of the Noetform Boundary roadmap. Like Phase 12, it needs nothing from the owner. It moves to `built` when CI passes on Linux and macOS and the PR merges.
+Built (2026-12-21; merged in PR 15, `dc3f1b5`). Proposed the same day. This is Phase 13 of the Noetform Boundary roadmap. Like Phase 12, it needs nothing from the owner.
 
 ## Context
 
@@ -114,3 +114,4 @@ None is weakened. The change only narrows: it refuses starts and ends attempts, 
   - **CI fix (Linux):** the first push launched the newer attempt alongside the older one's teardown, and on Ubuntu 22.04/24.04 the newer launch failed ("sandbox did not report readiness"): the older session's teardown removed placeholders in the shared workspace that the newer sandbox was binding. The newer start now waits for the older session's teardown (`brokerd::fence::slots`), and `m13_fencing` asserts the older attempt's last heartbeat is no later than the newer one's first.
   - **Also:** `settle`, `Ending` and `result` moved to `brokerd/src/exec/ending.rs` so `exec.rs` stays under 500 lines.
   - **Local results (macOS 26):** full workspace suite (80 test binaries) passes, clippy clean; `m13_fencing` 4/4; `m8_lifecycle` 8/8 unchanged; `exec_request` fuzz smoke clean (6,726,281 runs in 61 s).
+- 2026-12-21: merged (PR 15, `dc3f1b5`) after CI passed on Ubuntu 22.04/24.04 and macOS 15/26. Status `built`. The placeholder race it exposed was fixed in [[ADR-069 Shared Placeholders for Concurrent Sessions]] (PR 16).

@@ -48,6 +48,16 @@ impl Server {
                 swept.processes, swept.sessions
             );
         }
+        if swept.placeholders > 0 {
+            eprintln!("brokerd: removed {} placeholder(s) an earlier brokerd left in workspaces", swept.placeholders);
+        }
+        if swept.placeholders_kept > 0 {
+            eprintln!(
+                "brokerd: left {} placeholder(s) of an earlier brokerd in place: still mounted on, or mounts unreadable; \
+                 retried at the next start",
+                swept.placeholders_kept
+            );
+        }
         Ok(l)
     }
 
@@ -55,6 +65,7 @@ impl Server {
         let my_uid = nix::unistd::getuid().as_raw();
         let mut last_busy = Instant::now();
         let mut tick = tokio::time::interval(Duration::from_millis(500));
+        let mut last_retry = Instant::now();
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         loop {
             tokio::select! {
@@ -77,6 +88,12 @@ impl Server {
                     });
                 }
                 _ = tick.tick() => {
+                    // Placeholders an earlier daemon left that recovery kept
+                    // (ADR-070): tried again every 2 s, off the runtime.
+                    if last_retry.elapsed() >= Duration::from_secs(2) {
+                        last_retry = Instant::now();
+                        tokio::task::spawn_blocking(launcher::placeholders::retry_kept);
+                    }
                     // A held login keeps the daemon (and so the login) alive.
                     if self.daemon.busy_sessions() > 0
                         || self.open_conns.load(Ordering::SeqCst) > 0
@@ -96,6 +113,7 @@ impl Server {
         // Sessions end with the daemon, on the record: never a sandbox left
         // running without its proxy and without `session.stop`.
         self.end_sessions(Duration::from_secs(10)).await;
+        let _ = tokio::task::spawn_blocking(launcher::placeholders::retry_kept).await;
         Ok(())
     }
 

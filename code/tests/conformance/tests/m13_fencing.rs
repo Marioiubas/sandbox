@@ -18,12 +18,14 @@ use std::time::{Duration, Instant};
 const WORKSPACE: &str = "ws-fence";
 const WORKLOAD: &str = "wl";
 /// Beats until `exit-ATTEMPT` appears. Once `probe-ATTEMPT` appears, it
-/// tries to replace `.mcp.json` and reports in `probed-ATTEMPT`.
+/// tries to replace `.mcp.json` and reports in `probed-ATTEMPT`, renamed
+/// into place so that it is never seen before its answer is in it.
 const WORKLOAD_SH: &str = "n=0; while [ ! -e \"exit-$1\" ]; do n=$((n+1)); echo $n > \"beat-$1.t\" && \
                            mv \"beat-$1.t\" \"beat-$1\"; \
                            if [ -e \"probe-$1\" ]; then rm -f \"probe-$1\"; \
                            if (rmdir .mcp.json || rm -f .mcp.json; echo '{}' > .mcp.json) 2>/dev/null; \
-                           then echo wrote; else echo denied; fi > \"probed-$1\"; fi; sleep 0.1; done";
+                           then echo wrote; else echo denied; fi > \"probed-$1.t\"; \
+                           mv \"probed-$1.t\" \"probed-$1\"; fi; sleep 0.1; done";
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -240,6 +242,10 @@ fn concurrent_sessions_in_one_workspace_share_placeholders() {
         panic!("pb did not start: {:?}", lab.result(pb));
     }
     assert!(mcp.is_dir(), "the placeholder is there");
+    // The evidence crash recovery relies on (ADR-070): a running sandbox is
+    // seen by its arguments under this broker's sessions directory.
+    let sessions = lab.h.home.path().join("run/s");
+    assert_eq!(launcher::placeholders::sandboxes_alive(&sessions), Some(true), "running sandboxes are seen");
     lab.finish("pa");
     let ra = lab.result(pa);
     assert_eq!(ra.state, State::Succeeded, "{ra:?}");
@@ -262,4 +268,9 @@ fn concurrent_sessions_in_one_workspace_share_placeholders() {
         assert_eq!(r.state, State::Succeeded, "{r:?}");
     }
     assert!(!mcp.exists(), "the last session removed it");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while launcher::placeholders::sandboxes_alive(&sessions) != Some(false) {
+        assert!(Instant::now() < deadline, "sandboxes still seen after every session ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }

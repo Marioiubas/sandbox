@@ -827,9 +827,43 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
   - `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` (Linux, CI).
 - **Branch.** `phase13b-placeholders`, stacked on PR 15.
 
+### 2026-12-21: Phase 13 merged; placeholders swept after a crash
+
+- **Merged.**
+  - PR 15 (`dc3f1b5`, [[ADR-068 Attempt Fencing for Scheduled Workloads]]);
+  - PR 16 (`f489c66`, [[ADR-069 Shared Placeholders for Concurrent Sessions]]).
+  - Both had CI green on Ubuntu 22.04/24.04 and macOS 15/26. Both ADRs are now `built`, and roadmap Phase 13 is built.
+- **Crash sweep.**
+  - The daemon journals the placeholders it holds in `state/placeholders.json`.
+  - A daemon starting after a crash first stops the sessions the crashed one left. It then removes the journaled placeholders that still name a protected entry and are still exactly a placeholder.
+  - This was the first version. It was reworked the same day into [[ADR-070 Crash-Safe Placeholder Recovery]] (see below).
+- **Tests.**
+  - `launcher::placeholders::tests::a_crashed_daemons_placeholders_are_swept`;
+  - `m8_lifecycle::chronos_daemon_crash_restart_next_attempt` and `chronos_daemon_and_cli_crash_then_next_attempt`, which now check (on Linux) that no placeholder is left after the next attempt ends.
+
+### 2026-12-21: Phase 14, crash-safe placeholder recovery (ADR-070)
+
+- **Why.** A source review of PR 17's first crash sweep raised three concerns, and the code confirmed each:
+  - it matched placeholders by path and content, so an empty directory a user made after the crash looked the same;
+  - it followed symlinks in ancestors;
+  - on Linux it never checked whether a sandbox of the crashed daemon still had a mount on the placeholder.
+- **What.**
+  - Journal entries record the placeholder's device, inode and change time, and its parent's device and inode.
+  - Removal opens every ancestor with `O_NOFOLLOW`, re-checks identity and removes relative to the opened parent. Teardown uses the same check.
+  - Recovery keeps any placeholder a process of this user has a mount on, and removes nothing if mounts cannot be read. Kept entries stay journaled and are retried every 2 s, at exit and at the next start.
+- **Tests.**
+  - Eleven unit tests in `launcher::placeholders::tests`.
+  - Negative controls: each of the four defences was broken on purpose, and the tests that should fail did (recorded in ADR-070).
+  - A Linux positive control in `m13_fencing`: the mount scan sees a running sandbox's mount.
+- **Residual windows.** Listed in ADR-070: an object recreated on the same inode within one coarse clock tick; a rename between the identity check and the unlink; processes the scan cannot see; unjournaled placeholders. Cross-host exclusion is not claimed.
+- **Roadmap.** Phases 14–23 were added as proposals, following the owner's directive.
+- **PR.** PR 17 stays a draft.
+- **CI finding.** On Ubuntu 24.04 the mount scan could not read a running sandbox's `mountinfo`. Recovery now relies on the sandboxes' arguments under the sessions directory (`sandboxes_alive`), with positive and negative controls on Linux. Mounts are supplementary.
+
 ### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
 
 - **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers.
 - **Three gaps closed**, each with a test that always fails without its fix: `crash_tests` (2) and `shim_status` in `launcher`. `m8_launch_crash` runs the race end to end.
 - **Independent review changed it.** The first version set a parent-death signal before `bwrap` ran. That could kill `bwrap` before it woke its init and leave the init asleep for good; 180 clean launches had not shown it. The signal is gone, and a sweep on Linux ends such an init.
 - **Separate from Phase 18**, so that `main` gets it without the prototypes.
+- **CI flake fixed (2026-12-22).** `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` failed again on Ubuntu 24.04 with an empty probe result. The placeholder was not breached: the test read the result file before the answer was in it. The fix made higher in the stack (`de1b724`, PR 20) is brought down to PR 17.

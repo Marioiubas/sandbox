@@ -4,15 +4,15 @@ aliases: ["ADR-069", "shared placeholders", "placeholder reference counting"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/filesystem, topic/linux, milestone/m4]
-status: proposal
+status: built
 confidence: high
 created: 2026-12-21
 updated: 2026-12-21
 summary: "On Linux, a missing protected name in the workspace (.mcp.json, .envrc, .git, ...) is covered by an empty read-only placeholder. Placeholders are now reference-counted across the daemon's sessions and removed only by the last session holding them. Before, a session's teardown removed placeholders another session in the same workspace relied on: a session launching at that moment failed, one still running could lose the read-only mount over the name and create it, and a second session bound the first session's .git placeholder writable."
-related: ["[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[I5 Config Outside Writable Mounts]]", "[[Filesystem Control and Rollback]]", "[[MOC Decisions]]"]
+related: ["[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[I5 Config Outside Writable Mounts]]", "[[Filesystem Control and Rollback]]", "[[ADR-070 Crash-Safe Placeholder Recovery]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
-code: ["code/crates/launcher/src/placeholders.rs", "code/crates/launcher/src/fs_compile.rs", "code/crates/launcher/src/backends/linux/inner.rs", "code/crates/brokerd/src/session/running.rs", "code/tests/conformance/tests/m13_fencing.rs"]
+code: ["code/crates/launcher/src/placeholders.rs", "code/crates/launcher/src/fs_compile.rs", "code/crates/launcher/src/backends/linux/inner.rs", "code/crates/brokerd/src/session/running.rs", "code/crates/brokerd/src/leftovers.rs", "code/tests/conformance/tests/m13_fencing.rs"]
 ---
 
 # ADR-069 Shared Placeholders for Concurrent Sessions
@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/placeholders.rs", "code/crates/launcher/src/fs_
 
 ## Status
 
-Proposal (2026-12-21). It moves to `built` when CI passes on Linux and macOS and the PR merges.
+Built (2026-12-21; merged in PR 16, `f489c66`). The crash sweep followed on branch `phase13c-placeholder-sweep`.
 
 ## Context
 
@@ -43,7 +43,7 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
 
 ## Honest limits
 
-- **Per daemon.** The count lives in the daemon's memory. After a daemon crash, a leftover placeholder is treated as an ordinary existing path: it is bound read-only and is not removed. This is how a leftover behaved before.
+- **Per daemon.** The count lives in the daemon's memory. What happens to a crashed daemon's placeholders is decided in [[ADR-070 Crash-Safe Placeholder Recovery]]: they are journaled with their filesystem identity, and removed at the next start only if they are still the object created and no process has a mount on them. That ADR lists the remaining crash windows.
 - **Different users.** Sessions of different users in one directory are not coordinated. Each user has their own daemon. A shared workspace written by two users is outside the model.
 
 ## Alternatives considered
@@ -58,6 +58,7 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
 
 - Concurrent sessions in one workspace launch and end in any order on Linux.
 - A placeholder exists as long as any session of the daemon needs it, and no longer.
+- A crash no longer leaves empty `.mcp.json/` or `.git/` directories behind once the next daemon starts.
 - macOS is unchanged: Seatbelt denies creating a missing path without a placeholder.
 
 ## Invariants affected
@@ -73,6 +74,8 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
   - a third session launches meanwhile;
   - the second session's attempt to replace `.mcp.json` from inside is denied;
   - the last session to end removes the placeholder.
+- `launcher::placeholders::tests::a_crashed_daemons_placeholders_are_swept`. It checks that only journaled paths that name a protected entry and are still exactly a placeholder are removed, and that a missing or corrupt journal removes nothing.
+- `m8_lifecycle::chronos_daemon_crash_restart_next_attempt` and `chronos_daemon_and_cli_crash_then_next_attempt` (Linux): once the next attempt ends after the restart, no placeholder is left in the workspace.
 
 ## Relationships
 
@@ -82,3 +85,5 @@ Two sessions in one workspace broke this. CI found it while building [[ADR-068 A
 ## Build log
 
 - 2026-12-21: built on branch `phase13b-placeholders`, stacked on PR 15. The launcher's lib tests pass on macOS, and the launcher passes clippy for `x86_64-unknown-linux-gnu`. The Linux conformance test runs on CI.
+- 2026-12-21: merged (PR 16, `f489c66`) after CI passed on Ubuntu 22.04/24.04 and macOS 15/26. `concurrent_sessions_in_one_workspace_share_placeholders` ran and passed on Ubuntu 24.04. Status `built`.
+- 2026-12-21: a first crash sweep (paths and contents only) was replaced, after a source review, by identity-based recovery with a mount check: [[ADR-070 Crash-Safe Placeholder Recovery]].
