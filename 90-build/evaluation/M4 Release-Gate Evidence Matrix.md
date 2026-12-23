@@ -23,7 +23,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | 2026-12-23: 24 h on each of the eight newest parsers at the code of PR 20, which is not on `main` yet (see E1 below); the other targets are still short. State before that: `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | 2026-12-23: 24 h on each of the eight newest parsers counted on `main` since PR 20 merged (see E1 below); the other 27 targets are still short. State before that: `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
 | E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run; the new surfaces are tested but not yet rows in [[Conformance Probe Matrix]] | build |
 | E3 latency | no | met, one item documented | added wall-clock per task needs L3 | follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
