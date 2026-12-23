@@ -4,10 +4,10 @@ aliases: ["ADR-071", "Phase 15", "leases/v1", "lease_expired", "broker renew", "
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/execution, topic/lifecycle, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-23
 summary: "Roadmap Phase 15. Keeps per-host exclusion (fences, ADR-068) apart from cluster-wide authority (the scheduler's). A fenced broker.exec/v1 request may carry lease_expires_at (at most 300 s ahead, not after not_after); the scheduler renews it with broker renew while it can reach the host; the broker ends the attempt when the lease lapses (expired/lease_expired, no outputs), checked on the wall clock four times a second. A scheduler that reassigns a workload only after the old lease plus its clock-skew bound plus teardown has passed has at most one attempt running across hosts. External effects must still check fences themselves. Feature leases/v1."
 related: ["[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
 sources: []
@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/lease.rs", "code/crates/brokerd/src/server.rs", 
 
 ## Status
 
-Proposal (2026-12-21). Phase 15 of the roadmap. The Sandbox side is built on branch `phase15-leases`, stacked on Phase 14 (PR 17). It moves to `built` when CI passes on Linux and macOS and the PR merges. The ComputeMesh and Chronos sides are separate draft PRs in those repositories. Neither has been accepted by its owner.
+Built (2026-12-23; merged in PR 18, `d8ec041`): the Sandbox side. Proposed 2026-12-21. Phase 15 of the roadmap. The ComputeMesh and Chronos sides are separate draft PRs in those repositories. Neither has been accepted by its owner.
 
 ## Context
 
@@ -117,3 +117,4 @@ None is weakened. The change only narrows.
 - 2026-12-21: built on branch `phase15-leases`, stacked on PR 17.
   - **Code:** `brokerd::lease` (lease table, `Held`, `exec.renew`), the session loop's lease tick in `brokerd::server`, operator RPCs moved to `brokerd::server::operator` so `server.rs` stays under 500 lines, `Ending::lease_lapsed` and `lease_expired` in `brokerd::exec::ending`, `execspec` (`lease_expires_at`, `bounds::MAX_LEASE_SECS`, `FailureReason::LeaseExpired`, `features::LEASES`), `audit::EventKind::LeaseRenewed`, and `broker renew`.
   - **Local results (macOS 26):** full workspace suite passes (81 test binaries), clippy clean, fmt clean; `m15_leases` 2/2, `m13_fencing` 4/4, `m8_lifecycle` 8/8; `exec_request` fuzz smoke clean (7,387,436 runs in 61 s).
+- 2026-12-23: merged (PR 18, `d8ec041`) after CI passed on Linux and macOS. Status `built` for the Sandbox side only.

@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-22
+updated: 2026-12-23
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -935,3 +935,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Second run on KVM** ([51168681978](https://github.com/Marioiubas/sandbox/actions/runs/51168681978)): the `memory_limit` fix works and every isolation, limit and crash check passes. The new copy-cost measurement failed on a naming error in `vm_checks.py`, now fixed; it has not produced numbers yet.
 - **Fuzzing (2026-12-23).** Of the 24 h campaign on eight parsers, only the hours of `governance` and `restrictions` count on this branch: `execspec` changed here and the other six reach it ([[M4 Release-Gate Evidence Matrix]]).
 - **Third run on KVM is green** ([51173192772](https://github.com/Marioiubas/sandbox/actions/runs/51173192772)). Copying costs more by file count than by size: 5,000 small files add about 1.2 s to a launch, 200 MiB in 200 files about 0.6 s ([[Isolation Tier Measurements]]).
+
+### 2026-12-23: Phases 14 to 16 merged; ADR-075 accepted
+
+- **Merged at the owner's request:** PR 17 (`f84cfe2`, [[ADR-070 Crash-Safe Placeholder Recovery]]), PR 18 (`d8ec041`, [[ADR-071 Expiring Leases for Cross-Host Fencing]]) and PR 19 (`f2ceb5f`, [[ADR-072 Deny Precedence Across Policy Layers]]). After each merge, `main` had exactly the tree CI had tested. PR 20 now targets `main`.
+- **Status.** ADR-070 and ADR-071 are `built`. ADR-072 stays a proposal, because the joint review of the shared restrictions-v2 fixtures is open.
+- **Accepted by the owner:** [[ADR-075 Jailed Firecracker on a Copied Workspace]]. PR 23 stays a draft. The external review, new fuzzing hours, a guest the project builds itself and a real installer are still needed before any release contains it.

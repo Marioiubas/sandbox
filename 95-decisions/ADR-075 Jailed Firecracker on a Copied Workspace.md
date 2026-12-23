@@ -21,7 +21,7 @@ code: ["code/crates/microvm/", "code/crates/launcher/src/backends/microvm/", "co
 
 ## Status
 
-Proposal (2026-12-22), for the owner to accept, change or reject. Built as a prototype on branch `phase18b-firecracker`, stacked on Phase 18. No release contains it.
+**Accepted by the owner (2026-12-23).** Proposed 2026-12-22. Built as a prototype on branch `phase18b-firecracker` (PR 23, draft), stacked on Phase 18; the status becomes `built` when it merges. No release contains it. Acceptance covers this design. It is not the external review below, and it does not allow a release.
 
 ## Context
 
@@ -104,12 +104,13 @@ The owner keeps gVisor as an **experimental alternative for CPU-bound workloads*
 
 ## Before it could ship
 
-- The owner accepts this ADR, and an external review covers the helper, the jail and the guest.
+- An external review covers the helper, the jail and the guest. (The owner accepted this ADR on 2026-12-23.)
+- New fuzzing hours for the parsers that reach `execspec`, and for `vm_wire` ([[M4 Release-Gate Evidence Matrix]]).
 - A guest kernel and root filesystem that the project builds or verifies, and an update path for Firecracker advisories (a version floor in the installer).
 - An installer and removal path that is not a test script.
 - Host settings enforced, not only reported.
 - `m*` conformance tests that can run against this tier. They use `broker run`, which it refuses, so `vm_checks.py` stands in for them.
-- Copy cost measured on large workspaces.
+- Copy cost measured on workspaces larger than 200 MiB or 5,000 files, and reduced if it matters: every attempt pays it.
 
 ## Invariants affected
 
@@ -130,3 +131,4 @@ The owner keeps gVisor as an **experimental alternative for CPU-bound workloads*
   - Measurements: [[Isolation Tier Measurements]].
 - 2026-12-22, second run on KVM ([51168681978](https://github.com/Marioiubas/sandbox/actions/runs/51168681978), `b393794`): **running out of session memory is now reported as `memory_limit`**, with one OOM kill counted. Every isolation, limit and crash check passed. The job still failed, because the new copy-cost measurement had a naming error in the script; what a large workspace costs is still not measured.
 - 2026-12-23, third run on KVM ([51173192772](https://github.com/Marioiubas/sandbox/actions/runs/51173192772), `84141a6`): **every check passes.** Copy cost measured: a launch takes 227 ms with an empty workspace, 860 ms with 200 MiB in 200 files and 1,467 ms with 5,000 small files ([[Isolation Tier Measurements]]).
+- 2026-12-23: the owner accepted this ADR.

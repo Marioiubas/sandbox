@@ -4,10 +4,10 @@ aliases: ["ADR-070", "Phase 14", "crash-safe recovery", "placeholder recovery"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/filesystem, topic/lifecycle, topic/linux, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-22
+updated: 2026-12-23
 summary: "Roadmap Phase 14. A daemon starting after a crash removes the Linux placeholders the crashed daemon journaled only if each is still the very object created (device, inode and change time, under a parent of the same device and inode), reached without following any symlink. It removes nothing while any sandbox of this broker may still run (seen by its arguments), and skips any placeholder a process visibly has a mount on. Kept entries stay journaled and are retried while the daemon runs and at the next start. The same identity check applies at normal teardown. Residual windows are listed."
 related: ["[[ADR-069 Shared Placeholders for Concurrent Sessions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[I5 Config Outside Writable Mounts]]", "[[Filesystem Control and Rollback]]", "[[MOC Decisions]]"]
 sources: []
@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/placeholders.rs", "code/crates/launcher/src/pla
 
 ## Status
 
-Proposal (2026-12-21). This is Phase 14 of the roadmap. It is delivered on the branch of PR 17, which stays a draft until it has been reviewed.
+Built (2026-12-23; merged in PR 17, `f84cfe2`, at the owner's request). Proposed 2026-12-21. This is Phase 14 of the roadmap. No separate review of the reworked version is recorded on the PR.
 
 ## Context
 
@@ -113,3 +113,4 @@ Each defence was broken on purpose and the tests rerun on macOS (2026-12-21):
   - On macOS: `cargo test -p launcher --lib` (44 passed); clippy `-D warnings` clean for macOS and for `x86_64-unknown-linux-gnu`.
   - The Linux end-to-end tests run on CI.
 - 2026-12-21: the first CI run of the rework failed on Ubuntu 24.04. `m13_fencing`'s positive control found that the mount scan could not read a running sandbox's `mountinfo` (it returned `None`). Recovery failed safe (it removed nothing), but it could not have cleaned up while any process of the user was unreadable. The evidence recovery relies on is now the sandboxes' arguments (`sandboxes_alive`), and mounts are supplementary.
+- 2026-12-23: merged (PR 17, `f84cfe2`) after CI passed on Ubuntu 22.04/24.04 and macOS 15/26. Status `built`. The residual windows above are unchanged.
