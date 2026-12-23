@@ -7,7 +7,7 @@ tags: [sandbox/build, eval, topic/isolation, topic/evaluation, milestone/m4]
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-22
+updated: 2026-12-23
 summary: "Measured comparison of four execution tiers on the same CPU workloads (Phase 7, ADR-062): native, broker (Seatbelt; bwrap+seccomp+Landlock), gVisor (runsc, Systrap, no network) and Firecracker (no NIC). On a GitHub ubuntu-24.04 runner: startup p50 12 / 83 / 51 / 1035 ms, CPU throughput within about 10% of native for all four, all compatibility probes pass and no tier has a network. Phase 18 (ADR-074) repeats it through broker.exec/v1 for broker, gVisor and Firecracker: startup p50 68 / 165 / 212 ms, CPU within about 5%, but 2,000 small files take 9 times as long on gVisor and 1.3 times on Firecracker. Planning numbers from shared CI runners, not requirements; no backend for gVisor or Firecracker ships."
 related: ["[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Two-Tier Isolation Design]]", "[[gVisor]]", "[[Firecracker]]", "[[Seatbelt]]", "[[bubblewrap]]", "[[L4 Product Metrics]]", "[[Evaluation Harness]]", "[[Open Questions and Unverified Claims]]", "[[MOC Build]]"]
 sources: []
@@ -111,7 +111,18 @@ The `microvm` job runs the same requests on the backend of [[ADR-075 Jailed Fire
 - **Startup is about 120 ms more than the unjailed prototype's** (212 ms, another run on another runner). `sudo`, the helper's checks, the jailer and brokerd are now in it.
 - **Work inside costs what it did before.** The jail does not slow the guest.
 - **Every check passed but one.** A workload over its session memory got an allocation error and was reported as `nonzero_exit`, not as `memory_limit`. The bound held.
-- **The workspace was almost empty.** `vm_copy_cost_ms` measures larger ones from the next run on.
+- **The workspace was almost empty here.** Larger ones are measured below.
+
+**What copying the workspace costs.** Third run on KVM, [51173192772](https://github.com/Marioiubas/sandbox/actions/runs/51173192772), `84141a6`, every check green. Each figure is the median of three whole launches of `true`:
+
+| workspace | launch | more than empty |
+|---|---|---|
+| empty | 227 ms | |
+| 5,000 files of 4 KiB (20 MiB) | 1,467 ms | 1,240 ms |
+| 200 files of 1 MiB (200 MiB) | 860 ms | 633 ms |
+
+- **The number of files matters more than their size:** very roughly 0.25 ms per small file and 3 ms per MiB. That is two points on one shared runner, not a model.
+- **Every attempt pays it**, because each one gets a fresh copy. A repository with tens of thousands of files would wait many seconds; that was not measured. Nothing is optimised yet.
 
 ## Reading the numbers
 
@@ -127,7 +138,7 @@ The `microvm` job runs the same requests on the backend of [[ADR-075 Jailed Fire
 ## What these numbers do not show
 
 - **Security.** No escape testing was done. The security comparison in [[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]] comes from the primitives notes, not from these runs.
-- **GPU, large workspaces and parallel sessions.** None of these was measured. GPU isolation is not claimed for any tier.
+- **GPU, workspaces over 200 MiB or 5,000 files, and parallel sessions.** None of these was measured. GPU isolation is not claimed for any tier.
 - **Variance across hosts.** Each figure comes from one run on shared runners.
 
 ## Build log
