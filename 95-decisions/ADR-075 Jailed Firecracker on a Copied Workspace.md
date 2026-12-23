@@ -4,7 +4,7 @@ aliases: ["ADR-075", "Phase 18b", "copied workspace", "workspace_copy", "microVM
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/isolation, invariant/i1, invariant/i2, invariant/i8, invariant/i9, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-22
 updated: 2026-12-23
@@ -21,7 +21,7 @@ code: ["code/crates/microvm/", "code/crates/launcher/src/backends/microvm/", "co
 
 ## Status
 
-**Accepted by the owner (2026-12-23).** Proposed 2026-12-22. Built as a prototype on branch `phase18b-firecracker` (PR 23, draft), stacked on Phase 18; the status becomes `built` when it merges. No release contains it. Acceptance covers this design. It is not the external review below, and it does not allow a release.
+**Accepted by the owner (2026-12-23).** Proposed 2026-12-22. Built as a prototype and merged to `main` on 2026-12-23 (PR 23, `73c0caf`), behind a build feature that is off by default. No release contains it. Acceptance covers this design. It is not the external review below, and it does not allow a release.
 
 ## Context
 
@@ -132,3 +132,4 @@ The owner keeps gVisor as an **experimental alternative for CPU-bound workloads*
 - 2026-12-22, second run on KVM ([51168681978](https://github.com/Marioiubas/sandbox/actions/runs/51168681978), `b393794`): **running out of session memory is now reported as `memory_limit`**, with one OOM kill counted. Every isolation, limit and crash check passed. The job still failed, because the new copy-cost measurement had a naming error in the script; what a large workspace costs is still not measured.
 - 2026-12-23, third run on KVM ([51173192772](https://github.com/Marioiubas/sandbox/actions/runs/51173192772), `84141a6`): **every check passes.** Copy cost measured: a launch takes 227 ms with an empty workspace, 860 ms with 200 MiB in 200 files and 1,467 ms with 5,000 small files ([[Isolation Tier Measurements]]).
 - 2026-12-23: the owner accepted this ADR.
+- 2026-12-23: merged (PR 23, `73c0caf`) at the owner's request; `main` had exactly the tree CI had tested (`4c664d4`). Everything under "Before it could ship" is still open. A 24 h fuzzing campaign on 34 targets, `vm_wire` among them, started the same day on that commit.

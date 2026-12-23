@@ -944,3 +944,9 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Later the same day:** PR 20 merged (`73073e4`, [[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]], now `built`). `main` again had exactly the tested tree. Checked there: eight fuzz targets count 24.0 h, the other 27 none, so M4 E1 stays short.
 - **The owner accepted** [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]. PR 21 now targets `main` and stays a draft; neither tier ships.
 - **`graphql` fuzz target fixed.** The smoke test of the next campaign's bundle found that its oracle rejected every valid mutation. The product was right. The nightly runs had never reached one, so about 128 h of clean fuzzing did not cover the write mapping ([[M4 Release-Gate Evidence Matrix]]). The target now builds writes from every input.
+
+### 2026-12-23: Phases 18 and 18b merged; the 34-target fuzzing campaign started
+
+- **Merged at the owner's request:** PR 21 (`85c9e4e`, [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]) and PR 23 (`73c0caf`, [[ADR-075 Jailed Firecracker on a Copied Workspace]]). After each merge, `main` had exactly the tree CI had tested. Both ADRs are `built`, as prototypes: no release contains either tier, and the external review is open.
+- **Fuzzing.** On the new `main`, only `governance` and `restrictions` keep their 24 h. A campaign on the other 34 targets is running ([[M4 Release-Gate Evidence Matrix]]).
+- **One failure on `main` looked into.** `real-mcp` failed at `f84cfe2` ([51296099785](https://github.com/Marioiubas/sandbox/actions/runs/51296099785)): `api.github.com` resolved to a loopback address on that runner, and the broker refused it (`loopback_addr`), as it should. PR 17 had not changed name resolution. The same job passed the day before and again at `73073e4`, which contains the same resolver. We take it for a fault of that runner; the log does not show which component gave the wrong answer.

@@ -4,7 +4,7 @@ aliases: ["ADR-074", "Phase 18", "hard isolation prototype", "gVisor prototype",
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/isolation, topic/evaluation, invariant/i2, invariant/i8, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-22
 updated: 2026-12-23
@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/backends/gvisor/", "code/crates/launcher/src/ba
 
 ## Status
 
-**Accepted by the owner (2026-12-23).** Proposed 2026-12-22. Phase 18 of the roadmap, a research prototype on branch `phase18-hard-isolation` (PR 21, draft); the status becomes `built` when it merges. Neither tier ships. Acceptance covers this design and its recommendation. It is not the external review below, and it does not allow a release.
+**Accepted by the owner (2026-12-23).** Proposed 2026-12-22. Phase 18 of the roadmap, a research prototype, merged to `main` on 2026-12-23 (PR 21, `85c9e4e`). `built` means the prototype exists on `main` behind a build feature that is off by default. Neither tier ships. Acceptance covers this design and its recommendation. It is not the external review below, and it does not allow a release.
 
 ## Context
 
@@ -185,3 +185,4 @@ What they say:
 - 2026-12-22, second CI run ([51139180717](https://github.com/Marioiubas/sandbox/actions/runs/51139180717), `3358b85`): every PR check passes, including `tiers`. No comparison check fails on any tier. Conformance on gVisor: 131 passes and the 4 known differences.
 - 2026-12-22, macOS 26, default build: the workspace suite passes (634 passed, 2 ignored).
 - 2026-12-23: the owner accepted this ADR.
+- 2026-12-23: merged (PR 21, `85c9e4e`) at the owner's request; `main` had exactly the tree CI had tested (`6cce724`). The external review is still open, and release builds are still checked to contain neither prototype.

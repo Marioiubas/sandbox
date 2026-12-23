@@ -23,7 +23,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | 2026-12-23: 24 h on each of the eight newest parsers counted on `main` since PR 20 merged (see E1 below); the other 27 targets are still short. State before that: `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | 2026-12-23: on `main` since PR 23 merged, only `governance` and `restrictions` count 24 h; the other 34 targets are short, and a campaign on all of them is running (see E1 below). State before that: `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
 | E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run; the new surfaces are tested but not yet rows in [[Conformance Probe Matrix]] | build |
 | E3 latency | no | met, one item documented | added wall-clock per task needs L3 | follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
@@ -66,13 +66,15 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | receipt | 24.0 | 18.5 |
 | restrictions | 24.0 | 14.6 |
 
-- **These hours count only for the code they ran on.** `hours.py report` counts them on `main` since PR 20 was merged (checked at `73073e4`), and at PR 21. Any later change to a crate or package a target reaches makes them stale again.
-- **At PR 23 (Phase 18b) only `governance` and `restrictions` keep them.** The other six reach `execspec`, which gained the workspace copy, the tier names and new limits there, and the `exec_request` target changed too. They need a new campaign, or a written rationale, once that code is settled. The microVM wire target is new and has no hours.
+- **These hours count only for the code they ran on.** `hours.py report` counted all eight on `main` at `73073e4` (PR 20) and `85c9e4e` (PR 21). Any later change to a crate or package a target reaches makes them stale again.
+- **Since PR 23 (Phase 18b, `73c0caf`) only `governance` and `restrictions` keep them on `main`.** The other six reach `execspec`, which gained the workspace copy, the tier names and new limits there, and the `exec_request` target changed too. They need a new campaign, which is running. The microVM wire target is new and has no hours yet.
 - **CPU hours are lower**, because eight fuzzers shared the computer with other work. The nightly figures are wall hours too, so the two can be compared.
 - **One slice was thrown out.** `capability` task 107 ended with a libFuzzer timeout at 20:28 on 2026-12-22, while the computer was running out of memory. Its 9-byte input replays in 4 ms on the same binary. We judged it not a defect of the parser; its hour is not counted, and another was run instead. A reviewer may want to check that call.
 - **The run stopped twice** (12:29 and 20:30 on 2026-12-22, disk nearly full) and was resumed each time.
 - **An earlier run found a real defect**: `exec_request` crashed on `c4f3c9c` (JSON floats changed on a round trip). It is fixed in `2e40b8a`, and that run's hours are not used.
 - **E1 stays short.** The other targets were not in this campaign and still lack attributable hours or a rationale.
+
+**Campaign in progress (started 2026-12-23): 24 h on each of the other 34 targets.** Bundle `f251c045b8ca`, built from `4c664d4`, whose tree `main` has at `73c0caf`; 8 at a time on the owner's Mac. Nothing from it is counted until its records are imported into the ledger. A merge that changes code these targets reach makes the hours stale.
 
 **The 2026-12-23 `graphql` finding** was a defect in the fuzz target's oracle, not in the product.
 - Its check said that only a repository read may name a node. Every write names one (ADR-035), so the target aborted on any valid mutation. A smoke test hit it at once, on a corpus input from 2026-09-25.
