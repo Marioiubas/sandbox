@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-20
+updated: 2026-12-22
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -876,6 +876,23 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Fixtures.** Seven synthetic ones added to the shared restrictions-v2 contract: four for deny precedence (one positive), three for unavailable authorities. The 38 existing fixtures regenerate byte-for-byte unchanged. 45 now run end to end in `m5_composition`.
 - **Not done.** The joint review by AegisQ, IntelligenceOS and CodeProof. Transformation enforcement stays gated.
 - **Phase 15.** PR 18 passed CI on Linux and macOS; the macOS 26 failure on its first run was a timing flake in `m6_console`, fixed.
+
+### 2026-12-21: Phase 17, fuzzing hours attributed to the code they exercised (ADR-073)
+
+- **Finding.** The nightly per-target totals (126-166 h) never reset, so they counted hours run on older code. Rebuilt a per-run ledger from 65 retained nightly runs (1,769 records, about 3,473 h). Counted only runs whose commit shares the target's current fingerprint (the target, plus the crates and packages it reaches in the fuzz lockfile). Result at `origin/main` `f489c66`: **74 h in all, no target at 24 h**. E1 carry-over needs per-target rationales by a person; the matrix now says so.
+- **Built.**
+  - `eval/campaigns/hours.py` (`fetch`, `report`; carry-over only from a person's entry);
+  - `test_hours.py` (10 tests, run in CI); negative control: without the dependency walk, 2 fail;
+  - the committed ledger;
+  - the `allows_host` oracle in the `restrictions` fuzz target (60 s local, clean).
+- **Chronos.** The lease counterexamples are mapped: the host-enforceable ones (`rule+fences-only`, revival) to `m15_leases` tests; `early-reassign`, `skew-beyond-bound` and the unchecked receiver are outside the host.
+- **Not done.** 24 h campaigns (owner compute), CodeProof regression evidence, the rationales themselves.
+- **Phase 16.** PR 19 CI green.
+- **CI flake fixed (2026-12-22).** `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` failed once on Ubuntu 24.04 with an empty probe result. The probe's redirection created `probed-pb` before the attempt ran, so the test could read it too early. The placeholder was not breached. The result is now renamed into place (tight poll: old script empty 60/60, new `denied` 60/60).
+- **Local campaign (2026-12-22).** `soak.py` started 24 h per target on the owner's Mac for the 8 newest parsers, bundle `1e39bd08`, commit `c4f3c9c`. Results are not in yet.
+- **Fuzz finding fixed (2026-12-22).** The campaign crashed `exec_request` after 27 minutes: floats in opaque JSON drifted by one step on a round trip. Fixed with `serde_json`'s `float_roundtrip`; nothing was widened ([[M4 Release-Gate Evidence Matrix]]). The first campaign was stopped after 29 minutes, because its binaries predate the fix, and restarted.
+- **Fingerprint gap fixed.** `hours.py` now sees feature choices in the root manifest ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]).
+- **Local campaign finished (2026-12-23).** 24 clean wall hours on each of the eight newest parsers at `2e40b8a`, no finding; 280 slices imported with the new `hours.py import`. They count at PR 20 and PR 21 only. One `capability` slice was thrown out as a timeout caused by the computer running out of memory ([[M4 Release-Gate Evidence Matrix]]).
 
 ### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
 

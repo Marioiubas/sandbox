@@ -258,3 +258,19 @@ fn leases_are_bounded() {
     assert_eq!(past_not_after.unwrap_err().reason, FailureReason::Expired);
     assert!(leased(Some(3), "30".into()).is_err(), "not a time");
 }
+
+/// Found by the `exec_request` fuzz target (2026-12-22): without serde_json's
+/// `float_roundtrip`, this integer (too large for u64, so kept as a float)
+/// changed by one step each time an opaque `restrictions` object was written
+/// and read again.
+#[test]
+fn opaque_floats_survive_a_round_trip() {
+    let n = format!("{}2{}", "3".repeat(11), "3".repeat(95));
+    let text = serde_json::to_string(&req()).unwrap();
+    let text = format!(r#"{},"restrictions":{{"n":{n}}}}}"#, text.strip_suffix('}').unwrap());
+    let first = ExecutionRequest::parse(text.as_bytes()).unwrap();
+    let again = ExecutionRequest::parse(&serde_json::to_vec(&first).unwrap()).unwrap();
+    assert_eq!(again, first);
+    let want: f64 = n.parse().unwrap();
+    assert_eq!(first.restrictions.unwrap()["n"].as_f64(), Some(want), "read as the nearest float");
+}

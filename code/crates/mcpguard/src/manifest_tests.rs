@@ -110,3 +110,14 @@ proptest! {
         prop_assert_eq!(a.sha256 == b.sha256, text == other);
     }
 }
+
+proptest! {
+    /// A pinned manifest is stored as JSON and read back: any float a tool's
+    /// schema holds must come back the same, or its digest would change.
+    #[test]
+    fn digests_survive_storage_with_floats(digits in "[1-9][0-9]{0,110}", exp in -300i32..180) {
+        let v: Value = serde_json::from_str(&format!(r#"{{"maximum":{digits}e{exp}}}"#)).unwrap();
+        let stored: Value = serde_json::from_str(&serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        prop_assert_eq!(digest(&stored), digest(&v));
+    }
+}

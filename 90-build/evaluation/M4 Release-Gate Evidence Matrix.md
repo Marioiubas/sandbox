@@ -7,8 +7,8 @@ tags: [sandbox/build, eval, topic/evaluation, topic/supply-chain, milestone/m4]
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
-summary: "The current evidence for each M4 release gate (E1-E9), including the parsers and interfaces added after the milestone was written (exec contract, restriction overlay, MCP tool rules, evidence export). As of 2026-12-20, M4 is NOT met: hard gates E6 and E7 have not started, E2 lacks category 12, E9 lacks notarisation and a published release, and E1 is short on two targets."
+updated: 2026-12-23
+summary: "The current evidence for each M4 release gate (E1-E9), including the parsers and interfaces added after the milestone was written (exec contract, restriction overlay, MCP tool rules, evidence export). As of 2026-12-20, M4 is NOT met: hard gates E6 and E7 have not started, E2 lacks category 12, E9 lacks notarisation and a published release, and E1 is short: on 2026-12-21 per-commit attribution (ADR-073) found at most 14 attributable hours per target on current main, so every 24 h row needs a coverage rationale."
 related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[External Security Review Package]]"]
 sources: []
 ---
@@ -23,7 +23,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | 2026-12-23: 24 h on each of the eight newest parsers at the code of PR 20, which is not on `main` yet (see E1 below); the other targets are still short. State before that: `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
 | E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run; the new surfaces are tested but not yet rows in [[Conformance Probe Matrix]] | build |
 | E3 latency | no | met, one item documented | added wall-clock per task needs L3 | follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
@@ -49,6 +49,30 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 | audit_proofs (new) | 0 | **no** | tree-head, inclusion and consistency parsers and the RFC 9162 verifiers ([[ADR-067 Merkle Proofs over the Audit Log]]); 60 s local smoke clean (3.4M runs) |
 | receipt (new) | 0 | **no** | receipt and checkpoint parsers ([[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]); 60 s local smoke clean (5.75M runs); 2026-12-20 local 15 min × 3 workers clean, no crash artifacts (does not count toward 24 h) |
 
+**Attribution by commit (2026-12-21, [[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]).** The totals above are running sums that never reset, so they include hours run on older code. `eval/campaigns/hours.py` rebuilt a per-run ledger from the 65 retained nightly runs and counted, at `origin/main` `f489c66`, only hours whose commit has the target's current fingerprint: the target, plus every crate and package it reaches in the fuzz lockfile.
+- **Result: 74 h counted across all targets; none reaches 24 h.** Most hours ran on `2661951` (October) and `1893840` (2026-12-15). Since then `audit`, `policy`, `l7`, `execspec` and `creds` changed, and the serde, tokio, rusqlite and rustls packages moved.
+- **Until a person writes a coverage rationale per target against the listed changes, the "yes" rows above are not supported by attributable evidence.** E1 stays **short**. The tool does not write rationales and does not decide; this note records it.
+
+**Local campaign (2026-12-22 to 2026-12-23): 24 h on each of the eight newest parsers, no finding.** `soak.py` ran bundle `b478a05d49e6`, built from `2e40b8a` (branch of PR 20), on the owner's Mac. The 280 one-hour slices are in `eval/campaigns/ledger/local-soak.jsonl`.
+
+| Target | Clean wall hours | CPU hours |
+|---|---|---|
+| accelerators | 24.0 | 21.2 |
+| audit_proofs | 24.0 | 21.2 |
+| capability | 24.0 | 21.3 |
+| data_policy | 24.0 | 17.5 |
+| exec_request | 24.0 | 15.4 |
+| governance | 24.0 | 21.3 |
+| receipt | 24.0 | 18.5 |
+| restrictions | 24.0 | 14.6 |
+
+- **These hours count only for the code they ran on.** `hours.py report` counts them at PR 20 and PR 21. On `main` they count for nothing until PR 20 is merged. Any later change to a crate or package a target reaches makes them stale again.
+- **CPU hours are lower**, because eight fuzzers shared the computer with other work. The nightly figures are wall hours too, so the two can be compared.
+- **One slice was thrown out.** `capability` task 107 ended with a libFuzzer timeout at 20:28 on 2026-12-22, while the computer was running out of memory. Its 9-byte input replays in 4 ms on the same binary. We judged it not a defect of the parser; its hour is not counted, and another was run instead. A reviewer may want to check that call.
+- **The run stopped twice** (12:29 and 20:30 on 2026-12-22, disk nearly full) and was resumed each time.
+- **An earlier run found a real defect**: `exec_request` crashed on `c4f3c9c` (JSON floats changed on a round trip). It is fixed in `2e40b8a`, and that run's hours are not used.
+- **E1 stays short.** The other targets were not in this campaign and still lack attributable hours or a rationale.
+
 **The 2026-12-15 `sentinel` finding** (run 49653632051) was a defect in the fuzz target's oracle, not in the product.
 - The oracle counted overlapping occurrences of the sentinel.
 - A sentinel whose value ends in the same character it starts with overlaps itself by one byte, so the oracle expected 171 swaps where 170 non-overlapping ones exist.
@@ -58,6 +82,12 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 **Coverage rationale for keeping `sentinel`'s hours.** The product code under the target (`Sentinels::swap`, `find_any`) did not change. Only the assertion did, and it became strictly more accurate. The 136 h exercised the same product code, so they still count, but the gate also needs a clean night with the corrected oracle.
 
 `exec_request` and `restrictions` get no such rationale. Their parsing surface is new or changed, so their hours start from zero.
+
+**The 2026-12-22 `exec_request` finding** (local campaign, commit `c4f3c9c`, after 1,603 s) is a real defect, fixed the same day.
+- **Cause.** `serde_json` parses floats fast and not exactly by default. A number too large for u64 inside the opaque `restrictions` object moved by one float step when the request was written and read again.
+- **Reach.** It widened nothing: the overlay schema has no float fields, so such a request is refused. The same drift reached pinned MCP manifests and tool-call arguments. The broker hashes, shows for approval and forwards one parsed value, so a call could not differ from what was approved, but its last digit could differ from what the agent sent.
+- **Fix.** `serde_json`'s `float_roundtrip` feature, workspace-wide. Tests: `execspec::tests::opaque_floats_survive_a_round_trip` (the fuzzer's number) and `mcpguard::manifest::tests::digests_survive_storage_with_floats`; both fail without it.
+- **Hours.** Every target that reaches `serde_json` was rebuilt, so its earlier hours are stale. `hours.py` did not see this kind of change and now does (ADR-073).
 
 **Changed since the milestone was written.** The TLS provider moved from ring to aws-lc-rs on 2026-12-14 (ADR-054). No fuzz target parses TLS records; rustls does, and the broker's `sni` target parses the ClientHello before rustls, and that code is unchanged.
 
@@ -145,3 +175,5 @@ The code they describe is built and tested with fakes, as each note's build log 
 - 2026-12-21: Phase 12 — new `audit_proofs` target (0 h).
 - 2026-12-21: Phase 13 — `exec_request` gains the ADR-068 `fence` field and its bounds oracle; its hours restart (no coverage rationale is claimed).
 - 2026-12-20: local 15-minute, 3-worker runs of `restrictions`, `receipt` and `accelerators` (Apple M4): all clean, no crash artifacts. Per-target run counts were not kept, because the concurrent runs shared worker log names. These runs do not count toward the 24 h gate.
+- 2026-12-21: Phase 17 — per-commit attribution of nightly hours ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]): 74 h on current fingerprints; the 24 h rows need per-target rationales. `restrictions` gains the `allows_host` oracle (ADR-072); its hours restart.
+- 2026-12-22: local 24 h campaign started (`soak.py`, 8 newest parsers). It found the `exec_request` float drift after 27 minutes; fixed, and the campaign restarted from the fixed commit.

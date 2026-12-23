@@ -117,7 +117,10 @@ impl Lab {
 }
 
 /// An attempt whose lease nobody renews ends when it lapses, reported
-/// `expired`/`lease_expired`, and nothing of it runs afterwards.
+/// `expired`/`lease_expired`, and nothing of it runs afterwards. This is
+/// the host's half of ADR-071 that the Chronos model's `rule+fences-only`
+/// counterexamples break when the host does not end lapsed attempts
+/// (regression mapping: ADR-073).
 #[test]
 fn an_unrenewed_lease_ends_the_attempt() {
     let lab = Lab::new();

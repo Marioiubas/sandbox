@@ -33,6 +33,12 @@ jobs:
           python3 -I docs/contracts/restrictions-v2/reference/fixtures.py
           git diff --exit-code -- docs/contracts/restrictions-v2/fixtures
           python3 -I docs/contracts/restrictions-v2/reference/check_schemas.py
+      - name: fuzz-hours attribution (ADR-073)
+        # Hours count only on the code a target exercises; the ledger tool
+        # is tested on a synthetic repository (standard library only).
+        run: |
+          python3 -I eval/campaigns/test_hours.py
+          python3 -I eval/campaigns/test_soak.py
 
   supply-chain:
     # Risk R14: RustSec advisories, licenses, sources and bans on every push.
