@@ -24,6 +24,8 @@ pub struct Ending {
     pub revoked: bool,
     /// What ended it was a newer attempt's fence (ADR-068).
     pub superseded: bool,
+    /// Its scheduler's lease lapsed without renewal (ADR-071).
+    pub lease_lapsed: bool,
     /// What its cgroup recorded, when it had aggregate limits (ADR-056).
     pub usage: Option<launcher::cgroup::Usage>,
 }
@@ -47,6 +49,10 @@ pub fn result(
             failure(FailureReason::Revoked, "revoked: its capability, session, workload or attempt".into()),
         ),
         Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
+        Some(State::Expired) if end.lease_lapsed => (
+            State::Expired,
+            failure(FailureReason::LeaseExpired, "the scheduler's lease lapsed without renewal".into()),
+        ),
         Some(s @ (State::TimedOut | State::Expired)) => {
             (s, failure(FailureReason::Deadline, "the deadline passed".into()))
         }

@@ -28,6 +28,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 12 | Verifiable audit: Merkle proofs over the audit log | ADR-067 | built (merged, PR 14); heads and proofs unsigned until G-CRYPTO | [contracts/receipt-v1](contracts/receipt-v1/README.md), "Merkle proofs" |
 | 13 | Attempt fencing for scheduled workloads | ADR-068, ADR-069 | built (merged, PR 15; shared Linux placeholders, PR 16); opt-in per request, per host | [contracts/execution-v1](contracts/execution-v1/README.md), "Attempt fencing" |
 | 14 | Crash-safe filesystem and session recovery | ADR-070 | proposal (PR 17, draft) | ADR-070 "Residual windows"; `launcher::placeholders` |
+| 15 | Cross-host fencing: expiring leases the host enforces; per-host exclusion kept apart from the scheduler's cluster-wide authority | ADR-071 | proposal (stacked on PR 17, draft); ComputeMesh and Chronos sides are draft PRs awaiting their owners | [contracts/execution-v1](contracts/execution-v1/README.md) "Leases across hosts" |
 
 ## Roadmap deliverables
 

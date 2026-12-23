@@ -60,6 +60,9 @@ pub mod bounds {
     pub const MAX_FENCE: u64 = 1 << 53;
     /// A fenced request starts within 7 days; a fence is held that long.
     pub const FENCE_HORIZON_SECS: i64 = 7 * 24 * 3600;
+    /// A lease runs at most this long past the moment it is granted or
+    /// renewed (ADR-071).
+    pub const MAX_LEASE_SECS: i64 = 300;
 }
 
 /// Where a workload runs. A host runs only the tiers it reports; a request
@@ -238,6 +241,12 @@ pub struct ExecutionRequest {
     /// refused `superseded`, and a running attempt with a lower one ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fence: Option<u64>,
+    /// When the scheduler's lease on this attempt lapses, unless renewed
+    /// (ADR-071; unix seconds, requires `fence`). The broker ends the
+    /// attempt then, `expired`/`lease_expired`: the scheduler's authority
+    /// may hand the workload to another host once the lease has lapsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease_expires_at: Option<i64>,
 }
 
 impl ExecutionRequest {
@@ -336,6 +345,8 @@ pub enum FailureReason {
     /// A newer attempt of the workload holds its fence (ADR-068): refused
     /// at admission, or ended while it ran.
     Superseded,
+    /// The scheduler's lease lapsed without renewal (ADR-071).
+    LeaseExpired,
     NonzeroExit,
     Signalled,
     Deadline,

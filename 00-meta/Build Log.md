@@ -860,6 +860,15 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **PR.** PR 17 stays a draft.
 - **CI finding.** On Ubuntu 24.04 the mount scan could not read a running sandbox's `mountinfo`. Recovery now relies on the sandboxes' arguments under the sessions directory (`sandboxes_alive`), with positive and negative controls on Linux. Mounts are supplementary.
 
+### 2026-12-21: Phase 15, expiring leases for cross-host fencing (ADR-071)
+
+- **Why.** Fences (ADR-068) are per host. ComputeMesh documents that in a half-open partition one task can run on two machines. Only the scheduler knows which host holds a workload, but the host can stop on time if the scheduler's authority is a lease that expires.
+- **Built (Sandbox side).** A fenced `broker.exec/v1` request may carry `lease_expires_at` (at most 300 s ahead). `broker renew` extends it while the scheduler can reach the host. The broker ends an attempt whose lease lapsed (`expired`/`lease_expired`), checked on the wall clock every 250 ms. Renewals are audited (`lease.renewed`). Feature `leases/v1`. The contract README states the scheduler's rule: reassign only after the old lease plus clock skew plus teardown.
+- **Tests.** `execspec::tests::leases_are_bounded`, three `brokerd::lease` unit tests, `m15_leases` (2 end-to-end tests), and the fuzz target's lease assertion. Negative control: with the lease check disabled, `m15_leases::an_unrenewed_lease_ends_the_attempt` fails.
+- **Results (macOS 26).** Full workspace suite passes, clippy and fmt clean, `exec_request` fuzz smoke clean (7,387,436 runs in 61 s).
+- **Also.** CI on PR 17 found that a running sandbox's `mountinfo` is unreadable on Ubuntu 24.04. Recovery now relies on sandbox arguments (ADR-070).
+- **Cross-repository.** ComputeMesh (send the fence and a lease, renew on heartbeats) and Chronos (a two-host model of the lease rule) are separate draft PRs for their owners. Nothing in either is merged.
+
 ### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
 
 - **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers.

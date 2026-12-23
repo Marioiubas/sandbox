@@ -9,7 +9,7 @@ confidence: medium
 created: 2026-12-21
 updated: 2026-12-21
 summary: "Roadmap Phase 13. An optional fence (a scheduler's fencing token, 1 to 2^53) on broker.exec/v1 requests. Per workload the broker keeps the highest fence a start consumed: an equal or lower fence, or none once the workload is fenced, is refused superseded; a running attempt with a lower fence is ended and reported cancelled/superseded, and the newer launches only once it is torn down. Fences are held 7 days, and a fenced request's not_after is at most 7 days ahead. Closes the Chronos model's H1 (stale retry after a revocation expires) and H3 (two attempts both run) for schedulers that opt in. Feature fencing/v1. broker doctor reports an unreadable revocation or fence record."
-related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[MOC Decisions]]"]
+related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[MOC Decisions]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]"]
 sources: []
 superseded_by:
 code: ["code/crates/brokerd/src/fence.rs", "code/crates/brokerd/src/state_file.rs", "code/crates/execspec/src/validate.rs", "code/crates/broker-cli/src/cmd/doctor.rs", "code/tests/conformance/tests/m13_fencing.rs"]
@@ -62,7 +62,7 @@ The record is `fences.json` in the broker's state directory, outside every sandb
 ## Honest limits
 
 - **Opt-in.** A scheduler that sends no `fence` keeps today's behaviour, H1 and H3 included.
-- **Per host.** Marks are kept by one broker. A scheduler that may send one workload to two hosts must fence across hosts itself.
+- **Per host.** Marks are kept by one broker. A scheduler that may send one workload to two hosts must fence across hosts itself. [[ADR-071 Expiring Leases for Cross-Host Fencing]] gives it the means: expiring leases the host enforces.
 - **Exclusion is per daemon.** The newer attempt waits for the older one's teardown on the same broker daemon. An attempt left running by a daemon that crashed is swept at the next daemon's start (ADR-063), before anything launches.
 - **The horizon is a contract.** A scheduler that issues a fenced request more than 7 days before its `not_after` can see a stale request outlive its mark.
 - **The model.** The Chronos lifecycle model (Chronos ADR-0055) still awaits its owner's acceptance, and its predictions do not include fences. `m8_lifecycle` still agrees with them because its scenarios send no fence. A fenced configuration for the model is a question for its owner.

@@ -5432,5 +5432,29 @@
       "placeholder recovery"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-071 Expiring Leases for Cross-Host Fencing.md",
+    "title": "ADR-071 Expiring Leases for Cross-Host Fencing",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Phase 15: a fenced exec request may carry lease_expires_at (at most 300 s ahead), renewed with broker renew; the broker ends an attempt whose lease lapsed (expired/lease_expired); per-host exclusion stays the broker's, cluster-wide authority the scheduler's, whose rule is to reassign only after the old lease plus clock skew and teardown; external effects check fences themselves.",
+    "links_to": [
+      "ADR-068 Attempt Fencing for Scheduled Workloads",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-063 Lifecycle Races Found by the Chronos Model",
+      "Threat Model Non-Goals",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-071",
+      "Phase 15",
+      "leases/v1",
+      "lease_expired",
+      "broker renew",
+      "cross-host fencing"
+    ],
+    "sources": []
   }
 ]

@@ -59,6 +59,9 @@ pub enum EventKind {
     /// workload or attempt (ADR-061).
     #[serde(rename = "session.revoked")]
     SessionRevoked,
+    /// A scheduler renewed the lease of a running fenced attempt (ADR-071).
+    #[serde(rename = "lease.renewed")]
+    LeaseRenewed,
 }
 
 impl EventKind {
@@ -82,6 +85,7 @@ impl EventKind {
             EventKind::CapabilityRevoked => "capability.revoked",
             EventKind::ApprovalDenied => "approval.denied",
             EventKind::SessionRevoked => "session.revoked",
+            EventKind::LeaseRenewed => "lease.renewed",
         }
     }
 }

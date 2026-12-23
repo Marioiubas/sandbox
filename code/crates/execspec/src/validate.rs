@@ -186,6 +186,20 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
             return Err(Invalid::new("a fenced request's not_after is at most 7 days ahead"));
         }
     }
+    if let Some(at) = r.lease_expires_at {
+        if r.fence.is_none() {
+            return Err(Invalid::new("lease_expires_at needs a fence"));
+        }
+        if at <= now || at > now.saturating_add(bounds::MAX_LEASE_SECS) || at > r.not_after {
+            return Err(Invalid::with(
+                FailureReason::Expired,
+                format!(
+                    "lease_expires_at is after now, at most {}s ahead and not after not_after",
+                    bounds::MAX_LEASE_SECS
+                ),
+            ));
+        }
+    }
     if r.cancellation.grace_secs > 300 {
         return Err(Invalid::new("cancellation.grace_secs is at most 300"));
     }

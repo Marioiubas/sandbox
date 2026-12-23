@@ -2,7 +2,9 @@
 //! parses re-serialises to an equal request; whatever validates names only
 //! paths inside its workspace; the effective-policy identity of a valid
 //! request does not depend on the order of its grants (ADR-055); a valid
-//! fence is 1 to 2^53 on a request that starts within the horizon (ADR-068).
+//! fence is 1 to 2^53 on a request that starts within the horizon (ADR-068);
+//! a valid lease has a fence, is ahead of now by at most 300 s and is not
+//! after `not_after` (ADR-071).
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
@@ -16,6 +18,9 @@ fuzz_target!(|data: &[u8]| {
         }
         assert!(r.fence.is_none_or(|f| {
             (1..=execspec::bounds::MAX_FENCE).contains(&f) && r.not_after <= execspec::bounds::FENCE_HORIZON_SECS
+        }));
+        assert!(r.lease_expires_at.is_none_or(|at| {
+            r.fence.is_some() && at > 0 && at <= execspec::bounds::MAX_LEASE_SECS && at <= r.not_after
         }));
         // ADR-055 bindings, when present, are digests (or `none`), and the
         // identity of a valid request is deterministic and order-free.

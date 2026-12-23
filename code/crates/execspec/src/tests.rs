@@ -230,3 +230,31 @@ fn fences_are_bounded() {
     // Unfenced requests keep any horizon.
     with(|v| v["not_after"] = (NOW + 10 * bounds::FENCE_HORIZON_SECS).into()).unwrap();
 }
+
+/// ADR-071: a lease needs a fence, is in the future, at most 300 s ahead,
+/// and not after `not_after`.
+#[test]
+fn leases_are_bounded() {
+    let leased = |fence: Option<u64>, lease: serde_json::Value| {
+        with(|v| {
+            if let Some(f) = fence {
+                v["fence"] = f.into();
+            }
+            v["lease_expires_at"] = lease;
+            v["not_after"] = (NOW + 3600).into();
+        })
+    };
+    assert_eq!(leased(Some(3), (NOW + 30).into()).unwrap().lease_expires_at, Some(NOW + 30));
+    leased(Some(3), (NOW + bounds::MAX_LEASE_SECS).into()).unwrap();
+    assert_eq!(leased(None, (NOW + 30).into()).unwrap_err().reason, FailureReason::InvalidRequest);
+    for at in [NOW, NOW - 1, NOW + bounds::MAX_LEASE_SECS + 1] {
+        assert_eq!(leased(Some(3), at.into()).unwrap_err().reason, FailureReason::Expired, "{at}");
+    }
+    let past_not_after = with(|v| {
+        v["fence"] = 3.into();
+        v["not_after"] = (NOW + 20).into();
+        v["lease_expires_at"] = (NOW + 21).into();
+    });
+    assert_eq!(past_not_after.unwrap_err().reason, FailureReason::Expired);
+    assert!(leased(Some(3), "30".into()).is_err(), "not a time");
+}

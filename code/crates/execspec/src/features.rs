@@ -33,8 +33,11 @@ pub const GOVERNANCE: &str = "governance/v1";
 pub const AUDIT_PROOFS: &str = "audit_proofs/v1";
 /// `fence` on a request: attempt fencing, the `superseded` reason (ADR-068).
 pub const FENCING: &str = "fencing/v1";
+/// `lease_expires_at` on a fenced request, `broker renew`, and the
+/// `lease_expired` reason (ADR-071).
+pub const LEASES: &str = "leases/v1";
 /// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 11] = [
+pub const ALL: [&str; 12] = [
     EFFECTIVE_POLICY,
     CAPABILITY,
     RESTRICTIONS_V2,
@@ -46,4 +49,5 @@ pub const ALL: [&str; 11] = [
     GOVERNANCE,
     AUDIT_PROOFS,
     FENCING,
+    LEASES,
 ];
