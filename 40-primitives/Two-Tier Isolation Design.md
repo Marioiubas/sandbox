@@ -9,7 +9,7 @@ status: proposal
 confidence: medium
 milestone: M0
 created: 2026-09-24
-updated: 2026-12-22
+updated: 2026-12-23
 related: ["[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Seatbelt]]", "[[bubblewrap]]", "[[Landlock]]", "[[Firecracker]]", "[[Apple Virtualization Framework]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[MCP Guard]]", "[[Wasmtime and WASI]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[seccomp-bpf]]", "[[Cloud Hypervisor]]", "[[Container Runtimes and Escape History]]", "[[Topology-Forced Egress]]", "[[Just-in-Time Credential Minting]]", "[[I1 No Secrets in the Sandbox]]", "[[I8 No Flag Disables Isolation]]", "[[I2 Fail-Closed Launch]]", "[[MVP Plan]]", "[[Core Trait Contracts]]", "[[SandboxEscapeBench]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]"]
 ---
 
@@ -122,3 +122,4 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 
 - 2026-12-20: tier selection for `broker exec` made exact and backend-driven ([[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]). Hard-tier candidates measured ([[Isolation Tier Measurements]]). Status stays `proposal`: the hard tier itself is not built.
 - 2026-12-22: both hard-tier candidates prototyped behind `broker.exec/v1` ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]). Status stays `proposal`: neither ships.
+- 2026-12-23: both prototypes merged to `main` behind build features that are off by default (PR 21, PR 23; [[ADR-075 Jailed Firecracker on a Copied Workspace]]). Status stays `proposal`: neither ships.
