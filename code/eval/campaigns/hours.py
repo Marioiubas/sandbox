@@ -13,7 +13,14 @@ the target exercises now, unless a coverage rationale carries them over.
       duplicates). Logs expire (90 days on public repositories), so fetch at
       least that often and commit the ledger.
 
-  hours.py report --ledger FILE [--at REV] [--carry FILE] [--json]
+  hours.py import DIR --bundle BUNDLE --ledger FILE
+      Merge the task records of a campaign run elsewhere (`soak.py`, or
+      `cmesh fetch`) into FILE, under the commit BUNDLE was built from. Only
+      records of exactly these binaries are taken, and a bundle built from
+      uncommitted changes is refused: no commit describes it. Tasks that
+      crashed or ended abnormally are kept, so that `report` shows them.
+
+  hours.py report --ledger FILE [--ledger FILE ...] [--at REV] [--carry FILE] [--json]
       For each fuzz target at REV (default HEAD): the clean seconds from runs
       whose commit has the same fingerprint for that target as REV, the
       seconds on other fingerprints (stale), and every non-zero exit on the
@@ -43,8 +50,12 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import campaign  # noqa: E402
+
 CODE = os.path.dirname(os.path.dirname(HERE))
 GATE_SECONDS = 24 * 3600
 RUN_LINE = re.compile(r"\b([a-z0-9_]+): (\d+) s this run \(exit (\d+)\)")
@@ -182,7 +193,7 @@ def load(path):
 def save(path, records):
     uniq = {(r["run"], r["target"]): r for r in records}
     with open(path, "w", encoding="utf-8") as f:
-        for k in sorted(uniq):
+        for k in sorted(uniq, key=lambda k: (str(k[0]), k[1])):
             f.write(json.dumps(uniq[k], sort_keys=True) + "\n")
 
 
@@ -207,6 +218,35 @@ def fetch(args):
             added += 1
     save(args.ledger, have)
     print(f"{added} records added, {len(have)} in {args.ledger}")
+
+
+def task_records(fetched, bundle):
+    """(ledger records, records of other binaries) from a campaign's tasks."""
+    manifest, digest = campaign.load_bundle(bundle)
+    if manifest["dirty"]:
+        raise SystemExit("the bundle was built from uncommitted changes: its hours belong to no commit")
+    out, foreign = [], 0
+    for path, r in campaign.records(fetched):
+        t = r.get("target")
+        if r.get("bundle") != digest or t not in manifest["targets"] or r.get("binary_sha256") != manifest["targets"][t]:
+            foreign += 1
+            continue
+        bad = r.get("exit") != 0 or r.get("crashes", 0) > 0
+        out.append({"run": f"{digest[:12]}-{r['task']}", "sha": manifest["commit"],
+                    "date": time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(path))),
+                    "target": t, "seconds": int(r["seconds"]), "exit": (r.get("exit") or 1) if bad else 0})
+    return out, foreign
+
+
+def import_tasks(args):
+    new, foreign = task_records(args.fetched, args.bundle)
+    save(args.ledger, load(args.ledger) + new)
+    print(f"{len(new)} records of this bundle, {sum(r['exit'] != 0 for r in new)} of them not clean; "
+          f"{foreign} of other binaries left out; {len(load(args.ledger))} in {args.ledger}")
+    # soak.py moves slices it does not count beside its results.
+    aside = len(list(campaign.records(os.path.join(args.fetched, os.pardir, "rejected"))))
+    if aside:
+        print(f"{aside} rejected slices beside {args.fetched} were not imported: say why in the evidence note")
 
 
 def changed(repo, old, new):
@@ -256,16 +296,22 @@ def main():
     f.add_argument("--workflow", default="fuzz-nightly.yml")
     f.add_argument("--limit", type=int, default=200)
     f.add_argument("--ledger", required=True)
+    i = sub.add_parser("import")
+    i.add_argument("fetched")
+    i.add_argument("--bundle", required=True)
+    i.add_argument("--ledger", required=True)
     r = sub.add_parser("report")
-    r.add_argument("--ledger", required=True)
+    r.add_argument("--ledger", required=True, action="append")
     r.add_argument("--at", default="HEAD")
     r.add_argument("--carry")
     r.add_argument("--json", action="store_true")
     a = p.parse_args()
     if a.cmd == "fetch":
         return fetch(a)
+    if a.cmd == "import":
+        return import_tasks(a)
     carry = json.load(open(a.carry, encoding="utf-8")) if a.carry else []
-    rep = report(load(a.ledger), Repo(), a.at, carry)
+    rep = report([r for f in a.ledger for r in load(f)], Repo(), a.at, carry)
     if a.json:
         print(json.dumps(rep, indent=2))
     else:

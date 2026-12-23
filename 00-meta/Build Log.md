@@ -892,6 +892,7 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Local campaign (2026-12-22).** `soak.py` started 24 h per target on the owner's Mac for the 8 newest parsers, bundle `1e39bd08`, commit `c4f3c9c`. Results are not in yet.
 - **Fuzz finding fixed (2026-12-22).** The campaign crashed `exec_request` after 27 minutes: floats in opaque JSON drifted by one step on a round trip. Fixed with `serde_json`'s `float_roundtrip`; nothing was widened ([[M4 Release-Gate Evidence Matrix]]). The first campaign was stopped after 29 minutes, because its binaries predate the fix, and restarted.
 - **Fingerprint gap fixed.** `hours.py` now sees feature choices in the root manifest ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]).
+- **Local campaign finished (2026-12-23).** 24 clean wall hours on each of the eight newest parsers at `2e40b8a`, no finding; 280 slices imported with the new `hours.py import`. They count at PR 20 and PR 21 only. One `capability` slice was thrown out as a timeout caused by the computer running out of memory ([[M4 Release-Gate Evidence Matrix]]).
 
 ### 2026-12-22: Phase 18, hard isolation prototypes (ADR-074)
 
@@ -932,3 +933,4 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **`m15_leases` was too tight.** Leases count whole seconds, so a 2 s renewal may lapse after little more than 1 s. It failed once on Ubuntu 24.04. With renewals slowed to 1.1 s apart the old test failed in 1 of 2 runs; the new one passes.
 - **First run on KVM** ([51162506083](https://github.com/Marioiubas/sandbox/actions/runs/51162506083)). Jail, copy, crash, limit and no-KVM checks pass. One failed: running out of memory was reported as a failed command. Fixed in the guest (overcommit). Startup p50 is 329 ms against 77 ms for the shipped tier on the same runner ([[Isolation Tier Measurements]]).
 - **Second run on KVM** ([51168681978](https://github.com/Marioiubas/sandbox/actions/runs/51168681978)): the `memory_limit` fix works and every isolation, limit and crash check passes. The new copy-cost measurement failed on a naming error in `vm_checks.py`, now fixed; it has not produced numbers yet.
+- **Fuzzing (2026-12-23).** Of the 24 h campaign on eight parsers, only the hours of `governance` and `restrictions` count on this branch: `execspec` changed here and the other six reach it ([[M4 Release-Gate Evidence Matrix]]).

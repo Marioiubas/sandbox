@@ -3,6 +3,11 @@
 
   python3 -I eval/campaigns/test_hours.py
 """
+import argparse
+import contextlib
+import hashlib
+import io
+import json
 import os
 import subprocess
 import sys
@@ -10,6 +15,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import campaign  # noqa: E402
 import hours  # noqa: E402
 
 
@@ -163,6 +169,63 @@ class Hours(unittest.TestCase):
                             ([{"target": "overlay", "from": old, "to": new, "rationale": "r", "by": "owner"}], 30 * 3600)]:
             rep = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2, carry)["targets"]}
             self.assertEqual(rep["overlay"]["carried_s"], want, carry)
+
+    def bundle(self, sha, dirty=False):
+        b = os.path.join(self.root, "bundle")
+        write(b, "bin/canon", "binary")
+        self.bin = hashlib.sha256(b"binary").hexdigest()
+        m = {"commit": sha, "dirty": dirty, "targets": {"canon": self.bin}}
+        self.digest = hashlib.sha256(campaign.canonical(m)).hexdigest()
+        write(b, "manifest.json", json.dumps(m))
+        write(b, "bundle-digest.txt", self.digest)
+        return b
+
+    def task(self, where, n, **over):
+        r = {"schema": "broker.fuzz-task/v1", "target": "canon", "task": n, "bundle": self.digest,
+             "binary_sha256": self.bin, "seconds": 13 * 3600, "exit": 0, "crashes": 0, **over}
+        write(self.root, f"run/{where}/canon.{n}.json", json.dumps(r))
+
+    def take(self, bundle, ledger):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            hours.import_tasks(argparse.Namespace(fetched=os.path.join(self.root, "run/out"), bundle=bundle, ledger=ledger))
+        return out.getvalue()
+
+    def test_imported_tasks_count_for_the_bundles_commit_only_and_once(self):
+        b, ledger = self.bundle(self.c1), os.path.join(self.root, "l.jsonl")
+        self.task("out", 0)
+        self.task("out", 1)
+        self.task("out", 2, bundle="another")
+        self.task("out", 3, binary_sha256="another")
+        self.task("rejected", 4)
+        said = self.take(b, ledger)
+        self.assertIn("2 of other binaries", said)
+        self.assertIn("1 rejected slices", said)
+        self.take(b, ledger)
+        recs = hours.load(ledger)
+        self.assertEqual([(r["sha"], r["seconds"], r["exit"]) for r in recs], [(self.c1, 13 * 3600, 0)] * 2)
+        row = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), self.c1)["targets"]}["canon"]
+        self.assertTrue(row["meets_24h"])
+        write(self.code, "crates/netguard/src/lib.rs", "// v2\n")
+        c2 = self.commit("netguard")
+        row = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2)["targets"]}["canon"]
+        self.assertEqual((row["counted_s"], row["stale_s"]), (0, 26 * 3600))
+
+    def test_an_imported_crash_or_abnormal_end_is_not_clean(self):
+        b, ledger = self.bundle(self.c1), os.path.join(self.root, "l.jsonl")
+        self.task("out", 0, seconds=30 * 3600)
+        for n, over in ((1, {"exit": 77}), (2, {"crashes": 1})):
+            self.task("out", n, **over)
+        self.take(b, ledger)
+        row = {t["target"]: t for t in hours.report(hours.load(ledger), hours.Repo(self.code), self.c1)["targets"]}["canon"]
+        self.assertEqual(len(row["crashes"]), 2)
+        self.assertFalse(row["meets_24h"])
+
+    def test_a_bundle_of_uncommitted_code_is_refused(self):
+        b = self.bundle(self.c1, dirty=True)
+        self.task("out", 0)
+        with self.assertRaises(SystemExit):
+            self.take(b, os.path.join(self.root, "l.jsonl"))
 
     def test_log_lines_parse_and_the_echo_template_does_not(self):
         log = ('fuzz (canon)\tFuzz\t2026Z echo "$t: ${ran} s this run (exit $status), ..."\n'
