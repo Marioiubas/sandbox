@@ -116,3 +116,27 @@ fn the_digest_names_the_bytes() {
     let b = overlay(serde_json::json!([{"host": "pypi.org"}]));
     assert!(a.digest.starts_with("sha256:") && a.digest != b.digest);
 }
+
+/// ADR-072: an overlay allows a destination only if an entry covers every
+/// name it covers; anything unparseable is not allowed.
+#[test]
+fn an_overlay_allows_a_host_only_if_an_entry_covers_it() {
+    let o = Overlay::parse(
+        br#"{"version":"broker.restrictions/v1","issuer":"aegisq","id":"x",
+            "source_digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "allow":[{"host":"a.example"},{"host":"*.corp.example","ports":[443]}]}"#,
+    )
+    .unwrap();
+    for ok in ["a.example", "A.Example", "x.corp.example", "*.x.corp.example", "*.corp.example"] {
+        assert!(o.allows_host(ok), "{ok}");
+    }
+    for no in ["b.example", "corp.example", "*.example", "x.a.example", "*.a.example", "", "*", "a.example\0"] {
+        assert!(!o.allows_host(no), "{no}");
+    }
+    let none = Overlay::parse(
+        br#"{"version":"broker.restrictions/v1","issuer":"aegisq","id":"x",
+            "source_digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","allow":[]}"#,
+    )
+    .unwrap();
+    assert!(!none.allows_host("a.example"), "an empty allow list allows nothing");
+}

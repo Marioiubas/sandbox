@@ -257,12 +257,19 @@ pub fn admit_on(
         narrowed.egress.push(e.clone());
     }
     // Data-policy decisions (ADR-058): the route must be complete and
-    // accepted, and nothing obligated runs.
+    // accepted, and nothing obligated runs. Its final destination must be
+    // one every layer allows: a deny anywhere wins (ADR-072). The layers
+    // are checked in full, in order, below.
+    let layers_allow = |host: &str| {
+        let host_overlay = crate::restrictions::load(dirs).ok().flatten();
+        let task = req.restrictions.as_ref().and_then(|v| crate::restrictions::task(v).ok());
+        host_overlay.iter().chain(task.iter()).all(|o| o.allows_host(host))
+    };
     let rules = execspec::data_policy::HostRules {
         required: full_policy.data_policy.required || governance.as_ref().is_some_and(|g| g.file.require.data_policy),
         authorities: full_policy.data_policy.authorities.clone(),
         formats: full_policy.data_policy.formats.clone(),
-        destinations: narrowed.egress.iter().map(|e| e.host.clone()).collect(),
+        destinations: narrowed.egress.iter().map(|e| e.host.clone()).filter(|h| layers_allow(h)).collect(),
     };
     execspec::data_policy::admit(req, &rules).map_err(|(reason, m)| Refusal::new(reason, m))?;
     for c in &req.credentials {

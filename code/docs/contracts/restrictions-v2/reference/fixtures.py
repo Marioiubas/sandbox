@@ -154,6 +154,39 @@ fx("destination-bound-obligations-in-overlay", "persistent vs request", "An over
 fx("data-policy-unknown-version", "malformed", "A data_policy of an unknown version.",
    request={"data_policy": dict(dp([dec("d0", "a.example")]), version="broker.data-policy/v2")}, expect=R("invalid_request"))
 
+# Deny precedence (ADR-072): a destination any layer denies is never a
+# reachable final destination, whatever the decisions allow.
+NOT_REACHABLE = "not one this request may reach"
+fx("deny-precedence-overlay-excludes-final-destination", "deny precedence",
+   "An authoritative decision allows a.example and broker.toml grants it, but the approved host overlay allows only b.example: a deny in any layer wins.",
+   request={"network": ["a"], "data_policy": dp([dec("d0", "a.example")])},
+   host={"overlay": overlay(["b.example"]), "approve": True, "required": True}, expect=R("data_policy_rejected", NOT_REACHABLE))
+fx("deny-precedence-task-restrictions-exclude-final-destination", "deny precedence",
+   "Restrictions carried by the request allow only b.example; the decision's destination a.example is excluded although the host has no overlay.",
+   request={"network": ["a"], "restrictions": overlay(["b.example"]), "data_policy": dp([dec("d0", "a.example")])},
+   expect=R("data_policy_rejected", NOT_REACHABLE))
+fx("deny-precedence-reroute-target-excluded", "deny precedence",
+   "A reroute to b.example, which broker.toml grants but the approved host overlay does not allow: refused, never sent to the original destination instead.",
+   request={"network": ["a", "b"], "data_policy": dp([dec("d0", "a.example"), dec("d1", "b.example", "d0")])},
+   host={"overlay": overlay(["a.example"]), "approve": True, "required": True}, expect=R("data_policy_rejected", NOT_REACHABLE))
+fx("deny-precedence-every-layer-allows", "deny precedence",
+   "broker.toml, the approved host overlay and the request's restrictions all allow a.example, and the decision has no obligations: it runs.",
+   request={"network": ["a"], "restrictions": overlay(["a.example"]), "data_policy": dp([dec("d0", "a.example")])},
+   host={"overlay": overlay(["a.example", "b.example"]), "approve": True, "required": True}, expect={"state": "succeeded"}, positive=True)
+
+# Unavailable authorities: what an orchestrator might send when the
+# authority cannot be reached. None of it runs ungoverned.
+fx("authority-unavailable-required-host", "unavailable authority",
+   "The authority was unreachable and the orchestrator sent the request with no data_policy to a host that requires decisions.",
+   host={"data_policy": REQUIRE}, expect=R("data_policy_missing"))
+fx("authority-unavailable-orchestrator-substitutes", "unavailable authority",
+   "The authority was unreachable and the orchestrator issued a permissive decision in its place. Only configured authorities decide.",
+   request={"data_policy": dp([dec("d0", "a.example", authority="intelligenceos")])},
+   host={"data_policy": REQUIRE}, expect=R("data_policy_rejected", "not configured"))
+fx("authority-unavailable-evidence-without-decision", "unavailable authority",
+   "The authority was unreachable, so the orchestrator sent fulfilment evidence with no decision. Evidence never stands in for a decision.",
+   request={"data_policy": dp([], evidence=[evidence([], "a.example")])}, expect=R("data_policy_rejected", "evidence without any decision"))
+
 if __name__ == "__main__":
     out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures")
     shutil.rmtree(out, ignore_errors=True)

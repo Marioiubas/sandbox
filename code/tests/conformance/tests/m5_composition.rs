@@ -146,7 +146,7 @@ fn the_shared_contract_fixtures_hold() {
             seen += 1;
         }
     }
-    assert!(seen >= 38, "only {seen} fixtures");
+    assert!(seen >= 45, "only {seen} fixtures");
 }
 
 fn run_fixture(fx: &Value) {

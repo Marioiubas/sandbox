@@ -1,0 +1,64 @@
+{
+  "name": "authority-unavailable-evidence-without-decision",
+  "covers": "unavailable authority",
+  "description": "The authority was unreachable, so the orchestrator sent fulfilment evidence with no decision. Evidence never stands in for a decision.",
+  "host": {
+    "overlay": null,
+    "approve": false,
+    "required": false,
+    "data_policy": {
+      "required": false,
+      "authorities": [
+        "aegisq"
+      ],
+      "formats": [
+        "aegisq.data-decision/1-experimental"
+      ]
+    }
+  },
+  "request": {
+    "data_policy": {
+      "version": "broker.data-policy/v1",
+      "parts": [
+        {
+          "id": "part-a",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "id": "part-b",
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "decisions": [],
+      "evidence": [
+        {
+          "workspace_id": "w",
+          "workload_id": "job-1",
+          "attempt_id": "attempt-1",
+          "manifest_digest": "sha256:f07590521e24a13cbf4faa9cfffab0c47b7b76e287523ba2c1b51022d929451b",
+          "parts": [
+            {
+              "id": "part-a",
+              "input_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+              "output_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+            },
+            {
+              "id": "part-b",
+              "input_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+              "output_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          ],
+          "decision_history_digest": "sha256:9c34cf6c300f390ef4ac72271ba777ea439c39d406fd54b1358d9ace56654623",
+          "final_destination": "a.example",
+          "obligations_digest": "sha256:9baa5832b72bfb6976f0274ee37520066e1352b6518fb01e6c1ba717f2395f06",
+          "issuer": "aegisq"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "state": "refused",
+    "reason": "data_policy_rejected",
+    "message_contains": "evidence without any decision"
+  }
+}

@@ -869,6 +869,14 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Also.** CI on PR 17 found that a running sandbox's `mountinfo` is unreadable on Ubuntu 24.04. Recovery now relies on sandbox arguments (ADR-070).
 - **Cross-repository.** ComputeMesh (send the fence and a lease, renew on heartbeats) and Chronos (a two-host model of the lease rule) are separate draft PRs for their owners. Nothing in either is merged.
 
+### 2026-12-21: Phase 16 (Sandbox side), deny precedence across policy layers (ADR-072)
+
+- **Finding.** A data-policy route's final destination was checked against `broker.toml` and the request's `network` only. A route to a destination the approved overlay or the request's restrictions forbade was admitted and ran; the proxy still denied the connection. Negative control: with the new filter disabled, `deny-precedence-overlay-excludes-final-destination` runs and succeeds.
+- **Fix.** The destinations a route may end at are filtered by every restriction layer (`Overlay::allows_host`, through the single canonicaliser). The order of refusal reasons is unchanged.
+- **Fixtures.** Seven synthetic ones added to the shared restrictions-v2 contract: four for deny precedence (one positive), three for unavailable authorities. The 38 existing fixtures regenerate byte-for-byte unchanged. 45 now run end to end in `m5_composition`.
+- **Not done.** The joint review by AegisQ, IntelligenceOS and CodeProof. Transformation enforcement stays gated.
+- **Phase 15.** PR 18 passed CI on Linux and macOS; the macOS 26 failure on its first run was a timing flake in `m6_console`, fixed.
+
 ### 2026-12-22: fix, a brokerd killed during a launch left a Linux sandbox behind (ADR-063)
 
 - **Found** by the Phase 18 tier comparison, on the shipped tier: 6 of 90 launches left `bwrap` and the bridge running when brokerd was killed within 120 ms. No workload was among the leftovers.
