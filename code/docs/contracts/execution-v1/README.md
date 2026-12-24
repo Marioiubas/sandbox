@@ -90,7 +90,10 @@ a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on err
 - A revocation made while an attempt starts, runs or ends counts for that
   attempt, even if its TTL expires before the result is written. The TTL
   limits which later starts are refused.
-- An error from `broker revoke` means that nothing was revoked. A
+- An error from `broker revoke` means that nothing was revoked. If the
+  audit record could not be written, the attempts it covers on this host are
+  stopped all the same (ADR-077): `cancelled`/`cancelled`, with no outputs,
+  and a later start is not refused. A
   revocation on the audit record is in force, also after brokerd crashed
   before it had stored it.
 - `broker_unavailable` on a result with a `session_id` and no

@@ -209,9 +209,11 @@ pub fn is_revoked(dirs: &BrokerDirs, s: &Subject, now: i64) -> bool {
 }
 
 /// Record a revocation and put it in force. An error means that it is not on
-/// record and changes nothing; once on record it holds. `operator` is the console's name for the
-/// person who asked: recorded as asserted, never checked here (the console
-/// authorises its users; the socket admits only the host user).
+/// record and no later start is refused; once on record it holds. If the
+/// audit log cannot be written, what runs in the scope is stopped all the
+/// same (ADR-077). `operator` is the console's name for the person who asked:
+/// recorded as asserted, never checked here (the console authorises its
+/// users; the socket admits only the host user).
 pub fn revoke(
     dirs: &BrokerDirs,
     rec: &dyn Recorder,
@@ -239,7 +241,11 @@ pub fn revoke(
     {
         ev = ev.session(&id);
     }
-    rec.append(&ev).map_err(|e| format!("audit: {e}"))?;
+    if let Err(e) = rec.append(&ev) {
+        eprintln!("brokerd: a revocation could not be recorded ({e}); stopping what runs in its scope");
+        note(dirs, Made::Stopped(entry.scope));
+        return Err(format!("audit: {e}; {NOT_RECORDED}"));
+    }
     #[cfg(test)]
     if let Some(hook) = BETWEEN_ROW_AND_FILE.take() {
         hook();
@@ -257,6 +263,10 @@ thread_local! {
     /// its file.
     pub(crate) static BETWEEN_ROW_AND_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
+
+/// What a caller is told when a revocation could not be recorded.
+pub const NOT_RECORDED: &str = "nothing is revoked and later starts are not refused; \
+     what is running in this scope on this host is being stopped";
 
 /// Operator names: printable, short, no control characters.
 pub fn operator(p: &serde_json::Value) -> Result<Option<String>, String> {
@@ -286,9 +296,10 @@ pub fn rpc(d: &crate::session::Daemon, params: &serde_json::Value) -> Result<ser
         &user,
         secs.unwrap_or(DEFAULT_SECS),
         crate::exec::now(),
-    )?;
+    );
+    // Also after an error: what runs may have to stop (ADR-077).
     d.revocations.send_modify(|n| *n += 1);
-    Ok(out)
+    out
 }
 
 #[cfg(test)]

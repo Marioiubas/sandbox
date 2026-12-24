@@ -80,7 +80,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] Signed governance ([[ADR-066 Managed Governance and Approval Rules]]): `governance.json` is trusted by root ownership only. Carrying it in a signed fleet bundle ([[Control Plane and Policy Bundles]]) waits for G-CRYPTO.
 - [ ] Whether a fixed system path for governance fits every MDM: Jamf and Intune can install root-owned files on macOS; Linux fleet tools vary. Not verified with a design partner.
 - [ ] Storing the Merkle tree: proofs are computed from a full verified walk (O(n) per command). Whether large logs need a stored tree, and the audit-format change that implies, is open ([[ADR-067 Merkle Proofs over the Audit Log]]).
-- [ ] **Owner decision:** must an attempt be stoppable by `broker revoke` while the audit log cannot be written? I9 says record first, so the revocation is refused and the attempt runs on until it is cancelled, its lease lapses or it ends. Four options are in [[ADR-076 The Audit Record Decides What Is Revoked]].
+- [x] Must an attempt be stoppable by `broker revoke` while the audit log cannot be written? **Resolved 2026-12-24 by the owner:** yes, without claiming a revocation ([[ADR-077 Revoking Stops Work the Log Cannot Record]]).
 - [ ] `fences.json` drops marks by age, so a host clock more than 7 days ahead can lose one when another is stored ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
 - [ ] A session with a `session.start` row and no `session.stop` row (a crash, or a failed write) is not reported by `broker audit verify` or at the next start ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
 

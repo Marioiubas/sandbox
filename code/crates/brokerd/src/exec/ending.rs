@@ -17,6 +17,8 @@ pub struct Looks<'a> {
     /// Revoked, or superseded by a newer attempt.
     pub revoked: &'a dyn Fn() -> bool,
     pub superseded: &'a dyn Fn() -> bool,
+    /// A revocation of it could not be recorded (ADR-077).
+    pub stopped: &'a dyn Fn() -> bool,
     /// Its scheduler's lease lapsed.
     pub lapsed: &'a dyn Fn() -> bool,
 }
@@ -27,6 +29,9 @@ impl Ending {
         let before = (self.ended_by, self.revoked);
         (self.ended_by, self.revoked) = settle(self.ended_by, self.revoked, l.revoked);
         self.superseded = self.revoked && (self.superseded || (l.superseded)());
+        if self.ended_by.is_none() && (l.stopped)() {
+            (self.ended_by, self.stopped) = (Some(State::Cancelled), true);
+        }
         // Nor succeeded once its lease has lapsed (ADR-071).
         if self.ended_by.is_none() && (l.lapsed)() {
             (self.ended_by, self.lease_lapsed) = (Some(State::Expired), true);
@@ -105,6 +110,8 @@ pub struct Ending {
     pub revoked: bool,
     /// What ended it was a newer attempt's fence (ADR-068).
     pub superseded: bool,
+    /// Stopped by a revocation that could not be recorded (ADR-077).
+    pub stopped: bool,
     /// Its scheduler's lease lapsed without renewal (ADR-071).
     pub lease_lapsed: bool,
     /// What its cgroup recorded, when it had aggregate limits (ADR-056).
@@ -155,6 +162,10 @@ fn judge(
         Some(State::Cancelled) if end.revoked => (
             State::Cancelled,
             failure(FailureReason::Revoked, "revoked: its capability, session, workload or attempt".into()),
+        ),
+        Some(State::Cancelled) if end.stopped => (
+            State::Cancelled,
+            failure(FailureReason::Cancelled, "stopped by a revocation that could not be recorded".into()),
         ),
         Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
         Some(State::Expired) if end.lease_lapsed => (

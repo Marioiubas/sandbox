@@ -11,6 +11,9 @@ use std::sync::{Mutex, MutexGuard};
 pub(crate) enum Made {
     Scope(Scope),
     Capabilities(Vec<String>),
+    /// Not a revocation: one that could not be recorded. What runs in this
+    /// scope ends, and nothing later is refused (ADR-077).
+    Stopped(Scope),
 }
 
 /// What was revoked while anything watched, oldest first.
@@ -25,7 +28,7 @@ fn log() -> MutexGuard<'static, Log> {
     LOG.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// A revocation is on the audit record: called before [`super::revoking`]
+/// A revocation is on the audit record, or could not be: called before [`super::revoking`]
 /// is released.
 pub(crate) fn note(dirs: &BrokerDirs, made: Made) {
     let mut l = log();
@@ -56,8 +59,16 @@ impl Watch {
                 && match m {
                     Made::Scope(scope) => scope.matches(s),
                     Made::Capabilities(ids) => ids.iter().any(|id| held.contains(id)),
+                    Made::Stopped(_) => false,
                 }
         })
+    }
+
+    /// Whether a revocation that covers `s` was asked for since and could
+    /// not be recorded.
+    pub fn stopped(&self, s: &Subject) -> bool {
+        (log().made[self.from..].iter())
+            .any(|(dir, m)| *dir == self.state_dir && matches!(m, Made::Stopped(scope) if scope.matches(s)))
     }
 }
 

@@ -962,7 +962,7 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 
 ### 2026-12-24: The audit record and the broker's behaviour agree (ADR-076)
 
-- **Report.** The Chronos session described six cases, T1 to T6, in which the audit log and the broker disagreed at `b5bd38c`. All six reproduce. T1, T2, T3, T4 and T6 were defects and are repaired; T5 follows from I9 and is an owner decision.
+- **Report.** The Chronos session described six cases, T1 to T6, in which the audit log and the broker disagreed at `b5bd38c`. All six reproduce. T1, T2, T3, T4 and T6 were defects and are repaired. T5 followed from I9; the owner decided that a revocation that cannot be recorded still stops what runs ([[ADR-077 Revoking Stops Work the Log Cannot Record]]).
 - **Repair.** [[ADR-076 The Audit Record Decides What Is Revoked]]: a recorded revocation is in force, also after a failed write or a crash; an attempt's last look, its row and its answer are one step; a lease follows its row; no row, no success.
 - **Also repaired:** the same faults for capabilities, a late approval row, a clock that ran ahead, a lease or a fence lost while outputs are hashed, and a revocation that expired too soon.
 - **Checked** on macOS only: all 72 test binaries, clippy and fmt; ten deliberate breaks, all noticed. Linux and CI have not run, and no person has reviewed it.

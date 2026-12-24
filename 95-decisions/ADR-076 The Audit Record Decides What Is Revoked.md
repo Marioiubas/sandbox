@@ -8,8 +8,8 @@ status: proposal
 confidence: medium
 created: 2026-12-24
 updated: 2026-12-24
-summary: "The audit log and the broker's behaviour could disagree: an attempt revoked while its outputs were hashed was reported succeeded, a revocation on record could fail to take effect, a refused renewal extended a lease, and an end that was not on record was reported succeeded. Now a revocation on the audit record is in force, also after a failed write or a crash; an attempt's last look for a revocation, its session.stop row and its answer are one step to revocations; a lease is extended only after its row; and an attempt whose end could not be recorded did not succeed. Whether an attempt must be stoppable while the log cannot be written is left to the owner."
-related: ["[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-075 Jailed Firecracker on a Copied Workspace]]", "[[I2 Fail-Closed Launch]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[MOC Decisions]]"]
+summary: "The audit log and the broker's behaviour could disagree: an attempt revoked while its outputs were hashed was reported succeeded, a revocation on record could fail to take effect, a refused renewal extended a lease, and an end that was not on record was reported succeeded. Now a revocation on the audit record is in force, also after a failed write or a crash; an attempt's last look for a revocation, its session.stop row and its answer are one step to revocations; a lease is extended only after its row; and an attempt whose end could not be recorded did not succeed. What happens when a revocation itself cannot be recorded is ADR-077."
+related: ["[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-075 Jailed Firecracker on a Copied Workspace]]", "[[I2 Fail-Closed Launch]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[MOC Decisions]]", "[[ADR-077 Revoking Stops Work the Log Cannot Record]]"]
 sources: []
 superseded_by:
 code: ["code/crates/brokerd/src/revocation.rs", "code/crates/brokerd/src/revocation/watch.rs", "code/crates/brokerd/src/delegation.rs", "code/crates/brokerd/src/state_file.rs", "code/crates/brokerd/src/lease.rs", "code/crates/brokerd/src/exec/ending.rs", "code/crates/brokerd/src/session/running.rs", "code/crates/brokerd/src/server/agreement_tests.rs", "code/tests/conformance/tests/m16_agreement.rs"]
@@ -33,7 +33,7 @@ The Chronos session reported six disagreements between the audit log and the bro
 | T2 | brokerd dies between that row and that file. After a restart the revoked attempt starts again. | Defect |
 | T3 | `lease.renewed` cannot be written. The caller gets an error, and the lease is extended all the same. | Defect |
 | T4 | `session.stop` cannot be written. The caller gets `succeeded`, and nothing in the log is wrong. | Defect |
-| T5 | `session.revoked` cannot be written. The revocation is refused and the attempt runs on. | Intended (I9); see "For the owner" |
+| T5 | `session.revoked` cannot be written. The revocation is refused and the attempt runs on. | Followed from I9; changed by ADR-077 |
 | T6 | An attempt has exited and its outputs are being hashed. It is revoked, `broker revoke` exits 0, and it is then reported `succeeded`. No fault is needed. | Defect |
 
 They broke promises of [[ADR-063 Lifecycle Races Found by the Chronos Model]] (no `succeeded` after a covering revocation), [[ADR-071 Expiring Leases for Cross-Host Fencing]] (every renewal is a row) and [[ADR-060 Execution Evidence and Training Workloads]] (the evidence digest is on the stop row).
@@ -50,7 +50,7 @@ Found on the way, with the same causes, and repaired too:
 ## Decision
 
 1. **On record means in force.** The row still comes first (I9). The state file now only saves reading the log.
-   - If the file cannot be replaced after the row, the revocation is held in the daemon's memory, running sessions are told, and the caller gets success. An error from `broker revoke` means that nothing was revoked.
+   - If the file cannot be replaced after the row, the revocation is held in the daemon's memory, running sessions are told, and the caller gets success. An error from `broker revoke` means that nothing was revoked (what runs may still be stopped, ADR-077).
    - A starting daemon reads the revocations on its audit record and puts in force what the file does not have, before it admits anything. If it cannot read one, it does not serve (I2). The same holds for capabilities.
    - A capability on record as issued that is not in the store cannot be used, and a `capability.revoked` row says so.
 2. **One step for the last look and the result.** A gate (`revocation::deciding`, `revocation::revoking`) has two sides.
@@ -63,18 +63,9 @@ Found on the way, with the same causes, and repaired too:
 6. **Expired revocations are dropped by number** (the newest 1,024 stay), not by age.
 7. **Outputs from a workspace copy** (ADR-075, prototype only) are written beside their places before the gate and renamed into place inside it. An attempt that is revoked, superseded or out of lease changes no file of the workspace.
 
-## For the owner: T5
+## T5: decided separately
 
-"Recorded first" and "always stoppable" cannot both hold while the log cannot be written. This ADR changes nothing here. Note that `broker revoke` is not the only way to stop an attempt: cancelling its `broker exec` (SIGTERM) and letting its lease lapse need no row first, and by point 5 no attempt that ends while the log cannot be written is `succeeded`.
-
-| Option | Gains | Costs |
-|---|---|---|
-| **A. As it is.** The revocation is refused, and the caller cancels the attempt or repairs the log. | I9 as written. The error says what did not happen. | An operator who only has `broker revoke` cannot stop an attempt on a full disk. |
-| **B. End, but do not call it revoked.** The attempts in scope are killed. The caller gets an error that says so, and that later starts are not refused. | Work stops. Nothing claims a revocation that is not on record. | An effect without its row: I9 needs a stated exception for ending work. |
-| **C. Revoke now, record later.** A durable marker takes effect at once and is written to the log when it can be. | Work stops and stays stopped. | The order of I9 is reversed. The same full disk may refuse the marker. |
-| **D. End everything** when the log cannot be written. | The strictest reading of I9. | One full disk or one held lock ends all work on the host. |
-
-Suggested: B. It only takes authority away, and it does not claim to be more than it is.
+"Recorded first" and "always stoppable" cannot both hold while the log cannot be written. The owner decided that what runs is stopped without claiming a revocation: [[ADR-077 Revoking Stops Work the Log Cannot Record]], which also lists the options that were not taken.
 
 ## Limits
 
@@ -126,7 +117,7 @@ Elsewhere:
 
 ### Negative controls
 
-First, the tests ran on the unchanged code of `b5bd38c` (commit `9de9b48` holds them): the ten that show T1 to T4, T6 and the cases found on the way failed, and the one that pins T5 passed. Against binaries without the repair, both `m16_agreement` tests fail. The T2 test stops there at its first check, so the crash itself is shown on the old code only by the test in `brokerd`.
+First, the tests ran on the unchanged code of `b5bd38c` (commit `9de9b48` holds them): the ten that show T1 to T4, T6 and the cases found on the way failed, and the one that pinned T5 as it was passed. Against binaries without the repair, both `m16_agreement` tests fail. The T2 test stops there at its first check, so the crash itself is shown on the old code only by the test in `brokerd`.
 
 Then each part of the finished repair was broken on its own (2026-12-24, macOS). Every break was noticed:
 
@@ -159,3 +150,4 @@ The test that runs many attempts against revocations with nothing arranged (`whi
   - **Not run:** Linux, CI, the prototype on KVM, and a full disk (the tests refuse the write in other ways).
   - **Review:** one AI review of the first version found six points: an expired or dropped revocation could still miss a running attempt, capability recovery ignored an unreadable file, outputs from a copy were published while the gate was held and before the last word, one wrong comment, and duplicate entries. All are fixed or listed under Limits. No person has reviewed this.
   - **Cost:** on a log of 100,000 rows, reading one kind of row takes 0.5 ms with the new index and 49 ms without; building the index took 0.11 s once (SQLite alone, outside the broker).
+  - **After merging `main` and adding [[ADR-077 Revoking Stops Work the Log Cannot Record]]:** all 72 test binaries pass on macOS (679 tests, 2 ignored); clippy is clean for the default build and for both prototype features; fmt is clean.

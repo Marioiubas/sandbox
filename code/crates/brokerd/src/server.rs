@@ -343,12 +343,11 @@ impl Server {
         // A fenced attempt's lease (ADR-071), checked on the wall clock.
         let lease = running.lease.take();
         let mut lease_tick = tokio::time::interval(Duration::from_millis(250));
-        let mut lapsed = false;
         let mut revocations = self.daemon.revocations.subscribe();
         // Check once at the start too: a revocation recorded between
         // admission and this subscription is not missed.
         revocations.mark_changed();
-        let mut revoked = false;
+        let (mut revoked, mut stopped, mut lapsed) = (false, false, false);
         let exited = loop {
             let grace = tokio::time::sleep_until(
                 cancel_at.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(1 << 30)),
@@ -369,6 +368,9 @@ impl Server {
                     if revoked_now() {
                         revoked = true;
                         ended_by = Some(execspec::State::Cancelled);
+                        running.kill_all();
+                    } else if ended_by.is_none() && watch.stopped(&subject) {
+                        (ended_by, stopped) = (Some(execspec::State::Cancelled), true);
                         running.kill_all();
                     }
                 }
@@ -414,10 +416,11 @@ impl Server {
         let mut out = Vec::new();
         if let Some(r) = &exec_req {
             let mut end = crate::exec::Ending { session_id: id.clone(), started_at, ..Default::default() };
-            (end.ended_by, end.revoked, end.lease_lapsed) = (ended_by, revoked, lapsed);
+            (end.ended_by, end.revoked, end.stopped, end.lease_lapsed) = (ended_by, revoked, stopped, lapsed);
             let looks = crate::exec::Looks {
                 revoked: &revoked_now,
                 superseded: &superseded_now,
+                stopped: &|| watch.stopped(&subject),
                 lapsed: &|| lease.as_ref().is_some_and(|l| l.lapsed()),
             };
             crate::exec::conclude(r, end, &looks, running, &self.daemon, &exited, |res| {

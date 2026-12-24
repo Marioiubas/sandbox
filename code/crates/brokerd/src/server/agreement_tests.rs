@@ -171,13 +171,13 @@ impl Lab {
     /// From now on no row of `kind` can be written.
     fn fail_rows(&self, kind: EventKind) {
         self.sql(&format!(
-            "CREATE TRIGGER f BEFORE INSERT ON events WHEN NEW.kind = '{}' BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+            "CREATE TRIGGER \"{0}\" BEFORE INSERT ON events WHEN NEW.kind = '{0}' BEGIN SELECT RAISE(ABORT, 'injected'); END;",
             kind.as_str()
         ));
     }
 
-    fn heal_rows(&self) {
-        self.sql("DROP TRIGGER f;");
+    fn heal_rows(&self, kind: EventKind) {
+        self.sql(&format!("DROP TRIGGER \"{}\";", kind.as_str()));
     }
 
     /// The revocation file cannot be replaced until this is removed.
@@ -416,7 +416,7 @@ async fn a_renewal_that_is_not_on_record_extends_nothing() {
     lab.fail_rows(EventKind::LeaseRenewed);
     assert!(renew().is_err(), "the caller is told");
     assert!(lab.server.daemon.leases.lapsed("ws", "wl", 7, in_100), "yet the lease was extended");
-    lab.heal_rows();
+    lab.heal_rows(EventKind::LeaseRenewed);
     assert!(renew().is_ok());
     assert!(!lab.server.daemon.leases.lapsed("ws", "wl", 7, in_100), "one that is on record extends it");
     assert_eq!(lab.rows(&[EventKind::LeaseRenewed]).len(), 1);
@@ -437,19 +437,6 @@ async fn an_attempt_whose_end_is_not_on_record_did_not_succeed() {
     assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::BrokerUnavailable));
     assert!(res.outputs.is_empty(), "no outputs to commit");
     assert_eq!(res.evidence_digest, None, "no row carries a digest");
-}
-
-/// T5, as it is: a revocation that cannot be recorded is refused and takes
-/// no effect (I9). Whether it should is the owner's question (ADR-076).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_revocation_that_cannot_be_recorded_is_refused() {
-    let lab = Lab::new();
-    let c = lab.start("a1", None).await.unwrap();
-    lab.fail_rows(EventKind::SessionRevoked);
-    assert!(lab.revoke("a1").is_err());
-    lab.go();
-    let res = c.result().await;
-    assert_eq!((res.state, res.outputs.len()), (State::Succeeded, 1));
 }
 
 /// The audit record is what counts: a revocation is in force again after
@@ -487,3 +474,5 @@ async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
     assert_eq!(lab.start("a1", None).await.map(|_| ()), Err("revoked".into()));
     lab.start("a2", None).await.map(|_| ()).expect("and only what is on record");
 }
+
+mod unrecorded;

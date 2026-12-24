@@ -2166,7 +2166,8 @@
       "Mythos Preview Evaluation Escape",
       "Core Trait Contracts",
       "M2 Policy Audit and Learn",
-      "Control Plane and Policy Bundles"
+      "Control Plane and Policy Bundles",
+      "ADR-077 Revoking Stops Work the Log Cannot Record"
     ],
     "source_hints": "R 'Invariants every component must preserve' table row I9 (and 'a pull request that weakens one of them is a security regression'). Evidence: Replit misreporting; Mythos git concealment. R audit-log asset paragraph and Recorder trait. N04b Q4 inference (enforcement and logging outside the model's writable reach; METR monitors disabled via env vars).",
     "aliases": [
@@ -3896,7 +3897,8 @@
       "MOC Architecture",
       "Risk Register",
       "CLAUDE",
-      "ADR-076 The Audit Record Decides What Is Revoked"
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-077 Revoking Stops Work the Log Cannot Record"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5600,6 +5602,28 @@
       "audit agreement",
       "T1 to T6",
       "deciding gate"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-077 Revoking Stops Work the Log Cannot Record.md",
+    "title": "ADR-077 Revoking Stops Work the Log Cannot Record",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "When the audit log cannot be written, broker revoke still fails and claims no revocation, but what runs in its scope is stopped and reported cancelled. One stated exception to I9, decided by the owner.",
+    "links_to": [
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-061 Console Interfaces for IntelligenceOS",
+      "ADR-063 Lifecycle Races Found by the Chronos Model",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-077",
+      "T5",
+      "unrecorded revocation",
+      "stop without a row"
     ],
     "sources": []
   }

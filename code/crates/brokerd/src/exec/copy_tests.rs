@@ -15,9 +15,8 @@ fn ending(dir: &Path, code: Option<i32>, ended_by: Option<State>) -> Ending {
         ended_by,
         revoked: false,
         superseded: false,
-        lease_lapsed: false,
-        usage: None,
         copy: Some((CopyReport { files: 2, bytes: 9, withheld: 1 }, dir.to_path_buf())),
+        ..Default::default()
     }
 }
 

@@ -183,9 +183,7 @@ fn results_follow_the_ending() {
         ended_by,
         revoked: false,
         superseded: false,
-        lease_lapsed: false,
-        usage: None,
-        copy: None,
+        ..Default::default()
     };
     let ok = result(&r, &end(Some(0), None, None), None, None);
     assert_eq!((ok.state, ok.outputs[0].sha256.as_str(), ok.outputs[0].size), (State::Succeeded, HELLO, 6));
@@ -216,6 +214,7 @@ fn a_revocation_on_record_before_the_result_decides_it() {
             revoked,
             superseded,
             lease_lapsed,
+            stopped: false,
             usage: None,
             copy: None,
         };
@@ -365,9 +364,7 @@ fn the_result_names_the_identity() {
         ended_by: None,
         revoked: false,
         superseded: false,
-        lease_lapsed: false,
-        usage: None,
-        copy: None,
+        ..Default::default()
     };
     let res = result(&r, &end, Some(&eff), None);
     assert_eq!(res.effective_policy_digest, Some(eff.digest()));
@@ -398,6 +395,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         revoked: false,
         superseded: false,
         lease_lapsed: false,
+        stopped: false,
         usage: Some(usage),
         copy: None,
     };
