@@ -84,8 +84,11 @@ pub(super) fn session_rows(db: &Path, sid: &str) -> anyhow::Result<(audit::Store
 
 /// The receipt for `res`, anchored to its `session.stop` row in `db`.
 pub fn issue(res: &ExecutionResult, challenge: Option<&str>, db: &Path) -> anyhow::Result<Receipt> {
-    let (Some(sid), Some(ev)) = (res.session_id.as_deref(), res.evidence_digest.as_deref()) else {
+    let Some(sid) = res.session_id.as_deref() else {
         anyhow::bail!("nothing ran, so there is nothing to anchor a receipt to");
+    };
+    let Some(ev) = res.evidence_digest.as_deref() else {
+        anyhow::bail!("its end is not on the audit record, so there is nothing to anchor a receipt to");
     };
     let (start, stop) = session_rows(db, sid)?;
     let checked = audit::verify_witnessed(db, &[], &[stop.seq])?;

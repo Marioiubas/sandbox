@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/sandbox, invariant/i5, milestone/m4]
 status: built
 confidence: medium
 created: 2026-10-06
-updated: 2026-12-21
+updated: 2026-12-24
 summary: "A session can no longer write anything that makes the user's git or another agent session run its code: `.git/commondir`, `config.worktree`, `.git/modules`, `.git/worktrees` and every nested `.git` below the repository are protected (Linux: read-only placeholders that git reads as harmless; nested repositories created during a session are renamed aside at teardown); protected names that are symlinks protect their targets; Claude Code's shared shell snapshots are add-only (macOS) or private per session (Linux), and its project state is scoped to the session's project."
 related: ["[[I5 Config Outside Writable Mounts]]", "[[ADR-019 Mandatory Deny-Write List Additions]]", "[[ADR-016 macOS M0 Compatibility Exceptions]]", "[[Sandbox Launcher]]", "[[Filesystem Control and Rollback]]", "[[Claude Code and sandbox-runtime]]", "[[MOC Decisions]]", "[[ADR-069 Shared Placeholders for Concurrent Sessions]]"]
 sources: ["https://git-scm.com/docs/gitrepository-layout", "https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsmonitor"]
@@ -70,3 +70,4 @@ Strengthens I5. Weakens none.
 ## Build log
 
 - 2026-12-21: [[ADR-069 Shared Placeholders for Concurrent Sessions]]: Linux placeholders for missing protected names are shared and reference-counted across the daemon's sessions. A session's teardown no longer removes a placeholder another session in the workspace relies on, and a second session no longer binds the first session's `.git` placeholder writable. Test `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` (Linux).
+- 2026-12-24: the `session.stop` row names at most 32 quarantined repositories and gives their number as `quarantined_git_total` ([[ADR-076 The Audit Record Decides What Is Revoked]], second review).

@@ -3,7 +3,9 @@
 //! replaced atomically. Callers fail closed on any error.
 
 use serde::{Serialize, de::DeserializeOwned};
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The record at `p`, or its default when there is none.
 pub fn load<T: DeserializeOwned + Default>(p: &Path) -> Result<T, String> {
@@ -35,4 +37,47 @@ pub fn store<T: Serialize>(p: &Path, value: &T) -> Result<(), String> {
     f.write_all(&serde_json::to_vec_pretty(value).expect("serialises")).map_err(|e| e.to_string())?;
     f.sync_all().map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, p).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+/// What is on the audit record and could not be written to a state file
+/// (ADR-076), by file. Every read of the file adds it, so it is in force;
+/// the next successful replacement writes it; and a daemon that starts
+/// reads it from the audit record again.
+pub struct Unfiled<T>(Mutex<BTreeMap<PathBuf, Vec<T>>>);
+
+impl<T: Clone> Default for Unfiled<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Clone> Unfiled<T> {
+    pub const fn new() -> Self {
+        Unfiled(Mutex::new(BTreeMap::new()))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<PathBuf, Vec<T>>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub fn of(&self, p: &Path) -> Vec<T> {
+        self.lock().get(p).cloned().unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn forget(&self, p: &Path) {
+        self.lock().remove(p);
+    }
+
+    /// `items` are on the audit record: with `stored`'s outcome, either in
+    /// the file now (with everything kept before) or kept here.
+    pub fn settle(&self, p: &Path, stored: Result<(), String>, items: Vec<T>) {
+        match stored {
+            Ok(()) => drop(self.lock().remove(p)),
+            Err(e) => {
+                eprintln!("brokerd: {e}; what is on the audit record stays in force");
+                self.lock().entry(p.to_path_buf()).or_default().extend(items);
+            }
+        }
+    }
 }

@@ -132,15 +132,37 @@ fn start(d: &BrokerDirs, argv: &[std::ffi::OsString]) -> Result<UnixStream, Star
 /// One request, one response.
 pub fn call(d: &BrokerDirs, method: &str, params: serde_json::Value) -> anyhow::Result<Incoming> {
     let mut s = connect(d).ok_or_else(|| anyhow::anyhow!("brokerd is not running"))?;
-    s.write_all(&proto::to_line(&Request::new(Some(1), method, params)))?;
+    // From here on it may have taken effect, whatever happens to the answer.
+    let unknown = || anyhow::anyhow!("lost brokerd before it answered: whether {method} took effect is unknown");
     let mut line = String::new();
-    BufReader::new(s).read_line(&mut line)?;
+    let answer = s
+        .write_all(&proto::to_line(&Request::new(Some(1), method, params)))
+        .and_then(|()| BufReader::new(s).read_line(&mut line));
+    if answer.is_err() || !line.ends_with('\n') {
+        return Err(unknown());
+    }
     Ok(serde_json::from_str(&line)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// brokerd dies after it took the request: it may have acted on it.
+    #[test]
+    fn a_lost_answer_is_an_unknown_outcome() {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let l = std::os::unix::net::UnixListener::bind(dirs.ctl_sock()).unwrap();
+        let t = std::thread::spawn(move || {
+            let (s, _) = l.accept().unwrap();
+            BufReader::new(s).read_line(&mut String::new()).unwrap();
+        });
+        let e = call(&dirs, "session.revoke", serde_json::json!({})).err().unwrap().to_string();
+        assert!(e.contains("whether session.revoke took effect is unknown"), "{e}");
+        t.join().unwrap();
+    }
 
     /// The CLI accepts a server of its own user (another user's needs a
     /// second account; the check is `peer_is_me`).

@@ -126,3 +126,87 @@ fn exec_admission_stays_within_the_capability() {
     r.capability = Some(format!("cap-{}", "a".repeat(26)));
     assert_eq!(refusal(&r), execspec::FailureReason::CapabilityInvalid);
 }
+
+/// Where the temporary copy of the record goes: the file cannot be replaced
+/// while a directory stands there (as a failed rename would leave it).
+fn block_file(dirs: &BrokerDirs) -> std::path::PathBuf {
+    let p = path(dirs).with_extension("json.tmp");
+    std::fs::create_dir(&p).unwrap();
+    p
+}
+
+/// ADR-076, as for scoped revocations: on record is in force, though the
+/// file could not be replaced, and after a daemon that died there.
+#[test]
+fn a_capability_revocation_on_record_holds_though_its_file_was_not_written() {
+    let (_d, dirs, rec) = fx();
+    let now = crate::exec::now();
+    let a = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi"], 2), now).unwrap();
+    let b = delegate(&dirs, &rec, &a.id, &att("agent:coder", &["pypi"], 0), now).unwrap();
+    let blocked = block_file(&dirs);
+    revoke(&dirs, &rec, &a.id, "local:alice", now).expect("it is on record and in force");
+    assert_eq!(kinds(&rec).last(), Some(&EventKind::CapabilityRevoked), "it is on record");
+    assert!(any_revoked(&dirs, std::slice::from_ref(&b.id)), "a session under it goes on");
+    assert!(lookup(&dirs, &a.id, now).is_err() && lookup(&dirs, &b.id, now).is_err(), "it still starts sessions");
+    // The daemon dies there, and the next one starts.
+    forget(&dirs);
+    std::fs::remove_dir(blocked).unwrap();
+    assert!(lookup(&dirs, &a.id, now).is_ok(), "the file does not know");
+    assert_eq!(recover(&dirs, &rec, now), Ok(2));
+    assert!(lookup(&dirs, &a.id, now).is_err() && lookup(&dirs, &b.id, now).is_err());
+}
+
+/// After a daemon that died between a row and the file (ADR-076): what is on
+/// record as revoked is revoked, what is on record as issued and is not
+/// stored is recorded as revoked, and a second start changes nothing.
+#[test]
+fn a_daemon_starts_with_what_its_audit_record_says_of_capabilities() {
+    let (_d, dirs, rec) = fx();
+    let now = crate::exec::now();
+    let a = issue(&dirs, &rec, "local:alice", &att("agent:a", &["pypi"], 1), now).unwrap();
+    let b = issue(&dirs, &rec, "local:alice", &att("agent:b", &["pypi"], 0), now).unwrap();
+    let c = delegate(&dirs, &rec, &a.id, &att("agent:c", &["pypi"], 0), now).unwrap();
+    let before = std::fs::read(path(&dirs)).unwrap();
+    revoke(&dirs, &rec, &a.id, "local:alice", now).unwrap();
+    let lost = issue(&dirs, &rec, "local:alice", &att("agent:d", &["pypi"], 0), now).unwrap();
+    std::fs::write(path(&dirs), before).unwrap();
+    assert!(lookup(&dirs, &c.id, now).is_ok(), "the file of before the revocation");
+    assert_eq!(recover(&dirs, &rec, now), Ok(2));
+    assert!(lookup(&dirs, &a.id, now).is_err() && lookup(&dirs, &c.id, now).is_err());
+    assert!(any_revoked(&dirs, &[c.id]) && lookup(&dirs, &b.id, now).is_ok());
+    let last = rec.tail(1).unwrap().remove(0).event;
+    assert_eq!((last.kind, &last.detail["revoked"]), (EventKind::CapabilityRevoked, &serde_json::json!([lost.id])));
+    let rows = rec.tail(50).unwrap().len();
+    assert_eq!(recover(&dirs, &rec, now), Ok(0));
+    assert_eq!(rec.tail(50).unwrap().len(), rows, "nothing left to say");
+}
+
+/// A capability that could not be stored is an error to its issuer, and the
+/// record does not go on calling it issued.
+#[test]
+fn a_capability_that_could_not_be_stored_is_on_record_as_revoked() {
+    let (_d, dirs, rec) = fx();
+    let now = crate::exec::now();
+    block_file(&dirs);
+    assert!(issue(&dirs, &rec, "local:alice", &att("agent:a", &["pypi"], 0), now).is_err());
+    assert_eq!(kinds(&rec), [EventKind::CapabilityIssued, EventKind::CapabilityRevoked]);
+}
+
+/// While the file cannot be read no capability is usable, and one that is on
+/// record as revoked is not usable once it can be read again either.
+#[test]
+fn a_file_that_was_unreadable_at_start_lifts_no_revocation() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_d, dirs, rec) = fx();
+    let now = crate::exec::now();
+    let a = issue(&dirs, &rec, "local:alice", &att("agent:a", &["pypi"], 0), now).unwrap();
+    let before = std::fs::read(path(&dirs)).unwrap();
+    revoke(&dirs, &rec, &a.id, "local:alice", now).unwrap();
+    std::fs::write(path(&dirs), before).unwrap();
+    let mode = |m| std::fs::set_permissions(path(&dirs), std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o644); // read by others: refused
+    assert_eq!(recover(&dirs, &rec, now), Ok(0));
+    assert!(lookup(&dirs, &a.id, now).is_err());
+    mode(0o600);
+    assert!(lookup(&dirs, &a.id, now).is_err(), "revoked on record, and usable again");
+}

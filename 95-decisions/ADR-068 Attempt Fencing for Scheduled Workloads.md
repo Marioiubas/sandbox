@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/execution, topic/lifecycle, milestone/
 status: built
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-24
 summary: "Roadmap Phase 13. An optional fence (a scheduler's fencing token, 1 to 2^53) on broker.exec/v1 requests. Per workload the broker keeps the highest fence a start consumed: an equal or lower fence, or none once the workload is fenced, is refused superseded; a running attempt with a lower fence is ended and reported cancelled/superseded, and the newer launches only once it is torn down. Fences are held 7 days, and a fenced request's not_after is at most 7 days ahead. Closes the Chronos model's H1 (stale retry after a revocation expires) and H3 (two attempts both run) for schedulers that opt in. Feature fencing/v1. broker doctor reports an unreadable revocation or fence record."
-related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[MOC Decisions]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]"]
+related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[MOC Decisions]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]"]
 sources: []
 superseded_by:
 code: ["code/crates/brokerd/src/fence.rs", "code/crates/brokerd/src/state_file.rs", "code/crates/execspec/src/validate.rs", "code/crates/broker-cli/src/cmd/doctor.rs", "code/tests/conformance/tests/m13_fencing.rs"]
@@ -115,3 +115,4 @@ None is weakened. The change only narrows: it refuses starts and ends attempts, 
   - **Also:** `settle`, `Ending` and `result` moved to `brokerd/src/exec/ending.rs` so `exec.rs` stays under 500 lines.
   - **Local results (macOS 26):** full workspace suite (80 test binaries) passes, clippy clean; `m13_fencing` 4/4; `m8_lifecycle` 8/8 unchanged; `exec_request` fuzz smoke clean (6,726,281 runs in 61 s).
 - 2026-12-21: merged (PR 15, `dc3f1b5`) after CI passed on Ubuntu 22.04/24.04 and macOS 15/26. Status `built`. The placeholder race it exposed was fixed in [[ADR-069 Shared Placeholders for Concurrent Sessions]] (PR 16).
+- 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: a newer attempt that takes the fence while the older one ends supersedes it, or finds its result on record; nothing falls between.

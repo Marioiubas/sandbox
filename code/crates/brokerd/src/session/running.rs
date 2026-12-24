@@ -10,6 +10,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+/// Repositories a session made that its row names; it may make very many, and
+/// a row too large to write would leave its end off the record.
+const NAMED: usize = 32;
+
 pub(super) enum Listener {
     Unix(tokio::net::UnixListener),
     Tcp(tokio::net::TcpListener),
@@ -160,9 +164,25 @@ impl Running {
         self.child.take()
     }
 
+    /// End a session that is not a `broker exec` attempt.
+    pub fn teardown(self, daemon: &Daemon, exited: &Exited) {
+        self.end(daemon, exited, None);
+    }
+
+    /// The same, with `why` the broker ended it on its row.
+    pub fn end(self, daemon: &Daemon, exited: &Exited, why: Option<&'static str>) {
+        self.finish(daemon, exited, || ((), why.map(|w| ("ended", w.into()))));
+    }
+
     /// Kill everything left in the session, remove its directories, and
-    /// write `session.stop`.
-    pub fn teardown(mut self, daemon: &Daemon, exited: &Exited) {
+    /// write `session.stop`. `how` gives the row what it says of the end,
+    /// right before it is written, and what to hold meanwhile (ADR-076). Returns whether the row is on record, and that.
+    pub fn finish<G>(
+        mut self,
+        daemon: &Daemon,
+        exited: &Exited,
+        how: impl FnOnce() -> (G, Option<(&'static str, serde_json::Value)>),
+    ) -> (bool, G) {
         self.accept.abort();
         // The group the sandbox leads, and on macOS every process that left
         // it (setsid) yet runs under this session's profile or descends
@@ -176,7 +196,7 @@ impl Running {
         let id = self.id.as_str();
         let tag = &id[id.len().saturating_sub(8)..];
         let quarantined = launcher::fs_compile::quarantine_new_nested_git(&self.nested_git.0, &self.nested_git.1, tag);
-        for g in &quarantined {
+        for g in quarantined.iter().take(NAMED) {
             eprintln!("brokerd: session {id} created a repository at {}: renamed aside (ADR-046)", g.display());
         }
         let _ = std::fs::remove_dir_all(&self.session_dir);
@@ -193,16 +213,25 @@ impl Running {
             .detail("exit_code", exited.code.map(i64::from))
             .detail("exit_signal", exited.signal.map(i64::from))
             .detail("stats", self.stats.snapshot());
-        let ev = match self.stop_detail.take() {
-            Some(d) => ev.detail("execution", d),
-            None => ev,
-        };
         let ev = if quarantined.is_empty() {
             ev
         } else {
-            ev.detail("quarantined_git", quarantined.iter().map(|p| p.display().to_string()).collect::<Vec<_>>())
+            let named: Vec<_> = quarantined.iter().take(NAMED).map(|p| p.display().to_string()).collect();
+            ev.detail("quarantined_git", named).detail("quarantined_git_total", quarantined.len())
         };
-        let _ = self.recorder.append(&ev);
+        let (held, d) = how();
+        let ev = match d {
+            Some((k, v)) => ev.detail(k, v),
+            None => ev,
+        };
+        let row = self.recorder.append(&ev);
+        if let Err(e) = &row {
+            eprintln!(
+                "brokerd: session {} ended, and its session.stop row could not be written: {e:#}",
+                self.id.as_str()
+            );
+        }
+        (row.is_ok(), held)
     }
 }
 
@@ -331,7 +360,6 @@ mod review_tests {
             collector: None,
             nested_git: (root.join("repo"), vec![]),
             _launch_thread: Default::default(),
-            stop_detail: None,
             effective: None,
             executable: None,
             copied: None,

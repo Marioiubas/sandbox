@@ -166,46 +166,67 @@ fn parent(root: &Path, rel: &str, create: bool) -> anyhow::Result<(OwnedFd, Path
     Ok((d, rel.file_name().context("no name")?.into()))
 }
 
-/// Put `outputs` into the workspace `ws`. `from` holds them as files named
-/// by their position, executable or not. All of them are written beside
-/// their places first, so one that cannot be leaves every place as it was;
-/// then each is renamed over it. A crash between two renames can leave the
-/// earlier ones published.
-pub fn publish(from: &Path, ws: &Path, outputs: &[String]) -> anyhow::Result<()> {
-    let mut parts: Vec<(OwnedFd, String, PathBuf)> = vec![];
-    let written = (|| {
-        for (i, rel) in outputs.iter().enumerate() {
-            let src = from.join(i.to_string());
-            let mut f = File::options()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(&src)
-                .with_context(|| format!("{rel}: missing, or not a regular file"))?;
-            let mode = f.metadata()?.mode() & 0o755;
-            let (dir, name) = parent(ws, rel, true)?;
-            if let Ok(st) = fstatat(&dir, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW)
-                && st.st_mode & libc::S_IFMT != libc::S_IFREG
-            {
-                bail!("{rel}: something other than a regular file is there");
-            }
-            let part = format!(".broker-output-{}-{i}", std::process::id());
-            let flags = OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
-            let out = openat(&dir, part.as_str(), flags, Mode::from_bits_truncate(mode as _))?;
-            parts.push((dir, part, name));
-            let mut out = File::from(out);
-            io::copy(&mut f, &mut out).with_context(|| rel.clone())?;
-            out.sync_all()?;
+/// Outputs written beside their places in the workspace. Dropped, they are
+/// removed and every place is as it was (directories made for them stay).
+pub struct Staged(Vec<(OwnedFd, String, PathBuf)>);
+
+/// Write `outputs` beside their places in the workspace `ws`. `from` holds
+/// them as files named by their position, executable or not. One that cannot
+/// be written leaves none.
+pub fn stage_outputs(from: &Path, ws: &Path, outputs: &[String]) -> anyhow::Result<Staged> {
+    let mut staged = Staged(vec![]);
+    for (i, rel) in outputs.iter().enumerate() {
+        let src = from.join(i.to_string());
+        let mut f = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&src)
+            .with_context(|| format!("{rel}: missing, or not a regular file"))?;
+        let mode = f.metadata()?.mode() & 0o755;
+        let (dir, name) = parent(ws, rel, true)?;
+        if let Ok(st) = fstatat(&dir, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW)
+            && st.st_mode & libc::S_IFMT != libc::S_IFREG
+        {
+            bail!("{rel}: something other than a regular file is there");
         }
-        anyhow::Ok(())
-    })();
-    for (dir, part, name) in parts {
-        if written.is_ok() {
-            renameat(&dir, part.as_str(), &dir, name.as_os_str()).with_context(|| name.display().to_string())?;
-        } else {
-            let _ = unlinkat(&dir, part.as_str(), UnlinkatFlags::NoRemoveDir);
+        // Several attempts may stage in one workspace at once.
+        static NTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nth = NTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let part = format!(".broker-output-{}-{nth}", std::process::id());
+        let flags = OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let out = openat(&dir, part.as_str(), flags, Mode::from_bits_truncate(mode as _))?;
+        staged.0.push((dir, part, name));
+        let mut out = File::from(out);
+        io::copy(&mut f, &mut out).with_context(|| rel.clone())?;
+        out.sync_all()?;
+    }
+    Ok(staged)
+}
+
+impl Staged {
+    /// Rename each over its place: quick, whatever the sizes. A crash or an
+    /// error between two renames can leave the earlier ones published.
+    pub fn commit(mut self) -> anyhow::Result<()> {
+        while !self.0.is_empty() {
+            let (dir, part, name) = &self.0[0];
+            renameat(dir, part.as_str(), dir, name.as_os_str()).with_context(|| name.display().to_string())?;
+            self.0.remove(0);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        for (dir, part, _) in &self.0 {
+            let _ = unlinkat(dir, part.as_str(), UnlinkatFlags::NoRemoveDir);
         }
     }
-    written
+}
+
+/// [`stage_outputs`] and [`Staged::commit`] at once.
+pub fn publish(from: &Path, ws: &Path, outputs: &[String]) -> anyhow::Result<()> {
+    stage_outputs(from, ws, outputs)?.commit()
 }
 
 /// Copy `len` bytes of `from` to the empty file `to`, leaving holes where

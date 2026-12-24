@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/execution, topic/lifecycle, milestone/
 status: built
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-23
+updated: 2026-12-24
 summary: "Roadmap Phase 15. Keeps per-host exclusion (fences, ADR-068) apart from cluster-wide authority (the scheduler's). A fenced broker.exec/v1 request may carry lease_expires_at (at most 300 s ahead, not after not_after); the scheduler renews it with broker renew while it can reach the host; the broker ends the attempt when the lease lapses (expired/lease_expired, no outputs), checked on the wall clock four times a second. A scheduler that reassigns a workload only after the old lease plus its clock-skew bound plus teardown has passed has at most one attempt running across hosts. External effects must still check fences themselves. Feature leases/v1."
-related: ["[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
+related: ["[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]"]
 sources: []
 superseded_by:
 code: ["code/crates/brokerd/src/lease.rs", "code/crates/brokerd/src/server.rs", "code/crates/brokerd/src/server/operator.rs", "code/crates/brokerd/src/exec/ending.rs", "code/crates/execspec/src/validate.rs", "code/crates/broker-cli/src/cmd/console.rs", "code/tests/conformance/tests/m15_leases.rs"]
@@ -123,3 +123,5 @@ None is weakened. The change only narrows.
   - **Local results (macOS 26):** full workspace suite passes (81 test binaries), clippy clean, fmt clean; `m15_leases` 2/2, `m13_fencing` 4/4, `m8_lifecycle` 8/8; `exec_request` fuzz smoke clean (7,387,436 runs in 61 s).
 - 2026-12-23: merged (PR 18, `d8ec041`) after CI passed on Linux and macOS. Status `built` for the Sandbox side only.
 - 2026-12-23: fix, a renewal could be refused for an attempt that was running. The lease was registered only after the launch had returned, `session.ready` was on record and the client had been answered; the workload was already running by then. A renewal in that gap got "no running attempt of that workload holds a lease". It failed closed (nothing ran longer than its lease), but a scheduler could take a live attempt for a lost one. `Daemon::start_inner` now takes the lease before the launch. Found by `m15_leases` on Ubuntu 22.04 on `main`, twice ([51369693107](https://github.com/Marioiubas/sandbox/actions/runs/51369693107), [51369864757](https://github.com/Marioiubas/sandbox/actions/runs/51369864757)).
+- 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: a renewal used to extend the lease before its row, so one that reported an error had extended it. The row now comes first.
+- 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: an attempt whose lease lapsed while it waited for the one it supersedes is not launched (`refused`/`lease_expired`).

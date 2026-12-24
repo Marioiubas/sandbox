@@ -92,7 +92,8 @@ impl SqliteRecorder {
              CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL,
                  session TEXT, request_id TEXT, body BLOB NOT NULL, prev BLOB NOT NULL, hash BLOB NOT NULL);
              CREATE INDEX IF NOT EXISTS events_session ON events(session);
-             CREATE INDEX IF NOT EXISTS events_request ON events(request_id);",
+             CREATE INDEX IF NOT EXISTS events_request ON events(request_id);
+             CREATE INDEX IF NOT EXISTS events_kind ON events(kind);",
         )?;
         let meta: Option<(i64, Vec<u8>)> = conn
             .query_row("SELECT format_version, genesis FROM meta", [], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -189,6 +190,12 @@ impl SqliteRecorder {
                 q.limit.min(Query::MAX_LIMIT),
             ],
         )
+    }
+
+    /// Every row of `kind`, oldest first. Unlike [`Self::query_filtered`] it
+    /// uses the index on `kind`: a daemon asks at every start (ADR-076).
+    pub fn all_of(&self, kind: crate::EventKind) -> anyhow::Result<Vec<StoredEvent>> {
+        self.query("WHERE kind = ?1 ORDER BY seq", params![kind.as_str()])
     }
 
     /// Rows with `after < seq <= upto`, oldest first (a verified prefix).

@@ -39,24 +39,10 @@ impl Server {
         let l = UnixListener::bind(&sock)?;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
         std::fs::write(self.daemon.dirs.run_dir.join("brokerd.pid"), std::process::id().to_string())?;
-        // This daemon owns the socket now, so no other one supervises any
-        // session left in the directory: stop what earlier ones left (ADR-063).
-        let swept = crate::leftovers::sweep_all(&self.daemon.dirs);
-        if swept.sessions > 0 {
-            eprintln!(
-                "brokerd: stopped {} process(es) left of {} session(s) of an earlier brokerd",
-                swept.processes, swept.sessions
-            );
-        }
-        if swept.placeholders > 0 {
-            eprintln!("brokerd: removed {} placeholder(s) an earlier brokerd left in workspaces", swept.placeholders);
-        }
-        if swept.placeholders_kept > 0 {
-            eprintln!(
-                "brokerd: left {} placeholder(s) of an earlier brokerd in place: still mounted on, or mounts unreadable; \
-                 retried at the next start",
-                swept.placeholders_kept
-            );
+        if let Err(e) = self.take_over() {
+            // Nobody will answer here.
+            let _ = std::fs::remove_file(&sock);
+            return Err(e);
         }
         Ok(l)
     }
@@ -256,6 +242,8 @@ impl Server {
             }
         };
         let exec_req = params.execution.clone();
+        // Before admission looks: what is revoked from here on ends it.
+        let watch = crate::revocation::watch(&self.daemon.dirs);
         let mut running = match self.daemon.start(params, fds).await {
             Ok(r) => r,
             Err(f) => {
@@ -269,7 +257,9 @@ impl Server {
                 return Ok(());
             }
         };
-        wr.write_all(&proto::to_line(&proto::ok(id, &running.result))).await?;
+        // A client that went away meanwhile is seen below, and its session ends
+        // there like any other: supervised, and on the record.
+        let _ = wr.write_all(&proto::to_line(&proto::ok(id, &running.result))).await;
 
         let mut child = running.take_child().expect("child present after start");
         let (tx, mut rx) = tokio::sync::oneshot::channel();
@@ -305,13 +295,13 @@ impl Server {
             .and_then(|e| e.capability.as_ref())
             .map(|c| c.chain.iter().cloned().chain([c.id.clone()]).collect())
             .unwrap_or_default();
+        let id = running.id.to_string();
         let subject = crate::revocation::Subject {
-            session_id: running.id.as_str(),
+            session_id: &id,
             exec: exec_req.as_ref().map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str())),
         };
         // Its capability (ADR-057), or the session, workload or attempt by
-        // scope (ADR-061).
-        // Or a newer attempt of its workload took the fence (ADR-068).
+        // scope (ADR-061), or a newer attempt took the fence (ADR-068).
         let superseded_now = || {
             exec_req.as_ref().is_some_and(|r| {
                 crate::fence::superseded(
@@ -324,19 +314,19 @@ impl Server {
             })
         };
         let revoked_now = || {
-            (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
+            watch.saw(&subject, &held)
+                || (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
                 || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
                 || superseded_now()
         };
         // A fenced attempt's lease (ADR-071), checked on the wall clock.
         let lease = running.lease.take();
         let mut lease_tick = tokio::time::interval(Duration::from_millis(250));
-        let mut lapsed = false;
         let mut revocations = self.daemon.revocations.subscribe();
         // Check once at the start too: a revocation recorded between
         // admission and this subscription is not missed.
         revocations.mark_changed();
-        let mut revoked = false;
+        let (mut revoked, mut stopped, mut lapsed) = (false, false, false);
         let exited = loop {
             let grace = tokio::time::sleep_until(
                 cancel_at.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(1 << 30)),
@@ -357,6 +347,9 @@ impl Server {
                     if revoked_now() {
                         revoked = true;
                         ended_by = Some(execspec::State::Cancelled);
+                        running.kill_all();
+                    } else if ended_by.is_none() && watch.stopped(&subject) {
+                        (ended_by, stopped) = (Some(execspec::State::Cancelled), true);
                         running.kill_all();
                     }
                 }
@@ -394,49 +387,33 @@ impl Server {
                 },
             }
         };
-        // `broker exec`: nothing of the session runs any more (ADR-049) when
-        // its outputs are read; the result is on its stop row too.
-        // A revocation on record before the result is written decides it,
-        // even when the workload exited first or its exit won the race above
-        // (`select!` is unbiased): the attempt is reported revoked, never
-        // `succeeded` (ADR-063; the Chronos lifecycle model's L2).
-        if exec_req.is_some() {
-            (ended_by, revoked) = crate::exec::settle(ended_by, revoked, revoked_now);
-            // Nor succeeded once its lease has lapsed (ADR-071).
-            if ended_by.is_none() && lease.as_ref().is_some_and(|l| l.lapsed()) {
-                (ended_by, lapsed) = (Some(execspec::State::Expired), true);
-            }
-        }
-        let result = exec_req.as_ref().map(|r| {
-            running.kill_all();
-            let (code, signal, usage) = running.ending(&exited);
-            let end = crate::exec::Ending {
-                session_id: running.id.to_string(),
-                started_at,
-                code,
-                signal,
-                usage,
-                ended_by,
-                revoked,
-                superseded: revoked && superseded_now(),
-                lease_lapsed: lapsed,
-                copy: running.copy(),
+        // A revocation on record before the result is decides it, even when
+        // the workload exited first or its exit won the race above (`select!`
+        // is unbiased): the attempt is reported revoked, never `succeeded`
+        // (ADR-063, ADR-076; the Chronos lifecycle model's L2). `session.stop`
+        // is on record before the client hears of it.
+        let mut out = Vec::new();
+        if let Some(r) = &exec_req {
+            let mut end = crate::exec::Ending { session_id: id.clone(), started_at, ..Default::default() };
+            (end.ended_by, end.revoked, end.stopped, end.lease_lapsed) = (ended_by, revoked, stopped, lapsed);
+            let looks = crate::exec::Looks {
+                revoked: &revoked_now,
+                superseded: &superseded_now,
+                stopped: &|| watch.stopped(&subject),
+                lapsed: &|| lease.as_ref().is_some_and(|l| l.lapsed()),
             };
-            crate::exec::result(r, &end, running.effective.as_ref(), running.executable.as_ref())
-        });
-        if let Some(res) = &result {
-            running.stop_detail = Some(json!({
-                "state": res.state, "failure": res.failure, "outputs": res.outputs,
-                "effective_policy": res.effective_policy_digest, "usage": res.usage,
-                "executable": res.executable, "evidence_digest": res.evidence_digest, "workspace_copy": res.workspace_copy,
-            }));
+            crate::exec::conclude(r, end, &looks, running, &self.daemon, &exited, |res| {
+                out = proto::to_line(&proto::notification("execution.result", res));
+                // Into the socket now, unless it is full; the rest follows.
+                let sent = if client_gone { 0 } else { wr.try_write(&out).unwrap_or(0) };
+                out.drain(..sent);
+            });
+        } else {
+            running.end(&self.daemon, &exited, stopped.then_some(crate::revocation::STOPPED));
         }
-        running.teardown(&self.daemon, &exited); // `session.stop` is on record before the client hears of it
         if !client_gone {
-            if let Some(res) = &result {
-                let _ = wr.write_all(&proto::to_line(&proto::notification("execution.result", res))).await;
-            }
-            let _ = wr.write_all(&proto::to_line(&proto::notification("session.exited", &exited))).await;
+            out.extend(proto::to_line(&proto::notification("session.exited", &exited)));
+            let _ = wr.write_all(&out).await;
         }
         Ok(())
     }
@@ -494,6 +471,9 @@ async fn read_first(stream: &UnixStream) -> anyhow::Result<(Vec<u8>, Vec<OwnedFd
     }
 }
 
+#[cfg(test)]
+mod agreement_tests;
 mod operator;
 #[cfg(test)]
 mod review_tests;
+mod take_over;

@@ -80,10 +80,38 @@ a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on err
 
 - A revocation that covers the attempt and is on record when the result is
   written decides the result. The attempt is `cancelled`/`revoked`, with
-  no outputs, even if the workload had already exited 0. A scheduler that
-  revoked an attempt never receives `succeeded` for it.
-- `broker_unavailable` means the CLI lost brokerd. Before it writes that
-  result, the CLI stops whatever the session left running (on macOS; on
+  no outputs, even if the workload had already exited 0. The last look for
+  a revocation, the `session.stop` row and the broker's answer are one step
+  (ADR-076): once `broker revoke` has exited 0, the broker gives no
+  `succeeded` for an attempt it covers. An attempt whose result was already
+  on record keeps it, and that answer may still be on its way to a reader
+  when the revocation is made. On the audit record its `session.stop`
+  then comes before the `session.revoked` row.
+- A revocation made while an attempt starts, runs or ends counts for that
+  attempt, even if its TTL expires before the result is written. The TTL
+  limits which later starts are refused.
+- `broker revoke` exits 0 when the revocation is on the audit record. It is
+  then in force, also after brokerd crashed before it had stored it.
+- When it exits 1, brokerd refused it and nothing was revoked. If the reason
+  is that the audit record could not be written, the attempts it covers on
+  this host are stopped all the same (ADR-077): `cancelled`/`cancelled`,
+  with no outputs, and a later start is not refused.
+- When it exits 125, no answer came. The revocation may be on record, and is
+  then in force from brokerd's next start: revoke again. In rare cases a
+  write that SQLite reported as failed (exit 1) is found on record later,
+  with the same effect.
+- `broker capability revoke` has the same exit codes, but stops nothing when
+  its row cannot be written.
+- `broker_unavailable` on a result with a `session_id` and no
+  `evidence_digest` means that the attempt ran and its end could not be
+  written to the audit record. It exited 0, or its exit status is not known,
+  and no record says so: do not commit its outputs. An attempt that ended
+  otherwise keeps its state and reason, and its message says that its end is
+  not on record. There is no receipt for either.
+- State `error` with `broker_unavailable` and no `session_id` means the CLI
+  lost brokerd. (With state `refused` nothing ran: brokerd could not read
+  what admission needs, or the fence wait ran out.)
+  Before it writes that result, the CLI stops whatever the session left running (on macOS; on
   Linux the sandbox ends with the daemon). The message states only what
   that stop found. If the CLI died too, the next brokerd to start stops
   what was left before it launches anything.
@@ -143,14 +171,18 @@ broker renew --workspace W --workload L --fence F --ttl SECS
 sets the lease to now + `ttl_secs` (1 to 300) and never shortens it. It is
 refused unless the attempt holding fence `F` is running here and its lease
 has not lapsed, and it may not run past `not_after`. Every renewal is
-audited (`lease.renewed`).
+audited (`lease.renewed`) before it takes effect: a renewal that is refused
+(exit 1) extended nothing (ADR-076). Exit 125 means that no answer came, so
+the lease may have been extended: count it as running until the later time. If the lease lapses while the row is being
+written, the row is there, the caller gets an error and the attempt ends.
 
 When the lease lapses the broker ends the attempt: `expired`/`lease_expired`,
 no outputs, `cancelled` failure class. The check runs against the wall
 clock four times a second, so a host that slept past the lease ends the
 attempt when it wakes. A lapsed lease is never revived, and an attempt
 whose lease lapsed before its result was written is not reported
-`succeeded`.
+`succeeded`. One whose lease lapsed while it waited to start does not start:
+`refused`/`lease_expired`.
 
 **The scheduler's rule.** Hand the workload to another host only after the
 old lease's `lease_expires_at`, plus your bound on clock skew between the
@@ -335,7 +367,8 @@ A result of a request that ran also carries:
   executable, the verified `inputs`, the effective-policy digest (which
   names the restrictions in force), the end state, the exit code or
   signal, and the declared outputs. The same digest is on the session's
-  hash-chained `session.stop` row. The reference is `exec_evidence` in
+  hash-chained `session.stop` row; a result whose row could not be written
+  has none. The reference is `exec_evidence` in
   [`../restrictions-v2/reference/digest.py`](../restrictions-v2/reference/digest.py);
   vectors `exec-evidence-*` are in `digest-vectors.json`.
 

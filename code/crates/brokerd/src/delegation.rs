@@ -3,10 +3,15 @@
 //! were revoked. It lives in the broker's state directory (outside every
 //! sandbox, I5) and changes only through the control socket, so no
 //! workload can issue, delegate or revoke a capability. Every change is on
-//! the audit record before it takes effect (I9).
+//! the audit record before it takes effect (I9). A revocation on record is
+//! in force though the file could not be replaced, and a capability on
+//! record as issued that is not stored cannot be used and is recorded as
+//! revoked (ADR-076; [`recover`] does both after a crash).
 
 use crate::dirs::BrokerDirs;
-use audit::{AuditEvent, EventKind, Recorder};
+use crate::revocation::{Made, note, on_record};
+use crate::state_file::Unfiled;
+use audit::{AuditEvent, EventKind, Recorder, SqliteRecorder};
 use execspec::{Attenuation, Capability};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -14,6 +19,9 @@ use std::sync::Mutex;
 
 /// One writer at a time within the daemon.
 static LOCK: Mutex<()> = Mutex::new(());
+
+/// Revoked IDs on the audit record that the file does not have yet.
+static UNFILED: Unfiled<String> = Unfiled::new();
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +36,18 @@ fn path(dirs: &BrokerDirs) -> PathBuf {
 }
 
 fn load(dirs: &BrokerDirs) -> Result<Book, String> {
+    // Before the file: an ID on its way from here to there is in one of them.
+    let unfiled = UNFILED.of(&path(dirs));
+    let mut book = read(dirs)?;
+    for id in unfiled {
+        if !book.revoked.contains(&id) {
+            book.revoked.push(id);
+        }
+    }
+    Ok(book)
+}
+
+fn read(dirs: &BrokerDirs) -> Result<Book, String> {
     use std::os::unix::fs::MetadataExt;
     let p = path(dirs);
     let m = match std::fs::symlink_metadata(&p) {
@@ -143,6 +163,65 @@ fn record(rec: &dyn Recorder, kind: EventKind, c: &Capability, extra: serde_json
     rec.append(&ev).map(|_| ()).map_err(|e| format!("audit log unavailable: {e:#}"))
 }
 
+const NOT_STORED: &str = "it is not in the broker's store, so it cannot be used";
+
+/// Store `book`, which has the new capability `c`. If that fails, no one can
+/// use `c`, and the audit record, which has it as issued, says so.
+fn keep(dirs: &BrokerDirs, rec: &dyn Recorder, book: Book, c: Capability, now: i64) -> Result<Capability, String> {
+    match store(dirs, book, now) {
+        Ok(()) => Ok(c),
+        Err(e) => {
+            let why = serde_json::json!({ "revoked": [c.id], "by": "brokerd", "cause": NOT_STORED });
+            record(rec, EventKind::CapabilityRevoked, &c, why)?;
+            Err(e)
+        }
+    }
+}
+
+/// At start, before anything is admitted: what the audit record says of
+/// capabilities holds, though a daemon died before it was in the file.
+/// Returns how many revocations the file did not have.
+pub fn recover(dirs: &BrokerDirs, rec: &SqliteRecorder, now: i64) -> Result<usize, String> {
+    let _revoking = crate::revocation::revoking();
+    let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let text = |e: &AuditEvent| e.detail.get("capability").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let mut revoked: Vec<String> = Vec::new();
+    for row in on_record(rec, EventKind::CapabilityRevoked)? {
+        let ids = row.event.detail.get("revoked").cloned();
+        let ids: Vec<String> = ids
+            .and_then(|v| serde_json::from_value(v).ok())
+            .ok_or_else(|| format!("audit row {} is a revocation this version cannot read", row.seq))?;
+        revoked.extend(ids);
+    }
+    let mut book = match load(dirs) {
+        Ok(b) => b,
+        // While the file is unreadable no capability is usable, and what is
+        // on record as revoked stays so once it can be read.
+        Err(e) => {
+            UNFILED.settle(&path(dirs), Err(e), revoked);
+            return Ok(0);
+        }
+    };
+    for kind in [EventKind::CapabilityIssued, EventKind::CapabilityDelegated] {
+        for row in on_record(rec, kind)? {
+            let id = text(&row.event);
+            let live = row.event.detail.get("not_after").and_then(|n| n.as_i64()).is_some_and(|n| n > now);
+            if live && !revoked.contains(&id) && !book.capabilities.iter().any(|c| c.id == id) {
+                let mut ev = AuditEvent::new(EventKind::CapabilityRevoked);
+                ev.detail = row.event.detail.clone();
+                let ev = ev.detail("revoked", vec![id]).detail("by", "brokerd").detail("cause", NOT_STORED);
+                rec.append(&ev).map_err(|e| format!("audit log unavailable: {e:#}"))?;
+            }
+        }
+    }
+    revoked.retain(|id| !book.revoked.contains(id) && book.capabilities.iter().any(|c| c.id == *id));
+    if !revoked.is_empty() {
+        book.revoked.extend(revoked.iter().cloned());
+        UNFILED.settle(&path(dirs), store(dirs, book, now), revoked.clone());
+    }
+    Ok(revoked.len())
+}
+
 /// The host user issues a root capability, bounded by the host policy in
 /// force now.
 pub fn issue(
@@ -159,8 +238,7 @@ pub fn issue(
     let mut book = load(dirs)?;
     record(rec, EventKind::CapabilityIssued, &c, serde_json::json!({}))?;
     book.capabilities.push(c.clone());
-    store(dirs, book, now)?;
-    Ok(c)
+    keep(dirs, rec, book, c, now)
 }
 
 /// A holder hands on a narrower capability (never a wider one).
@@ -177,13 +255,14 @@ pub fn delegate(
     let mut book = load(dirs)?;
     record(rec, EventKind::CapabilityDelegated, &c, serde_json::json!({ "parent": p.id }))?;
     book.capabilities.push(c.clone());
-    store(dirs, book, now)?;
-    Ok(c)
+    keep(dirs, rec, book, c, now)
 }
 
 /// Revoke a capability and everything delegated from it; returns the IDs
-/// revoked. Sessions running under any of them are ended by their owners.
+/// revoked. An error means that it is not on record and changes nothing;
+/// once on record it holds. Sessions running under any of them are ended by their owners.
 pub fn revoke(dirs: &BrokerDirs, rec: &dyn Recorder, id: &str, by: &str, now: i64) -> Result<Vec<String>, String> {
+    let _revoking = crate::revocation::revoking();
     let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut book = load(dirs)?;
     let c = book.capabilities.iter().find(|c| c.id == id).cloned().ok_or_else(|| format!("no capability {id}"))?;
@@ -195,8 +274,15 @@ pub fn revoke(dirs: &BrokerDirs, rec: &dyn Recorder, id: &str, by: &str, now: i6
             book.revoked.push(i.clone());
         }
     }
-    store(dirs, book, now)?;
+    UNFILED.settle(&path(dirs), store(dirs, book, now), ids.clone());
+    note(dirs, Made::Capabilities(ids.clone()));
     Ok(ids)
+}
+
+/// Tests only: what this process holds for `dirs` is gone, as after a crash.
+#[cfg(test)]
+pub(crate) fn forget(dirs: &BrokerDirs) {
+    UNFILED.forget(&path(dirs));
 }
 
 /// Every capability on record, with whether it is revoked.

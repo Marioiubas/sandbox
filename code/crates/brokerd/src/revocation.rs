@@ -7,16 +7,47 @@
 //! The record lives in the broker's state directory (outside every
 //! sandbox, I5) and changes only through the control socket, which admits
 //! only the host user. Each revocation is on the audit record before it
-//! takes effect (I9). An unreadable record revokes everything it could
-//! have named: fail closed.
+//! takes effect (I9), and what is on the audit record is in force (ADR-076):
+//! the file only saves reading the log each time. When it cannot be
+//! replaced the revocation is held in memory, and a daemon that starts adds
+//! what its log holds and the file does not ([`recover`]). An unreadable
+//! file revokes everything it could have named: fail closed.
 
 use crate::dirs::BrokerDirs;
-use audit::{AuditEvent, EventKind, Recorder};
+use crate::state_file::Unfiled;
+use audit::{AuditEvent, EventKind, Recorder, SqliteRecorder};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-static LOCK: Mutex<()> = Mutex::new(());
+mod watch;
+pub(crate) use watch::{Made, note};
+pub use watch::{Watch, watch};
+
+static GATE: RwLock<()> = RwLock::new(());
+
+/// What revocations decide, as one step to them (ADR-076): held from an
+/// attempt's last look for a revocation until its result is on record, and
+/// from an approval's checks until it is granted. So no result or grant
+/// falls inside or after a revocation that it did not see. Several may hold
+/// it at once. Taken before any other lock, never twice by one thread.
+pub fn deciding() -> RwLockReadGuard<'static, ()> {
+    GATE.read().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The other side of [`deciding`]: held from a revocation's row until it is
+/// in force (and while a fence is claimed, which supersedes an attempt).
+pub fn revoking() -> RwLockWriteGuard<'static, ()> {
+    GATE.write().unwrap_or_else(|p| p.into_inner())
+}
+
+static UNFILED: Unfiled<Entry> = Unfiled::new();
+
+/// Expired revocations kept in the file, newest first. They are dropped by
+/// number and not by age, so a clock that ran ahead for a while has not
+/// lifted a revocation once it is set right (ADR-076). Past that number the
+/// oldest are only on the audit record, until the next start reads it.
+const KEEP_EXPIRED: usize = 1024;
 
 /// How long a revocation keeps its scope from starting again by default,
 /// and at most.
@@ -32,7 +63,7 @@ pub enum Scope {
     Workload { workspace_id: String, workload_id: String, attempt_id: Option<String> },
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     scope: Scope,
@@ -93,12 +124,77 @@ fn path(dirs: &BrokerDirs) -> PathBuf {
 }
 
 fn load(dirs: &BrokerDirs) -> Result<Book, String> {
-    crate::state_file::load(&path(dirs))
+    let p = path(dirs);
+    // Before the file: an entry on its way from here to there is in one of them.
+    let unfiled = UNFILED.of(&p);
+    let mut book: Book = crate::state_file::load(&p)?;
+    for e in unfiled {
+        if !book.revoked.contains(&e) {
+            book.revoked.push(e);
+        }
+    }
+    Ok(book)
 }
 
-fn store(dirs: &BrokerDirs, mut book: Book, now: i64) -> Result<(), String> {
-    book.revoked.retain(|e| e.not_after > now);
-    crate::state_file::store(&path(dirs), &book)
+/// Replace the file with `book`, which includes `new`: entries that are on
+/// the audit record, and so in force whether or not that works.
+fn store(dirs: &BrokerDirs, mut book: Book, new: Vec<Entry>, now: i64) {
+    let expired = book.revoked.iter().filter(|e| e.not_after <= now).count();
+    let mut drop = expired.saturating_sub(KEEP_EXPIRED);
+    book.revoked.retain(|e| {
+        let oldest = e.not_after <= now && drop > 0;
+        drop -= usize::from(oldest);
+        !oldest
+    });
+    let p = path(dirs);
+    #[cfg(test)]
+    if let Some(hook) = BEFORE_FILE.take() {
+        hook();
+    }
+    UNFILED.settle(&p, crate::state_file::store(&p, &book), new);
+}
+
+/// Every row of `kind` on the audit record, oldest first.
+pub(crate) fn on_record(rec: &SqliteRecorder, kind: EventKind) -> Result<Vec<audit::StoredEvent>, String> {
+    rec.all_of(kind).map_err(|e| format!("audit log: {e:#}"))
+}
+
+/// At start, before anything is admitted: whatever this host's audit record
+/// revoked is in force, though a daemon died before it was in the file or
+/// the file was lost. Returns how many revocations in force the file did
+/// not have. What is only in the file stays revoked too.
+pub fn recover(dirs: &BrokerDirs, rec: &SqliteRecorder, now: i64) -> Result<usize, String> {
+    let _revoking = revoking();
+    let file = load(dirs);
+    let mut rest = file.as_ref().map(|b| b.revoked.clone()).unwrap_or_default();
+    // In the log's order, so that the oldest are dropped first.
+    let (mut book, mut missing) = (Book::default(), Vec::new());
+    for row in on_record(rec, EventKind::SessionRevoked)? {
+        let d = &row.event.detail;
+        let scope = d.get("scope").cloned().and_then(|s| serde_json::from_value::<Scope>(s).ok());
+        let not_after = d.get("not_after").and_then(|n| n.as_i64());
+        let (Some(scope), Some(not_after)) = (scope, not_after) else {
+            return Err(format!("audit row {} is a revocation this version cannot read", row.seq));
+        };
+        match rest.iter().position(|e| e.scope == scope && e.not_after == not_after) {
+            Some(i) => book.revoked.push(rest.remove(i)),
+            None => {
+                let e = Entry { scope, at: now, not_after };
+                book.revoked.push(e.clone());
+                missing.push(e);
+            }
+        }
+    }
+    book.revoked.append(&mut rest);
+    let n = missing.iter().filter(|e| e.not_after > now).count();
+    match file {
+        Ok(_) if missing.is_empty() => {}
+        Ok(_) => store(dirs, book, missing, now),
+        // Everything is revoked while the file is unreadable; the log's
+        // revocations hold once someone has removed it, too.
+        Err(e) => UNFILED.settle(&path(dirs), Err(e), missing),
+    }
+    Ok(n)
 }
 
 /// For `broker doctor`: how many revocations are in force, or why the
@@ -116,9 +212,12 @@ pub fn is_revoked(dirs: &BrokerDirs, s: &Subject, now: i64) -> bool {
     }
 }
 
-/// Record and store a revocation. `operator` is the console's name for the
-/// person who asked: recorded as asserted, never checked here (the console
-/// authorises its users; the socket admits only the host user).
+/// Record a revocation and put it in force. An error means that it is not on
+/// record and no later start is refused; once on record it holds. If the
+/// audit log cannot be written, what runs in the scope is stopped all the
+/// same (ADR-077). `operator` is the console's name for the person who asked:
+/// recorded as asserted, never checked here (the console authorises its
+/// users; the socket admits only the host user).
 pub fn revoke(
     dirs: &BrokerDirs,
     rec: &dyn Recorder,
@@ -131,7 +230,7 @@ pub fn revoke(
     if !(1..=MAX_SECS).contains(&secs) {
         return Err(format!("ttl_secs is 1 to {MAX_SECS}"));
     }
-    let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _revoking = revoking();
     let mut book = load(dirs)?;
     let entry = Entry { scope, at: now, not_after: now + secs };
     let mut ev = AuditEvent::new(EventKind::SessionRevoked)
@@ -146,11 +245,44 @@ pub fn revoke(
     {
         ev = ev.session(&id);
     }
-    rec.append(&ev).map_err(|e| format!("audit: {e}"))?;
+    if let Err(e) = rec.append(&ev) {
+        eprintln!("brokerd: a revocation could not be recorded ({e}); stopping what runs in its scope");
+        note(dirs, Made::Stopped(entry.scope));
+        return Err(format!("audit: {e}; {NOT_RECORDED}"));
+    }
+    #[cfg(test)]
+    if let Some(hook) = BETWEEN_ROW_AND_FILE.take() {
+        hook();
+    }
     let out = serde_json::json!({ "scope": entry.scope, "not_after": entry.not_after });
-    book.revoked.push(entry);
-    store(dirs, book, now)?;
+    let scope = entry.scope.clone();
+    book.revoked.push(entry.clone());
+    store(dirs, book, vec![entry], now);
+    // Last: who watches from now on reads it from there.
+    note(dirs, Made::Scope(scope));
     Ok(out)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests only: runs in a revocation on this thread, between its row and
+    /// its file.
+    pub(crate) static BETWEEN_ROW_AND_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Tests only: right before the file is replaced.
+    pub(crate) static BEFORE_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Why such a session ended, on its result and its `session.stop` row.
+pub const STOPPED: &str = "stopped by a revocation that could not be recorded";
+
+/// What a caller is told when a revocation could not be recorded.
+pub const NOT_RECORDED: &str = "nothing is revoked and later starts are not refused; \
+     what is running in this scope on this host is being stopped";
+
+/// Tests only: what this process holds for `dirs` is gone, as after a crash.
+#[cfg(test)]
+pub(crate) fn forget(dirs: &BrokerDirs) {
+    UNFILED.forget(&path(dirs));
 }
 
 /// Operator names: printable, short, no control characters.
@@ -181,9 +313,13 @@ pub fn rpc(d: &crate::session::Daemon, params: &serde_json::Value) -> Result<ser
         &user,
         secs.unwrap_or(DEFAULT_SECS),
         crate::exec::now(),
-    )?;
-    d.revocations.send_modify(|n| *n += 1);
-    Ok(out)
+    );
+    // Not after any other error: with an unreadable file every session that
+    // looks counts as revoked, and this request would end them all.
+    if out.as_ref().map_or_else(|e| e.ends_with(NOT_RECORDED), |_| true) {
+        d.revocations.send_modify(|n| *n += 1);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -218,6 +354,44 @@ mod tests {
         for bad in [json!({"operator": ""}), json!({"operator": "a\nb"}), json!({"operator": 3})] {
             assert!(operator(&bad).is_err(), "{bad}");
         }
+    }
+
+    /// The host's clock jumps ahead, another revocation is stored, and the
+    /// clock is set right: the first is still in force (ADR-076).
+    #[test]
+    fn a_clock_that_ran_ahead_lifts_no_revocation() {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
+        let of = |a: &str| Scope::Workload {
+            workspace_id: "ws".into(),
+            workload_id: "job".into(),
+            attempt_id: Some(a.into()),
+        };
+        revoke(&dirs, &rec, of("a1"), None, "local:u", 50, 100).unwrap();
+        revoke(&dirs, &rec, of("a2"), None, "local:u", 50, 1_000_000).unwrap();
+        let a1 = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
+        assert!(is_revoked(&dirs, &a1, 120), "dropped while the clock was ahead");
+        assert!(!is_revoked(&dirs, &a1, 150), "and it still expires");
+    }
+
+    /// Who starts to watch before the file is replaced may read the old file,
+    /// so the watch has to show it.
+    #[test]
+    fn a_watch_taken_before_the_file_is_replaced_sees_the_revocation() {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
+        let _earlier = watch(&dirs);
+        let (d2, seen) = (dirs.clone(), std::sync::Arc::new(std::sync::Mutex::new(None)));
+        let s2 = seen.clone();
+        BEFORE_FILE.set(Some(Box::new(move || *s2.lock().unwrap() = Some(watch(&d2)))));
+        let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
+        revoke(&dirs, &rec, scope, None, "local:u", 1, 100).unwrap();
+        let w = seen.lock().unwrap().take().unwrap();
+        assert!(w.saw(&Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) }, &[]));
     }
 
     #[test]

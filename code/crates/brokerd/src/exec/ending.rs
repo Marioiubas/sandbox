@@ -12,7 +12,93 @@ pub fn settle(ended_by: Option<State>, revoked: bool, revoked_now: impl FnOnce()
     if !revoked && revoked_now() { (Some(State::Cancelled), true) } else { (ended_by, revoked) }
 }
 
+/// What can still decide a result before it is on record.
+pub struct Looks<'a> {
+    /// Revoked, or superseded by a newer attempt.
+    pub revoked: &'a dyn Fn() -> bool,
+    pub superseded: &'a dyn Fn() -> bool,
+    /// A revocation of it could not be recorded (ADR-077).
+    pub stopped: &'a dyn Fn() -> bool,
+    /// Its scheduler's lease lapsed.
+    pub lapsed: &'a dyn Fn() -> bool,
+}
+
+impl Ending {
+    /// Look once more. Returns whether that changed how the attempt ended.
+    fn look(&mut self, l: &Looks) -> bool {
+        let before = (self.ended_by, self.revoked);
+        (self.ended_by, self.revoked) = settle(self.ended_by, self.revoked, l.revoked);
+        self.superseded = self.revoked && (self.superseded || (l.superseded)());
+        if self.ended_by.is_none() && (l.stopped)() {
+            (self.ended_by, self.stopped) = (Some(State::Cancelled), true);
+        }
+        // Nor succeeded once its lease has lapsed (ADR-071).
+        if self.ended_by.is_none() && (l.lapsed)() {
+            (self.ended_by, self.lease_lapsed) = (Some(State::Expired), true);
+        }
+        before != (self.ended_by, self.revoked)
+    }
+}
+
+/// End a `broker exec` session and `answer` its caller with what its
+/// `session.stop` row says (ADR-076). Nothing of the session runs any more
+/// (ADR-049) when its outputs are read. That may take long, so the last look
+/// for a revocation comes after it; as far as revocations are concerned it
+/// is one step with the row and the answer: whichever is on record first
+/// decides, and `answer` must not wait for the caller.
+pub fn conclude(
+    req: &ExecutionRequest,
+    mut end: Ending,
+    looks: &Looks,
+    running: crate::session::Running,
+    daemon: &crate::session::Daemon,
+    exited: &crate::proto::Exited,
+    answer: impl FnOnce(&ExecutionResult),
+) {
+    running.kill_all();
+    (end.code, end.signal, end.usage) = running.ending(exited);
+    end.copy = running.copy();
+    end.look(looks);
+    let (effective, executable) = (running.effective.clone(), running.executable.clone());
+    let judge = |end: &Ending| judge(req, end, effective.as_ref(), executable.as_ref());
+    let (mut res, mut staged) = judge(&end);
+    let (recorded, _one_step) = running.finish(daemon, exited, || {
+        let one_step = crate::revocation::deciding();
+        if end.look(looks) {
+            (res, staged) = judge(&end);
+        }
+        publish(req, &mut res, staged.take());
+        let row = serde_json::json!({
+            "state": res.state, "failure": res.failure, "outputs": res.outputs,
+            "effective_policy": res.effective_policy_digest, "usage": res.usage,
+            "executable": res.executable, "evidence_digest": res.evidence_digest, "workspace_copy": res.workspace_copy,
+        });
+        (one_step, Some(("execution", row)))
+    });
+    if !recorded {
+        not_on_record(&mut res);
+    }
+    answer(&res);
+}
+
+/// No row says how it ended, so it did not succeed, nothing of it is to be
+/// committed, and no evidence digest can be checked against the record
+/// (I9, ADR-060, ADR-076).
+fn not_on_record(res: &mut ExecutionResult) {
+    const WHY: &str = "its end could not be written to the audit record";
+    res.evidence_digest = None;
+    res.outputs.clear();
+    match &mut res.failure {
+        Some(f) if res.state != State::Succeeded => f.message = format!("{}; {WHY}", f.message),
+        f => *f = Some(Failure { reason: FailureReason::BrokerUnavailable, message: WHY.into() }),
+    }
+    if res.state == State::Succeeded {
+        res.state = State::Error;
+    }
+}
+
 /// How the session ended, as the daemon saw it.
+#[derive(Default)]
 pub struct Ending {
     pub session_id: String,
     pub started_at: i64,
@@ -24,6 +110,8 @@ pub struct Ending {
     pub revoked: bool,
     /// What ended it was a newer attempt's fence (ADR-068).
     pub superseded: bool,
+    /// Stopped by a revocation that could not be recorded (ADR-077).
+    pub stopped: bool,
     /// Its scheduler's lease lapsed without renewal (ADR-071).
     pub lease_lapsed: bool,
     /// What its cgroup recorded, when it had aggregate limits (ADR-056).
@@ -33,14 +121,38 @@ pub struct Ending {
     pub copy: Option<(execspec::workspace_copy::CopyReport, PathBuf)>,
 }
 
-/// The result: state from how it ended, and the declared outputs' digests
-/// (a missing, linked or non-regular output fails a run that exited 0).
+/// From the copy into the workspace, once the run has succeeded and only
+/// then: a failed, cancelled or revoked one leaves no trace.
+fn publish(req: &ExecutionRequest, res: &mut ExecutionResult, staged: Option<launcher::guest::Staged>) {
+    if let Some(Err(message)) = staged.map(|s| s.commit()) {
+        res.state = State::Failed;
+        res.failure = Some(Failure { reason: FailureReason::OutputInvalid, message });
+        res.outputs.clear();
+        res.evidence_digest = Some(execspec::evidence::digest(req, res));
+    }
+}
+
+/// The result, with a succeeded run's outputs in the workspace.
 pub fn result(
     req: &ExecutionRequest,
     end: &Ending,
     effective: Option<&EffectivePolicy>,
     executable: Option<&execspec::evidence::Executable>,
 ) -> ExecutionResult {
+    let (mut res, staged) = judge(req, end, effective, executable);
+    publish(req, &mut res, staged);
+    res
+}
+
+/// The result: state from how it ended, and the declared outputs' digests
+/// (a missing, linked or non-regular output fails a run that exited 0). A
+/// succeeded run's outputs from a copy are staged, and not yet in place.
+fn judge(
+    req: &ExecutionRequest,
+    end: &Ending,
+    effective: Option<&EffectivePolicy>,
+    executable: Option<&execspec::evidence::Executable>,
+) -> (ExecutionResult, Option<launcher::guest::Staged>) {
     let failure = |reason, message: String| Some(Failure { reason, message });
     let (mut state, mut fail) = match end.ended_by {
         Some(State::Cancelled) if end.revoked && end.superseded => (
@@ -51,6 +163,9 @@ pub fn result(
             State::Cancelled,
             failure(FailureReason::Revoked, "revoked: its capability, session, workload or attempt".into()),
         ),
+        Some(State::Cancelled) if end.stopped => {
+            (State::Cancelled, failure(FailureReason::Cancelled, crate::revocation::STOPPED.into()))
+        }
         Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
         Some(State::Expired) if end.lease_lapsed => (
             State::Expired,
@@ -71,30 +186,34 @@ pub fn result(
         fail = failure(FailureReason::MemoryLimit, "the session reached session_memory_bytes".into());
     }
     let mut outputs = Vec::new();
+    let mut staged = None;
     if state == State::Succeeded {
         let ws = Path::new(&req.workspace).canonicalize().unwrap_or_else(|_| PathBuf::from(&req.workspace));
-        // From the copy into the workspace now that the run has succeeded,
-        // and only now: a failed, cancelled or revoked one leaves no trace.
-        let published = match &end.copy {
+        let all = match &end.copy {
             Some((_, dir)) => {
                 let paths: Vec<String> = req.outputs.iter().map(|o| o.path.clone()).collect();
-                launcher::guest::publish(dir, &ws, &paths)
+                launcher::guest::stage(dir, &ws, &paths).and_then(|s| {
+                    let digests = s.returned.iter().map(|p| sha256_file(p).map_err(|e| e.to_string())).collect();
+                    staged = Some(s);
+                    digests
+                })
             }
-            None => Ok(()),
+            None => (req.outputs.iter())
+                .map(|o| regular_file_in(&ws, &o.path).and_then(|p| sha256_file(&p).map_err(|e| e.to_string())))
+                .collect::<Result<Vec<_>, String>>(),
         };
-        if let Err(e) = &published {
-            state = State::Failed;
-            fail = failure(FailureReason::OutputInvalid, e.clone());
-        }
-        for o in req.outputs.iter().filter(|_| published.is_ok()) {
-            match regular_file_in(&ws, &o.path).and_then(|p| sha256_file(&p).map_err(|e| e.to_string())) {
-                Ok((sha256, size)) => outputs.push(OutputDigest { path: o.path.clone(), sha256, size }),
-                Err(e) => {
-                    state = State::Failed;
-                    fail = failure(FailureReason::OutputInvalid, e);
-                    outputs.clear();
-                    break;
-                }
+        match all {
+            Ok(digests) => {
+                let of = |(o, (sha256, size)): (&execspec::OutputSpec, _)| OutputDigest {
+                    path: o.path.clone(),
+                    sha256,
+                    size,
+                };
+                outputs = req.outputs.iter().zip(digests).map(of).collect();
+            }
+            Err(e) => {
+                (state, staged) = (State::Failed, None);
+                fail = failure(FailureReason::OutputInvalid, e);
             }
         }
     }
@@ -126,5 +245,5 @@ pub fn result(
     };
     // Bound to what ran (ADR-060); on the stop row too.
     res.evidence_digest = Some(execspec::evidence::digest(req, &res));
-    res
+    (res, staged)
 }

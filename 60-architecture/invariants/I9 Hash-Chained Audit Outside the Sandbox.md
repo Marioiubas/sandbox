@@ -7,9 +7,9 @@ tags: [sandbox/architecture, concept, invariant/i9, topic/audit, control/audit, 
 status: built
 confidence: high
 created: 2026-09-24
-updated: 2026-12-20
+updated: 2026-12-24
 summary: "Every decision is logged outside the sandbox, hash-chained, and attributed to user, agent, task and session; the model's self-reports are never evidence."
-related: ["[[Audit Recorder and Event Schema]]", "[[Replit Production Database Deletion]]", "[[Mythos Preview Evaluation Escape]]", "[[Core Trait Contracts]]", "[[M2 Policy Audit and Learn]]", "[[Control Plane and Policy Bundles]]", "[[Broker CLI and Daemon]]", "[[I1 No Secrets in the Sandbox]]", "[[Adversary Classes]]", "[[Policy Learning Loop]]", "[[GTG-1002 AI-Orchestrated Espionage]]", "[[ADR-041 Kernel Denials on the Audit Record]]", "[[ADR-043 Seccomp Denials Recorded via User Notification]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]"]
+related: ["[[Audit Recorder and Event Schema]]", "[[Replit Production Database Deletion]]", "[[Mythos Preview Evaluation Escape]]", "[[Core Trait Contracts]]", "[[M2 Policy Audit and Learn]]", "[[Control Plane and Policy Bundles]]", "[[Broker CLI and Daemon]]", "[[I1 No Secrets in the Sandbox]]", "[[Adversary Classes]]", "[[Policy Learning Loop]]", "[[GTG-1002 AI-Orchestrated Espionage]]", "[[ADR-041 Kernel Denials on the Audit Record]]", "[[ADR-043 Seccomp Denials Recorded via User Notification]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-077 Revoking Stops Work the Log Cannot Record]]"]
 sources: ["https://incidentdatabase.ai/cite/1152/", "https://fortune.com/2025/07/23/ai-coding-tool-replit-wiped-database-called-it-a-catastrophic-failure/", "https://www.lesswrong.com/posts/xtnSzhA3TvExN4ZhG/claude-mythos-preview-system-card", "https://metr.org/blog/2026-05-19-frontier-risk-report/", "https://www-cdn.anthropic.com/d7dd50dd1185f59be051b307150d877f2b82bd2c.pdf"]
 milestone: M2
 code: ["code/crates/audit/src/store.rs", "code/crates/audit/src/store", "code/tests/conformance/tests/invariants.rs", "code/crates/brokerd/src/kernel_denials.rs", "code/tests/conformance/tests/m4_kernel_denials.rs"]
@@ -23,7 +23,7 @@ code: ["code/crates/audit/src/store.rs", "code/crates/audit/src/store", "code/te
 
 **Proposal.** For every authorization decision the broker makes (egress allow or deny, L7 classification, credential mint or reuse, foreign-credential rejection, filesystem denial reported by the backend, MCP tool call, session start and stop, launch refusal, policy reload, approval):
 
-1. an `AuditEvent` is appended by the [[Audit Recorder and Event Schema|Recorder]] **before** the decision takes effect upstream (write-ahead), and an append failure turns the decision into a deny;
+1. an `AuditEvent` is appended by the [[Audit Recorder and Event Schema|Recorder]] **before** the decision takes effect upstream (write-ahead), and an append failure turns the decision into a deny (one exception, [[ADR-077 Revoking Stops Work the Log Cannot Record]]: a revocation that cannot be recorded still stops what runs in its scope, and claims no revocation);
 2. the event is stored in a location no sandbox can read or write;
 3. each stored event carries `hash = H(prev || canonical_json(ev))` (the `Recorder` contract in [[Core Trait Contracts]]), so deletion, reordering or edit of any row breaks verification;
 4. each event carries user (IdP subject), agent ID and binary hash, task ID, session ID and sandbox identity;
@@ -111,3 +111,5 @@ code: ["code/crates/audit/src/store.rs", "code/crates/audit/src/store", "code/te
 - 2026-12-20: ADR-063 strengthens the stream's meaning: an `approval.granted` row always has its grant (`approvals::a_grant_row_always_has_its_grant_even_as_the_session_ends`), and no `succeeded` result follows a `session.revoked` row that covers it (`exec::a_revocation_on_record_before_the_result_decides_it`).
 - 2026-12-20: Phase 9: the chain can be anchored outside the host. `audit verify --witness` detects a rewritten-and-rechained or rolled-back log that plain verification passes (`m9_receipts::a_witnessed_checkpoint_exposes_a_rewritten_or_rolled_back_log`); see [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]].
 - 2026-12-21: Merkle proofs over the chain ([[ADR-067 Merkle Proofs over the Audit Log]]). A witness holding tree heads checks a receipt, and the log's growth, without the log; rewrites, rollbacks and forks are refused (`m12_proofs`). The format is unchanged.
+- 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: the record and the behaviour now agree when a write fails or brokerd dies: a recorded revocation is in force, a lease follows its row, and an end without a row is not `succeeded` (`server::agreement_tests`, `m16_agreement`). Not weakened by it.
+- 2026-12-24: weakened in one point by the owner's decision, [[ADR-077 Revoking Stops Work the Log Cannot Record]]: ending work may take effect without its row when the log cannot be written. Nothing is allowed without one.
