@@ -284,6 +284,8 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
         Some(g) => g.check_grant(scope, requested_ttl, DEFAULT_GRANT_SECS, reason.as_deref())?,
         None => requested_ttl.unwrap_or(DEFAULT_GRANT_SECS),
     };
+    // From the checks below to the grant, no revocation completes (ADR-076).
+    let _deciding = crate::revocation::deciding();
     let _one_at_a_time = d.approvals.granting.lock().unwrap_or_else(|p| p.into_inner());
     let p = d
         .approvals

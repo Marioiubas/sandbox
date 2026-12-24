@@ -92,6 +92,8 @@ pub fn check(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> Result<(), 
 /// carries a higher one). Returns whether a fence was taken, so running
 /// attempts it supersedes can be told.
 pub fn claim(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> Result<bool, Refusal> {
+    // An older attempt's result is on record before this, or superseded.
+    let _revoking = req.fence.map(|_| crate::revocation::revoking());
     let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut book = load(dirs).map_err(unreadable)?;
     admissible(&book, req, now)?;

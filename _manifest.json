@@ -3895,7 +3895,8 @@
       "ADR-042 Release Packaging as Built",
       "MOC Architecture",
       "Risk Register",
-      "CLAUDE"
+      "CLAUDE",
+      "ADR-076 The Audit Record Decides What Is Revoked"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5574,5 +5575,32 @@
       "https://github.com/firecracker-microvm/firecracker/blob/main/docs/jailer.md",
       "https://github.com/firecracker-microvm/firecracker/blob/main/docs/prod-host-setup.md"
     ]
+  },
+  {
+    "file": "95-decisions/ADR-076 The Audit Record Decides What Is Revoked.md",
+    "title": "ADR-076 The Audit Record Decides What Is Revoked",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "What the audit record says was revoked is in force, also after a failed write or a crash; an attempt's last look for a revocation, its stop row and its answer are one step; leases are extended after their row; an end that is not on record is not succeeded.",
+    "links_to": [
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "ADR-060 Execution Evidence and Training Workloads",
+      "ADR-061 Console Interfaces for IntelligenceOS",
+      "ADR-063 Lifecycle Races Found by the Chronos Model",
+      "ADR-068 Attempt Fencing for Scheduled Workloads",
+      "ADR-071 Expiring Leases for Cross-Host Fencing",
+      "ADR-075 Jailed Firecracker on a Copied Workspace",
+      "I2 Fail-Closed Launch",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-076",
+      "audit agreement",
+      "T1 to T6",
+      "deciding gate"
+    ],
+    "sources": []
   }
 ]

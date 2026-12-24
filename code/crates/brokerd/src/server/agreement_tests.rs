@@ -10,10 +10,12 @@
 
 use super::*;
 use crate::dirs::BrokerDirs;
-use audit::{AuditEvent, EventKind, SqliteRecorder};
+use audit::{AuditEvent, EventKind, Recorder, SqliteRecorder};
 use execspec::{ExecutionResult, FailureReason, State};
 use std::path::PathBuf;
 use std::process::Command;
+
+const SCRIPT: &str = "while [ ! -e go ]; do sleep 0.02; done; echo done > out";
 
 /// Runs the command as it is: these tests are about the daemon's record.
 struct Unconfined;
@@ -63,6 +65,7 @@ struct Lab {
 struct Client {
     lines: tokio::io::Lines<BufReader<UnixStream>>,
     session: String,
+    socket: std::os::unix::net::UnixStream,
 }
 
 fn serve(dirs: &BrokerDirs) -> Arc<Server> {
@@ -95,20 +98,26 @@ impl Lab {
         drop(self.server.bind().unwrap());
     }
 
+    fn request(&self, attempt: &str) -> Value {
+        json!({
+            "version": execspec::VERSION, "workspace_id": "ws", "workload_id": "wl", "attempt_id": attempt,
+            "argv": ["sh", "-c", SCRIPT], "workspace": self.ws, "isolation": "broker", "outputs": [{"path": "out"}],
+            "policy_digest": execspec::policy_digest(b""), "not_after": crate::exec::now() + 600,
+        })
+    }
+
     /// Start `attempt`: it writes `out` and exits 0 once [`Lab::go`] says so.
     async fn start(&self, attempt: &str, lease: Option<i64>) -> Result<Client, String> {
-        let now = crate::exec::now();
-        let sh = "while [ ! -e go ]; do sleep 0.02; done; echo done > out";
-        let ws = self.ws.display().to_string();
-        let mut req = json!({
-            "version": execspec::VERSION, "workspace_id": "ws", "workload_id": "wl", "attempt_id": attempt,
-            "argv": ["sh", "-c", sh], "workspace": ws, "isolation": "broker", "outputs": [{"path": "out"}],
-            "policy_digest": execspec::policy_digest(b""), "not_after": now + 600,
-        });
+        let mut req = self.request(attempt);
         if let Some(secs) = lease {
-            (req["fence"], req["lease_expires_at"]) = (json!(7), json!(now + secs));
+            (req["fence"], req["lease_expires_at"]) = (json!(7), json!(crate::exec::now() + secs));
         }
-        let start = json!({"argv": ["sh", "-c", sh], "cwd": ws, "env": {"PATH": "/usr/bin:/bin"}, "execution": req});
+        self.start_with(req).await
+    }
+
+    async fn start_with(&self, req: Value) -> Result<Client, String> {
+        let env = json!({"PATH": "/usr/bin:/bin"});
+        let start = json!({"argv": ["sh", "-c", SCRIPT], "cwd": self.ws, "env": env, "execution": req});
         let (client, conn) = std::os::unix::net::UnixStream::pair().unwrap();
         let null = std::fs::File::options().read(true).write(true).open("/dev/null").unwrap();
         let line = proto::to_line(&Request::new(Some(1), "session.start", start));
@@ -116,14 +125,24 @@ impl Lab {
         for s in [&client, &conn] {
             s.set_nonblocking(true).unwrap();
         }
-        let server = self.server.clone();
+        let (server, socket) = (self.server.clone(), client.try_clone().unwrap());
         let conn = UnixStream::from_std(conn).unwrap();
         tokio::spawn(async move { server.handle(conn).await });
         let mut lines = BufReader::new(UnixStream::from_std(client).unwrap()).lines();
         let first: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         match first["result"]["session_id"].as_str() {
-            Some(s) => Ok(Client { lines, session: s.to_string() }),
+            Some(s) => Ok(Client { lines, session: s.to_string(), socket }),
             None => Err(first["error"]["data"]["exec_reason"].as_str().unwrap_or_default().to_string()),
+        }
+    }
+
+    /// Its outputs are hashed by then, and the test holds the session table.
+    fn wait_for_teardown(&self, c: &Client) {
+        let dir = self.dirs.sessions_dir().join(&c.session);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while dir.exists() {
+            assert!(Instant::now() < deadline, "teardown never started");
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -182,6 +201,16 @@ impl Drop for Lab {
 }
 
 impl Client {
+    /// Something for the client is in its socket: the answer was given.
+    fn answered(&self) -> bool {
+        let mut b = [0u8; 1];
+        // SAFETY: a one-byte buffer that outlives the call.
+        let n = unsafe {
+            libc::recv(self.socket.as_raw_fd(), b.as_mut_ptr().cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT)
+        };
+        n == 1
+    }
+
     async fn result(mut self) -> ExecutionResult {
         loop {
             let l = tokio::time::timeout(Duration::from_secs(30), self.lines.next_line()).await.expect("an answer");
@@ -202,12 +231,7 @@ async fn a_revocation_while_the_attempt_ends_decides_its_result() {
     {
         let _teardown_waits = lab.server.daemon.sessions.lock().unwrap();
         lab.go();
-        let dir = lab.dirs.sessions_dir().join(&c.session);
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while dir.exists() {
-            assert!(Instant::now() < deadline, "teardown never started");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        lab.wait_for_teardown(&c);
         lab.revoke("a1").expect("reported as done");
     }
     let res = c.result().await;
@@ -222,6 +246,97 @@ async fn a_revocation_while_the_attempt_ends_decides_its_result() {
     assert_eq!(on_record["evidence_digest"], json!(res.evidence_digest), "the row is about the answer given");
 }
 
+/// A revocation's time to live limits later starts, not which running
+/// attempts it ends: one that expires before the attempt's result is on
+/// record still decides it, by scope and by capability.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revocation_that_expires_while_the_attempt_ends_still_decides_it() {
+    let lab = Lab::new();
+    // Longer than any request here, which it would otherwise not cover.
+    let att = json!({"principal": "agent:a", "network": [], "ttl_secs": 3600});
+    let cap = lab.rpc("capability.issue", json!({"attenuation": att})).unwrap()["id"].as_str().unwrap().to_string();
+    let a = lab.start("a1", None).await.unwrap();
+    let mut req = lab.request("a2");
+    req["capability"] = json!(cap);
+    let b = lab.start_with(req).await.unwrap();
+    {
+        let _teardown_waits = lab.server.daemon.sessions.lock().unwrap();
+        lab.go();
+        lab.wait_for_teardown(&a);
+        lab.wait_for_teardown(&b);
+        let short = json!({"workspace_id": "ws", "workload_id": "wl", "attempt_id": "a1", "ttl_secs": 1});
+        let not_after = lab.rpc("session.revoke", short).unwrap()["not_after"].as_i64().unwrap();
+        lab.rpc("capability.revoke", json!({"capability": cap})).unwrap();
+        // As if the capability had expired and a later one were stored.
+        std::fs::remove_file(lab.dirs.state_dir.join("capabilities.json")).unwrap();
+        while crate::exec::now() <= not_after {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    for c in [a, b] {
+        let res = c.result().await;
+        assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::Revoked), "{res:?}");
+    }
+    lab.start("a1", None).await.map(|_| ()).expect("a later start is no longer refused");
+}
+
+/// The same with nothing arranged: attempts end while others revoke them.
+/// Whatever the order, one that succeeded has its row before the revocation
+/// and its answer before the revoker hears that it is done.
+#[tokio::test(flavor = "multi_thread")]
+async fn whichever_is_on_record_first_decides() {
+    let lab = Lab::new();
+    let mut clients = Vec::new();
+    for i in 0..16 {
+        clients.push((format!("a{i}"), lab.start(&format!("a{i}"), None).await.unwrap()));
+    }
+    lab.go();
+    std::thread::scope(|s| {
+        for (i, (attempt, c)) in clients.iter().enumerate() {
+            let lab = &lab;
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(12 * i as u64));
+                lab.revoke(attempt).unwrap();
+                let stop = lab.rows(&[EventKind::SessionStop]);
+                let done = |e: &AuditEvent| e.session.as_ref().map(|s| s.as_str()) == Some(c.session.as_str());
+                if stop.iter().any(|e| done(e) && e.detail["execution"]["state"] == "succeeded") {
+                    assert!(c.answered(), "{attempt} succeeds after its revocation was reported as done");
+                }
+            });
+        }
+    });
+    let mut succeeded = 0;
+    for (attempt, c) in clients {
+        let session = c.session.clone();
+        let res = c.result().await;
+        let rows = lab.rows(&[EventKind::SessionRevoked, EventKind::SessionStop]);
+        let revoked = rows.iter().position(|e| e.detail.get("scope").is_some_and(|s| s["attempt_id"] == *attempt));
+        let stop = rows.iter().position(|e| e.session.as_ref().map(|s| s.as_str()) == Some(session.as_str())).unwrap();
+        assert_eq!(rows[stop].detail["execution"]["state"], json!(res.state), "the answer is what the row says");
+        assert_eq!(res.state == State::Succeeded, Some(stop) < revoked, "{attempt}: {res:?}");
+        succeeded += usize::from(res.state == State::Succeeded);
+    }
+    eprintln!("{succeeded} of 16 succeeded before their revocation");
+}
+
+/// Nor is it `succeeded` once a newer attempt holds its workload's fence.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_attempt_superseded_while_it_ends_did_not_succeed() {
+    let lab = Lab::new();
+    let c = lab.start("a1", Some(60)).await.unwrap();
+    {
+        let _teardown_waits = lab.server.daemon.sessions.lock().unwrap();
+        lab.go();
+        lab.wait_for_teardown(&c);
+        let mut newer: execspec::ExecutionRequest = serde_json::from_value(lab.request("a2")).unwrap();
+        newer.fence = Some(8);
+        assert!(crate::fence::claim(&lab.dirs, &newer, crate::exec::now()).unwrap());
+    }
+    let res = c.result().await;
+    assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::Superseded), "{res:?}");
+    assert!(res.outputs.is_empty());
+}
+
 /// ADR-071's half of T6: nor is it `succeeded` when its lease lapses there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lease_that_lapses_while_the_attempt_ends_decides_its_result() {
@@ -230,10 +345,7 @@ async fn a_lease_that_lapses_while_the_attempt_ends_decides_its_result() {
     {
         let _teardown_waits = lab.server.daemon.sessions.lock().unwrap();
         lab.go();
-        let dir = lab.dirs.sessions_dir().join(&c.session);
-        while dir.exists() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        lab.wait_for_teardown(&c);
         lab.server.daemon.leases.hold("ws", "wl", 7, crate::exec::now() - 1, crate::exec::now() + 60, &c.session);
     }
     let res = c.result().await;
@@ -298,9 +410,8 @@ async fn a_revocation_on_record_holds_after_a_crash_before_its_file() {
 async fn a_renewal_that_is_not_on_record_extends_nothing() {
     let lab = Lab::new();
     let c = lab.start("a1", Some(30)).await.unwrap();
-    let renew = || {
-        lab.rpc("exec.renew", json!({"workspace_id": "ws", "workload_id": "wl", "fence": 7, "ttl_secs": 200}))
-    };
+    let renew =
+        || lab.rpc("exec.renew", json!({"workspace_id": "ws", "workload_id": "wl", "fence": 7, "ttl_secs": 200}));
     let in_100 = crate::exec::now() + 100;
     lab.fail_rows(EventKind::LeaseRenewed);
     assert!(renew().is_err(), "the caller is told");
@@ -339,4 +450,40 @@ async fn a_revocation_that_cannot_be_recorded_is_refused() {
     lab.go();
     let res = c.result().await;
     assert_eq!((res.state, res.outputs.len()), (State::Succeeded, 1));
+}
+
+/// The audit record is what counts: a revocation is in force again after
+/// its file was lost, once, and a daemon that cannot read one on record
+/// does not serve.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_starts_with_what_its_audit_record_revoked() {
+    let mut lab = Lab::new();
+    lab.revoke("a1").unwrap();
+    let file = lab.dirs.state_dir.join("session-revocations.json");
+    std::fs::remove_file(&file).unwrap();
+    lab.restart();
+    let first = std::fs::read(&file).unwrap();
+    assert_eq!(lab.start("a1", None).await.map(|_| ()), Err("revoked".into()));
+    lab.restart();
+    assert_eq!(std::fs::read(&file).unwrap(), first, "put back once");
+    let unreadable = AuditEvent::new(EventKind::SessionRevoked).detail("scope", json!({"planet": "mars"}));
+    lab.server.daemon.recorder.append(&unreadable).unwrap();
+    lab.server = serve(&lab.dirs);
+    let e = lab.server.bind().unwrap_err().to_string();
+    assert!(e.contains("cannot be put in force"), "{e}");
+}
+
+/// While the revocation file is unreadable everything is revoked, and
+/// repairing it by removing it lifts nothing that is on record.
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
+    let mut lab = Lab::new();
+    lab.revoke("a1").unwrap();
+    let file = lab.dirs.state_dir.join("session-revocations.json");
+    std::fs::write(&file, b"{").unwrap();
+    lab.restart();
+    assert_eq!(lab.start("a2", None).await.map(|_| ()), Err("revoked".into()), "nothing can be vouched for");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(lab.start("a1", None).await.map(|_| ()), Err("revoked".into()));
+    lab.start("a2", None).await.map(|_| ()).expect("and only what is on record");
 }

@@ -440,7 +440,7 @@ pub fn deadline(req: &ExecutionRequest, started: i64) -> (i64, State) {
 }
 
 mod ending;
-pub use ending::{Ending, result, settle};
+pub use ending::{Ending, Looks, conclude, result, settle};
 
 pub mod identity;
 pub mod tiers;

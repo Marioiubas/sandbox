@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/integration, invariant/i2, invariant/i
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-24
 summary: "broker.exec/v1 results gain `executable` (argv[0] resolved and hashed right before the start, with its #! interpreter) and `evidence_digest` (noetform.digest/v1, domain exec-evidence, over ids, argv, executable, verified inputs, effective policy, end state and outputs; also on the hash-chained stop row). Every failure reason has a class; only `workload` (with success) is a verdict, so a verifier such as CodeProof never counts a refusal or a missing command as a failing test. A command that does not resolve is refused (`executable_missing`). Training and evaluation run through broker exec with digest-bound checkpoints, a host-denied checkpoint store, no network and declared outputs only."
-related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[ADR-058 Restrictive Policy Composition]]", "[[ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration]]", "[[I2 Fail-Closed Launch]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[MOC Decisions]]"]
+related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[ADR-058 Restrictive Policy Composition]]", "[[ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration]]", "[[I2 Fail-Closed Launch]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[MOC Decisions]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]"]
 sources: []
 superseded_by:
 ---
@@ -105,3 +105,4 @@ The roadmap also asks for isolated training and evaluation with restricted check
 - 2026-12-20: CodeProof coordination opened as draft https://github.com/Marioiubas/codeproof/pull/50 (unmerged). Its brokered tests pass against this branch's broker (3 passed). The `sh -c` limit is recorded under Consequences.
 - 2026-12-20: codeproof#50 merged (4ef6394) with CI green. The report field was dropped to keep CodeProof's public API unchanged; evidence is checked, not yet reported.
 - 2026-12-20: Phase 9: the receipt wraps the `exec-evidence` digest without changing its meaning and is checked against the chained `session.stop` row; see [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]].
+- 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: an attempt whose `session.stop` row could not be written has no `evidence_digest`, no outputs, and is never `succeeded`.

@@ -160,9 +160,21 @@ impl Running {
         self.child.take()
     }
 
+    /// End a session that is not a `broker exec` attempt.
+    pub fn teardown(self, daemon: &Daemon, exited: &Exited) {
+        self.finish(daemon, exited, || ((), serde_json::Value::Null));
+    }
+
     /// Kill everything left in the session, remove its directories, and
-    /// write `session.stop`.
-    pub fn teardown(mut self, daemon: &Daemon, exited: &Exited) {
+    /// write `session.stop`. `execution` gives the row what it says of an
+    /// attempt, right before it is written, and what to hold meanwhile
+    /// (ADR-076). Returns whether the row is on record, and that.
+    pub fn finish<G>(
+        mut self,
+        daemon: &Daemon,
+        exited: &Exited,
+        execution: impl FnOnce() -> (G, serde_json::Value),
+    ) -> (bool, G) {
         self.accept.abort();
         // The group the sandbox leads, and on macOS every process that left
         // it (setsid) yet runs under this session's profile or descends
@@ -193,16 +205,21 @@ impl Running {
             .detail("exit_code", exited.code.map(i64::from))
             .detail("exit_signal", exited.signal.map(i64::from))
             .detail("stats", self.stats.snapshot());
-        let ev = match self.stop_detail.take() {
-            Some(d) => ev.detail("execution", d),
-            None => ev,
-        };
         let ev = if quarantined.is_empty() {
             ev
         } else {
             ev.detail("quarantined_git", quarantined.iter().map(|p| p.display().to_string()).collect::<Vec<_>>())
         };
-        let _ = self.recorder.append(&ev);
+        let (held, d) = execution();
+        let ev = if d.is_null() { ev } else { ev.detail("execution", d) };
+        let row = self.recorder.append(&ev);
+        if let Err(e) = &row {
+            eprintln!(
+                "brokerd: session {} ended, and its session.stop row could not be written: {e:#}",
+                self.id.as_str()
+            );
+        }
+        (row.is_ok(), held)
     }
 }
 
@@ -331,7 +348,6 @@ mod review_tests {
             collector: None,
             nested_git: (root.join("repo"), vec![]),
             _launch_thread: Default::default(),
-            stop_detail: None,
             effective: None,
             executable: None,
             copied: None,

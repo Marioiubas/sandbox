@@ -131,8 +131,6 @@ pub struct Running {
     nested_git: (PathBuf, Vec<PathBuf>),
     /// Held until teardown has killed the session (dropped with `Running`).
     _launch_thread: running::LaunchThread,
-    /// `broker exec`: the execution result, recorded on `session.stop`.
-    pub stop_detail: Option<serde_json::Value>,
     /// `broker exec`: the effective-policy identity admitted (ADR-055).
     pub effective: Option<execspec::EffectivePolicy>,
     /// `broker exec`: what `argv[0]` was right before the start (ADR-060).

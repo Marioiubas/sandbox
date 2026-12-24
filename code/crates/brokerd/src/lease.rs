@@ -58,12 +58,38 @@ impl Leases {
 
     /// Extend the running attempt's lease to `now + ttl` (never shortens).
     /// Refused for another fence, a lapsed lease, or past `not_after`.
-    fn renew(&self, ws: &str, wl: &str, fence: u64, ttl: i64, now: i64) -> Result<Lease, String> {
+    ///
+    /// `record` puts the renewal on the audit record; only then is the lease
+    /// extended, so an error has extended nothing (ADR-076). The leases are
+    /// not locked meanwhile: a slow record must not keep other attempts'
+    /// leases from being checked. A lease that lapses while it waits is not
+    /// revived; its row is then followed by the attempt's `lease_expired`.
+    fn renew(
+        &self,
+        (ws, wl, fence): (&str, &str, u64),
+        ttl: i64,
+        now: impl Fn() -> i64,
+        record: impl FnOnce(&Lease) -> Result<(), String>,
+    ) -> Result<Lease, String> {
+        let offered = self.offer(ws, wl, fence, ttl, now())?;
+        record(&offered)?;
+        let mut m = self.lock();
+        match m.get_mut(&(ws.into(), wl.into())) {
+            Some(l) if l.session_id == offered.session_id && l.fence == fence && now() < l.expires_at => {
+                l.expires_at = l.expires_at.max(offered.expires_at);
+                Ok(offered)
+            }
+            _ => Err("the lease lapsed while its renewal was being recorded; the attempt is ending".into()),
+        }
+    }
+
+    /// The lease as a renewal would leave it; nothing changes.
+    fn offer(&self, ws: &str, wl: &str, fence: u64, ttl: i64, now: i64) -> Result<Lease, String> {
         if !(1..=MAX_LEASE_SECS).contains(&ttl) {
             return Err(format!("ttl_secs is 1 to {MAX_LEASE_SECS}"));
         }
-        let mut m = self.lock();
-        let l = m.get_mut(&(ws.into(), wl.into())).ok_or("no running attempt of that workload holds a lease")?;
+        let m = self.lock();
+        let l = m.get(&(ws.into(), wl.into())).ok_or("no running attempt of that workload holds a lease")?;
         if l.fence != fence {
             return Err(format!("the running attempt holds fence {}, not {fence}", l.fence));
         }
@@ -74,8 +100,7 @@ impl Leases {
         if until > l.not_after {
             return Err(format!("a lease may not run past the request's not_after ({})", l.not_after));
         }
-        l.expires_at = l.expires_at.max(until);
-        Ok(l.clone())
+        Ok(Lease { expires_at: l.expires_at.max(until), ..l.clone() })
     }
 }
 
@@ -119,18 +144,19 @@ pub fn rpc(d: &crate::session::Daemon, p: &serde_json::Value) -> Result<serde_js
     let (ws, wl) = (s("workspace_id")?, s("workload_id")?);
     let fence = p.get("fence").and_then(|v| v.as_u64()).ok_or("fence must be a positive integer")?;
     let ttl = p.get("ttl_secs").and_then(|v| v.as_i64()).ok_or("ttl_secs must be an integer")?;
-    let l = d.leases.renew(ws, wl, fence, ttl, crate::exec::now())?;
     let by = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
-    let mut ev = AuditEvent::new(EventKind::LeaseRenewed)
-        .detail("workspace_id", ws)
-        .detail("workload_id", wl)
-        .detail("fence", fence)
-        .detail("expires_at", l.expires_at)
-        .detail("by", by);
-    if let Ok(id) = audit::SessionId::try_from(l.session_id.clone()) {
-        ev = ev.session(&id);
-    }
-    d.recorder.append(&ev).map_err(|e| format!("audit: {e}"))?;
+    let l = d.leases.renew((ws, wl, fence), ttl, crate::exec::now, |l| {
+        let mut ev = AuditEvent::new(EventKind::LeaseRenewed)
+            .detail("workspace_id", ws)
+            .detail("workload_id", wl)
+            .detail("fence", fence)
+            .detail("expires_at", l.expires_at)
+            .detail("by", by);
+        if let Ok(id) = audit::SessionId::try_from(l.session_id.clone()) {
+            ev = ev.session(&id);
+        }
+        d.recorder.append(&ev).map(|_| ()).map_err(|e| format!("audit: {e}"))
+    })?;
     Ok(serde_json::json!({ "fence": fence, "expires_at": l.expires_at }))
 }
 
@@ -140,28 +166,64 @@ mod tests {
 
     const NOW: i64 = 1_000_000;
 
+    impl Leases {
+        /// A renewal whose row is written at once.
+        fn renew_now(&self, ws: &str, wl: &str, fence: u64, ttl: i64, now: i64) -> Result<Lease, String> {
+            self.renew((ws, wl, fence), ttl, || now, |_| Ok(()))
+        }
+    }
+
+    /// ADR-076: no row, no extension; a lease that lapses while its row is
+    /// written is not revived; and other leases are checked meanwhile.
+    #[test]
+    fn only_a_recorded_renewal_of_a_lease_still_held_extends_it() {
+        let l = Leases::default();
+        l.hold("ws", "job", 7, NOW + 10, NOW + 3600, "s1");
+        let renew = |now: &dyn Fn() -> i64, rec: &dyn Fn() -> Result<(), String>| {
+            l.renew(("ws", "job", 7), 60, now, |_| rec()).map(|l| l.expires_at)
+        };
+        assert!(renew(&|| NOW, &|| Err("disk full".into())).is_err());
+        assert!(l.lapsed("ws", "job", 7, NOW + 10), "not extended");
+        let clock = std::cell::Cell::new(NOW);
+        let slow = || {
+            assert!(!l.lapsed("ws", "job", 7, NOW + 9), "leases can be read while a row is written");
+            clock.set(NOW + 10);
+            Ok(())
+        };
+        assert!(renew(&|| clock.get(), &slow).is_err(), "it lapsed meanwhile");
+        assert!(l.lapsed("ws", "job", 7, NOW + 10));
+        assert_eq!(renew(&|| NOW, &|| Ok(())), Ok(NOW + 60));
+        // Another attempt took its place while the row was written.
+        let replaced = || {
+            l.hold("ws", "job", 8, NOW + 5, NOW + 3600, "s2");
+            Ok(())
+        };
+        assert!(renew(&|| NOW, &replaced).is_err());
+        assert!(l.lapsed("ws", "job", 8, NOW + 5), "the newer attempt's lease is as it was");
+    }
+
     #[test]
     fn a_lease_lapses_at_its_expiry_unless_renewed() {
         let l = Leases::default();
         l.hold("ws", "job", 7, NOW + 10, NOW + 3600, "s1");
         assert!(!l.lapsed("ws", "job", 7, NOW + 9));
         assert!(l.lapsed("ws", "job", 7, NOW + 10), "lapses at expires_at");
-        assert_eq!(l.renew("ws", "job", 7, 30, NOW + 5).unwrap().expires_at, NOW + 35);
+        assert_eq!(l.renew_now("ws", "job", 7, 30, NOW + 5).unwrap().expires_at, NOW + 35);
         assert!(!l.lapsed("ws", "job", 7, NOW + 34) && l.lapsed("ws", "job", 7, NOW + 35));
         // Never shortened.
-        assert_eq!(l.renew("ws", "job", 7, 1, NOW + 6).unwrap().expires_at, NOW + 35);
+        assert_eq!(l.renew_now("ws", "job", 7, 1, NOW + 6).unwrap().expires_at, NOW + 35);
     }
 
     #[test]
     fn renewal_is_refused_for_a_stale_fence_a_lapsed_lease_or_past_not_after() {
         let l = Leases::default();
         l.hold("ws", "job", 7, NOW + 10, NOW + 60, "s1");
-        assert!(l.renew("ws", "job", 6, 30, NOW).is_err(), "an older lease");
-        assert!(l.renew("ws", "job", 8, 30, NOW).is_err(), "a lease not yet started here");
-        assert!(l.renew("ws", "other", 7, 30, NOW).is_err(), "another workload");
-        assert!(l.renew("ws", "job", 7, 61, NOW).is_err(), "past not_after");
-        assert!(l.renew("ws", "job", 7, 0, NOW).is_err() && l.renew("ws", "job", 7, 301, NOW).is_err());
-        assert!(l.renew("ws", "job", 7, 30, NOW + 10).is_err(), "a lapsed lease is not revived");
+        assert!(l.renew_now("ws", "job", 6, 30, NOW).is_err(), "an older lease");
+        assert!(l.renew_now("ws", "job", 8, 30, NOW).is_err(), "a lease not yet started here");
+        assert!(l.renew_now("ws", "other", 7, 30, NOW).is_err(), "another workload");
+        assert!(l.renew_now("ws", "job", 7, 61, NOW).is_err(), "past not_after");
+        assert!(l.renew_now("ws", "job", 7, 0, NOW).is_err() && l.renew_now("ws", "job", 7, 301, NOW).is_err());
+        assert!(l.renew_now("ws", "job", 7, 30, NOW + 10).is_err(), "a lapsed lease is not revived");
         assert!(l.lapsed("ws", "job", 7, NOW + 10));
     }
 

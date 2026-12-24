@@ -79,7 +79,7 @@ broker revoke --workspace WS --workload WL [--attempt AT] [--operator NAME] [--t
 
 - **Running sessions.** Sessions in scope end at once. A `broker exec` session ends `cancelled` with reason `revoked`.
 - **Later starts.** Until the revocation expires (default a day, at most 30), a `broker exec` request in scope is refused `revoked` and runs nothing. That includes a stale scheduler lease retrying the attempt. A workload scope covers every attempt unless `--attempt` narrows it, and it always names the workspace, so two tenants' workload ids never collide.
-- **The record.** Each revocation is written to the audit chain (`session.revoked`) before it takes effect. The revocation record is a private file in the broker's state directory. If it cannot be read, everything it could have named is treated as revoked (fail closed).
+- **The record.** Each revocation is written to the audit chain (`session.revoked`) before it takes effect. If that row cannot be written, `broker revoke` fails and nothing is revoked. Once it is written the revocation is in force, even if the broker's own file cannot be updated or brokerd crashes there: a starting brokerd reads the revocations from the audit chain (ADR-076). The revocation record is a private file in the broker's state directory. If it cannot be read, everything it could have named is treated as revoked (fail closed).
 - **No confirmation.** Revoking only removes authority, so it asks for none. Lifting a revocation early is not offered; it expires.
 
 ## Capability reporting

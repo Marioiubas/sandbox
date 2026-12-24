@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-23
+updated: 2026-12-24
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -950,3 +950,11 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Merged at the owner's request:** PR 21 (`85c9e4e`, [[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]) and PR 23 (`73c0caf`, [[ADR-075 Jailed Firecracker on a Copied Workspace]]). After each merge, `main` had exactly the tree CI had tested. Both ADRs are `built`, as prototypes: no release contains either tier, and the external review is open.
 - **Fuzzing.** On the new `main`, only `governance` and `restrictions` keep their 24 h. A campaign on the other 34 targets is running ([[M4 Release-Gate Evidence Matrix]]).
 - **One failure on `main` looked into.** `real-mcp` failed at `f84cfe2` ([51296099785](https://github.com/Marioiubas/sandbox/actions/runs/51296099785)): `api.github.com` resolved to a loopback address on that runner, and the broker refused it (`loopback_addr`), as it should. PR 17 had not changed name resolution. The same job passed the day before and again at `73073e4`, which contains the same resolver. We take it for a fault of that runner; the log does not show which component gave the wrong answer.
+
+### 2026-12-24: The audit record and the broker's behaviour agree (local branch, not published)
+
+- **Report.** The Chronos session described six cases, T1 to T6, in which the audit log and the broker disagreed at `b5bd38c`. All six reproduce. T1, T2, T3, T4 and T6 were defects and are repaired; T5 follows from I9 and is an owner decision.
+- **Repair.** [[ADR-076 The Audit Record Decides What Is Revoked]]: a recorded revocation is in force, also after a failed write or a crash; an attempt's last look, its row and its answer are one step; a lease follows its row; no row, no success.
+- **Also repaired:** the same faults for capabilities, a late approval row, a clock that ran ahead, a lease or a fence lost while outputs are hashed, and a revocation that expired too soon.
+- **Checked** on macOS only: all 72 test binaries, clippy and fmt; ten deliberate breaks, all noticed. Linux and CI have not run, and no person has reviewed it.
+- **The fuzzing campaign stopped from 16:03:59 to about 16:05** because this work's builds left less than 6 GB of disk free. It resumed after they were deleted. Its finished hours are kept.

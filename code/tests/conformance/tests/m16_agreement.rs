@@ -1,0 +1,111 @@
+//! The audit record and what the broker does agree (ADR-076), end to end
+//! with the real `broker`, `brokerd` and sandbox. brokerd's own tests
+//! (`server::agreement_tests`) force each order of events; these two run
+//! the reported cases as a user would.
+
+use audit::EventKind;
+use conformance::Harness;
+use execspec::{ExecutionResult, FailureReason, State};
+use serde_json::json;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+struct Lab {
+    h: Harness,
+    _ws_dir: tempfile::TempDir,
+    ws: PathBuf,
+}
+
+fn until(what: &str, mut ok: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !ok() {
+        assert!(Instant::now() < deadline, "not in time: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+impl Lab {
+    fn new() -> Self {
+        let h = Harness::new("version = 1\n");
+        let ws_dir = tempfile::Builder::new().prefix("ws.").tempdir_in("/tmp").unwrap();
+        let ws = ws_dir.path().canonicalize().unwrap();
+        Lab { h, _ws_dir: ws_dir, ws }
+    }
+
+    fn start(&self, attempt: &str, script: &str) -> (Child, PathBuf) {
+        let policy = std::fs::read(self.h.config_dir().join("broker.toml")).unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let req = json!({
+            "version": "broker.exec/v1", "workspace_id": "ws", "workload_id": "wl", "attempt_id": attempt,
+            "argv": ["sh", "-c", script], "workspace": self.ws, "isolation": conformance::tier(),
+            "outputs": [{"path": "out"}], "policy_digest": execspec::policy_digest(&policy), "not_after": now + 600,
+        });
+        let dir = self.h.config_dir().parent().unwrap().join("exec");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rq, rs) = (dir.join("request.json"), dir.join(format!("{}.json", audit::SessionId::new())));
+        std::fs::write(&rq, serde_json::to_vec(&req).unwrap()).unwrap();
+        let mut c = Command::new(&self.h.bins.broker);
+        c.args(["exec", "--request", &rq.display().to_string(), "--result", &rs.display().to_string()])
+            .current_dir(self.h.repo.path())
+            .env("BROKER_HOME", self.h.home.path())
+            .envs(self.h.daemon_env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        (c.spawn().unwrap(), rs)
+    }
+
+    fn revoke(&self, attempt: &str) -> i32 {
+        self.h.broker(&["revoke", "--workspace", "ws", "--workload", "wl", "--attempt", attempt]).code
+    }
+}
+
+fn result((mut cli, path): (Child, PathBuf)) -> ExecutionResult {
+    until("the CLI ends", || cli.try_wait().unwrap().is_some());
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+/// T6: the command has ended, its large output is being hashed, and it is
+/// revoked. No fault is injected.
+#[test]
+fn an_attempt_revoked_while_its_outputs_are_hashed_did_not_succeed() {
+    let lab = Lab::new();
+    let run = lab.start("a1", "truncate -s 150M out 2>/dev/null || mkfile -n 150m out; : > ended");
+    until("the command ends", || lab.ws.join("ended").exists());
+    assert_eq!(lab.revoke("a1"), 0);
+    let res = result(run);
+    let kinds: Vec<_> = lab.h.events().iter().map(|e| e.kind).collect();
+    let at = |k| kinds.iter().position(|x| *x == k).unwrap();
+    if at(EventKind::SessionRevoked) < at(EventKind::SessionStop) {
+        assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::Revoked), "{res:?}");
+        assert!(res.outputs.is_empty());
+    } else {
+        // Hashed before the revocation arrived, on a fast machine.
+        assert_eq!(res.state, State::Succeeded, "{res:?}");
+    }
+    lab.h.verify_audit().unwrap();
+}
+
+/// T2: brokerd is killed after a revocation's row and before its file. The
+/// file cannot be written because a directory stands where its temporary
+/// copy goes.
+#[test]
+fn a_revocation_on_record_survives_brokerd_killed_before_it_is_stored() {
+    let lab = Lab::new();
+    let state = lab.h.audit_db().parent().unwrap().to_path_buf();
+    let run = lab.start("a1", ": > started; while :; do sleep 0.1; done");
+    until("the workload starts", || lab.ws.join("started").exists());
+    let blocked = state.join("session-revocations.json.tmp");
+    std::fs::create_dir(&blocked).unwrap();
+    assert_eq!(lab.revoke("a1"), 0, "it is on record and in force");
+    assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::Revoked));
+    let pid = std::fs::read_to_string(lab.h.home.path().join("run/brokerd.pid")).unwrap();
+    // SAFETY: plain kill(2) of this test's own daemon.
+    unsafe { libc::kill(pid.trim().parse().unwrap(), libc::SIGKILL) };
+    std::fs::remove_dir(&blocked).unwrap();
+    assert!(!state.join("session-revocations.json").exists(), "only the audit record has it");
+    let res = result(lab.start("a1", "echo again > out"));
+    assert_eq!(res.failure.map(|f| f.reason), Some(FailureReason::Revoked), "the revoked attempt ran again");
+    assert_eq!(result(lab.start("a2", "echo other > out")).state, State::Succeeded);
+}

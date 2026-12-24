@@ -120,3 +120,25 @@ fn a_sparse_copy_is_equal_and_stays_sparse() {
     assert!(std::fs::read(d.path().join("a")).unwrap() == std::fs::read(d.path().join("b")).unwrap());
     assert!(b.metadata().unwrap().blocks() * 512 < 8 << 20);
 }
+
+/// Staged outputs are in their places only once committed (ADR-076): an
+/// attempt that is revoked meanwhile leaves none, and two attempts may stage
+/// in one workspace at once.
+#[test]
+fn staged_outputs_are_in_place_only_once_committed() {
+    let d = tempfile::tempdir().unwrap();
+    let (from, ws) = (d.path().join("from"), d.path().join("ws"));
+    for p in [&from, &ws] {
+        std::fs::create_dir(p).unwrap();
+    }
+    std::fs::write(from.join("0"), "new").unwrap();
+    std::fs::write(ws.join("f"), "old").unwrap();
+    let have = || (std::fs::read_to_string(ws.join("f")).unwrap(), std::fs::read_dir(&ws).unwrap().count());
+    let one = stage_outputs(&from, &ws, &["f".into()]).unwrap();
+    let two = stage_outputs(&from, &ws, &["f".into()]).unwrap();
+    assert_eq!(have(), ("old".into(), 3));
+    drop(one);
+    assert_eq!(have(), ("old".into(), 2));
+    two.commit().unwrap();
+    assert_eq!(have(), ("new".into(), 1));
+}
