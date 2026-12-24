@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/revocation.rs", "code/crates/brokerd/src/revocat
 
 ## Status
 
-Built on a local branch, not published. A proposal until the owner accepts it and a person has reviewed it.
+Built, in review. A proposal until the owner accepts it; no person has reviewed it yet.
 
 ## Context
 
@@ -153,7 +153,7 @@ The test that runs many attempts against revocations with nothing arranged (`whi
 
 ## Build log
 
-- 2026-12-24: built on the local branch `audit-agreement`, from `b5bd38c`. Not pushed, by the request's own condition.
+- 2026-12-24: built on the local branch `audit-agreement`, from `b5bd38c`. Kept local until the owner asked to publish it the same day; then merged with `main` at `2ec73fe` (PR 25, which takes the lease before the launch).
   - **Local results (macOS 26, arm64, debug):** all 72 test binaries of the workspace pass (676 tests, 2 ignored), clippy with `-D warnings` and fmt are clean. In the first full run one new test failed: its capability expired a second before its request. The test was wrong and is corrected; the `brokerd` library then passed 3 of 3 runs.
   - **With the microVM prototype's feature:** the library tests of `brokerd`, `launcher` and `microvm` pass on macOS.
   - **Not run:** Linux, CI, the prototype on KVM, and a full disk (the tests refuse the write in other ways).

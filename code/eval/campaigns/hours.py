@@ -86,9 +86,14 @@ class Repo:
         return r.stdout if r.returncode == 0 else None
 
     def crates(self, rev):
-        """Workspace crate name -> directory, from the root Cargo.toml."""
-        text = self.show(rev, "Cargo.toml") or ""
-        return dict(re.findall(r'^([A-Za-z0-9_-]+)\s*=\s*\{\s*path\s*=\s*"(crates/[A-Za-z0-9_-]+)"', text, re.M))
+        """Workspace crate name -> directory: every directory of crates/,
+        whether or not the root [workspace.dependencies] names it."""
+        r = git("ls-tree", "--full-tree", "--name-only", f"{rev}:{self.prefix}crates", cwd=self.code, check=False)
+        out = {}
+        for d in r.stdout.split():
+            m = re.search(r'^name\s*=\s*"([^"]+)"', self.show(rev, f"crates/{d}/Cargo.toml") or "", re.M)
+            out[m.group(1) if m else d] = f"crates/{d}"
+        return out
 
     def lock(self, rev):
         """tests/fuzz/Cargo.lock as {name: [package, ...]}."""
@@ -158,6 +163,9 @@ class Repo:
             parts += [f"{where} {lines[name]}" for where, lines in chosen.items() if name in lines]
             if "source" not in pkg and name in crates:
                 parts.append(f"{name} {self.oid(rev, crates[name] + '/src')} {self.oid(rev, crates[name] + '/Cargo.toml')}")
+            elif "source" not in pkg:
+                # Local code this script cannot find: only the same code/ matches.
+                parts.append(f"unresolved {name} at {self.oid(rev, '')}")
             else:
                 parts.append(f"{name} {pkg.get('version')} {pkg.get('source')} {pkg.get('checksum')}")
             todo |= set(pkg["dependencies"]) - seen

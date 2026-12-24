@@ -36,7 +36,7 @@ impl Leases {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// An attempt with `fence` started holding a lease until `expires_at`.
+    /// An attempt with `fence` is starting; it holds a lease until `expires_at`.
     pub fn hold(&self, ws: &str, wl: &str, fence: u64, expires_at: i64, not_after: i64, session_id: &str) {
         let l = Lease { fence, expires_at, not_after, session_id: session_id.into() };
         self.lock().insert((ws.into(), wl.into()), l);
@@ -160,6 +160,8 @@ pub fn rpc(d: &crate::session::Daemon, p: &serde_json::Value) -> Result<serde_js
     Ok(serde_json::json!({ "fence": fence, "expires_at": l.expires_at }))
 }
 
+#[cfg(test)]
+mod start_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

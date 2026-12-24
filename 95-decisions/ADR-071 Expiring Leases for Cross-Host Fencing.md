@@ -40,6 +40,7 @@ Only the scheduler knows which host holds a workload. A broker on a partitioned 
 
 ### Enforcement
 
+- The attempt takes its lease before anything of it is launched, so a renewal is not refused for an attempt that is already running. A start that fails gives the lease up.
 - The session loop checks the lease against the wall clock every 250 ms. When it has lapsed, the attempt is killed and reported `expired` with the new reason `lease_expired` (`cancelled` failure class, no outputs, exit code 124).
 - The wall clock is used, not a monotonic timer, so a host that was suspended past the lease ends the attempt as soon as the daemon runs again.
 - A lapsed lease is never revived. An attempt whose lease lapsed before its result was written is not reported `succeeded`, as for revocations in ADR-063.
@@ -94,6 +95,7 @@ None is weakened. The change only narrows.
 
 - `execspec::tests::leases_are_bounded`.
 - `brokerd::lease::tests::{a_lease_lapses_at_its_expiry_unless_renewed, renewal_is_refused_for_a_stale_fence_a_lapsed_lease_or_past_not_after, an_attempt_without_its_lease_counts_as_lapsed}`.
+- `brokerd::lease::start_tests::{a_lease_is_renewable_before_the_workload_can_run, a_failed_launch_leaves_no_lease}`: a backend renews from inside its own launch, so the outcome does not depend on timing.
 - `brokerd::exec::tests::a_revocation_on_record_before_the_result_decides_it`, which now also covers `lease_expired` and keeps `not_after` as `deadline`.
 - `m15_leases::{an_unrenewed_lease_ends_the_attempt, renewals_keep_the_attempt_running_and_only_its_fence_renews}`, end to end: an unrenewed lease ends the attempt and the workload stops beating; renewals keep it running past its first expiry; stale, unstarted, zero and over-300 s renewals are refused; a lapsed lease is not revived; renewals are on the event stream.
 - The `exec_request` fuzz target asserts that a valid lease has a fence, is at most 300 s ahead and is not after `not_after`.
@@ -105,6 +107,8 @@ None is weakened. The change only narrows.
 | The session loop never checks the lease | `m15_leases::an_unrenewed_lease_ends_the_attempt` ("the attempt did not end within 30s"), run on macOS 2026-12-21 |
 | `renew` ignores the fence | `brokerd::lease::tests::renewal_is_refused_for_a_stale_fence_a_lapsed_lease_or_past_not_after` |
 | A lapsed lease can be renewed | the same test, "a lapsed lease is not revived" |
+| The lease is registered only after the launch (the order until 2026-12-23) | `lease::start_tests::a_lease_is_renewable_before_the_workload_can_run`; with 1.5 s added after the launch, also `m15_leases::renewals_keep_the_attempt_running_and_only_its_fence_renews`, with the message CI gave |
+| A failed launch keeps its lease | `lease::start_tests::a_failed_launch_leaves_no_lease` |
 
 ## Relationships
 
@@ -118,4 +122,5 @@ None is weakened. The change only narrows.
   - **Code:** `brokerd::lease` (lease table, `Held`, `exec.renew`), the session loop's lease tick in `brokerd::server`, operator RPCs moved to `brokerd::server::operator` so `server.rs` stays under 500 lines, `Ending::lease_lapsed` and `lease_expired` in `brokerd::exec::ending`, `execspec` (`lease_expires_at`, `bounds::MAX_LEASE_SECS`, `FailureReason::LeaseExpired`, `features::LEASES`), `audit::EventKind::LeaseRenewed`, and `broker renew`.
   - **Local results (macOS 26):** full workspace suite passes (81 test binaries), clippy clean, fmt clean; `m15_leases` 2/2, `m13_fencing` 4/4, `m8_lifecycle` 8/8; `exec_request` fuzz smoke clean (7,387,436 runs in 61 s).
 - 2026-12-23: merged (PR 18, `d8ec041`) after CI passed on Linux and macOS. Status `built` for the Sandbox side only.
+- 2026-12-23: fix, a renewal could be refused for an attempt that was running. The lease was registered only after the launch had returned, `session.ready` was on record and the client had been answered; the workload was already running by then. A renewal in that gap got "no running attempt of that workload holds a lease". It failed closed (nothing ran longer than its lease), but a scheduler could take a live attempt for a lost one. `Daemon::start_inner` now takes the lease before the launch. Found by `m15_leases` on Ubuntu 22.04 on `main`, twice ([51369693107](https://github.com/Marioiubas/sandbox/actions/runs/51369693107), [51369864757](https://github.com/Marioiubas/sandbox/actions/runs/51369864757)).
 - 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: a renewal used to extend the lease before its row, so one that reported an error had extended it. The row now comes first.

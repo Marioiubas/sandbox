@@ -143,6 +143,9 @@ pub struct Running {
     /// `broker exec`: its place among its workload's sessions, left when
     /// `Running` is dropped, after teardown (ADR-068).
     pub workload_slot: Option<crate::fence::slots::Slot>,
+    /// A fenced `broker exec` attempt's lease, held since before its launch
+    /// (ADR-071); the session loop takes it.
+    pub lease: Option<crate::lease::Held>,
 }
 
 impl Daemon {
@@ -292,6 +295,9 @@ impl Daemon {
             },
         );
         let bound_governance = self.approvals.binding(id.as_str()).and_then(|b| b.governance_digest);
+        // Its lease (ADR-071), held before anything of it runs: a renewal is
+        // never refused for an attempt that is running. Released if this fails.
+        let lease = crate::lease::Held::of(self.clone(), params.execution.as_ref(), id.as_str());
         let started = match self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed) {
             // Approvals are bound to the governance the session enforces.
             Ok(a) if a.governance_digest != bound_governance => {
@@ -304,6 +310,7 @@ impl Daemon {
         running.effective = effective;
         running.executable = executable.or(running.executable);
         running.workload_slot = workload_slot;
+        running.lease = lease;
         Ok(running)
     }
 

@@ -341,7 +341,7 @@ impl Server {
                 || superseded_now()
         };
         // A fenced attempt's lease (ADR-071), checked on the wall clock.
-        let lease = crate::lease::Held::of(self.daemon.clone(), exec_req.as_ref(), running.id.as_str());
+        let lease = running.lease.take();
         let mut lease_tick = tokio::time::interval(Duration::from_millis(250));
         let mut lapsed = false;
         let mut revocations = self.daemon.revocations.subscribe();

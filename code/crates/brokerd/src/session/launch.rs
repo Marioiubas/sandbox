@@ -367,6 +367,7 @@ impl Daemon {
             copied,
             cgroup: handle.cgroup,
             workload_slot: None,
+            lease: None,
         })
     }
 }
