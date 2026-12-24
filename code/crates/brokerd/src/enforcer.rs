@@ -1,0 +1,337 @@
+//! Ends sessions on time (ADR-078): when a lease lapses, a deadline passes,
+//! a newer attempt takes the fence or a revocation is on record. It does so
+//! on a thread of its own and reads memory only, so the end does not depend
+//! on the daemon's other work, on the size of anybody's outputs, or on the
+//! audit log. How the session ended is still decided, recorded and answered
+//! by its connection, which may take longer.
+//!
+//! What ends an attempt also ends the pinned MCP servers that work for it,
+//! and an attempt that is over is granted nothing more (ADR-080).
+//!
+//! Nothing here may wait for what is held across a write: not the audit log,
+//! not the gate of [`crate::revocation`], not a state file, not the
+//! daemon's session table.
+
+use crate::lease::Leases;
+use crate::revocation::{Subject, Watch};
+use execspec::{ExecutionRequest, State};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+/// How often every session is looked at (ADR-071's kill latency).
+pub const TICK: Duration = Duration::from_millis(250);
+
+/// Why a session is over, unless its process just ended by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    Revoked,
+    /// By a revocation that could not be recorded (ADR-077).
+    Stopped,
+    /// A newer attempt of its workload took the fence (ADR-068).
+    Superseded,
+    LeaseLapsed,
+    /// `TimedOut` or `Expired`.
+    Deadline(State),
+    /// By its caller: cancelled, or gone.
+    Caller,
+}
+
+impl Cause {
+    /// For the record of what worked for the session, and for a person.
+    pub fn why(self) -> &'static str {
+        match self {
+            Cause::Revoked => "revoked",
+            Cause::Stopped => crate::revocation::STOPPED,
+            Cause::Superseded => "superseded by a newer attempt",
+            Cause::LeaseLapsed => "its lease lapsed",
+            Cause::Deadline(_) => "its deadline passed",
+            Cause::Caller => "cancelled by its caller, or its caller is gone",
+        }
+    }
+}
+
+/// What a session has to keep to.
+pub struct Terms {
+    /// Taken before the session was admitted, so no revocation is missed.
+    watch: Watch,
+    session_id: String,
+    exec: Option<ExecutionRequest>,
+    /// Its capability and that one's ancestors (ADR-057).
+    held: Vec<String>,
+    leases: Arc<Leases>,
+    /// When its lease lapses, as last seen: the attempt gives the lease back
+    /// when it ends, and what still works for it ends by then all the same.
+    lease_ends: AtomicI64,
+    /// For the session of a pinned MCP server: the agent session it serves.
+    serves: Option<Arc<Session>>,
+}
+
+impl Terms {
+    pub fn new(
+        watch: Watch,
+        session_id: &str,
+        exec: Option<ExecutionRequest>,
+        held: Vec<String>,
+        leases: Arc<Leases>,
+    ) -> Terms {
+        let lease_ends = AtomicI64::new(exec.as_ref().and_then(|r| r.lease_expires_at).unwrap_or(i64::MAX));
+        Terms { watch, session_id: session_id.into(), exec, held, leases, lease_ends, serves: None }
+    }
+
+    /// These terms, for a server that works for `session` alone: what ends
+    /// that session ends the server too, also after the session's own
+    /// process has ended (ADR-038).
+    pub fn serving(self, session: Arc<Session>) -> Terms {
+        Terms { serves: Some(session), ..self }
+    }
+
+    /// Why nothing may go on under these terms, whether or not its process
+    /// has ended.
+    fn over(&self) -> Option<Cause> {
+        let r = self.exec.as_ref();
+        let ids = r.map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str()));
+        let subject = Subject { session_id: &self.session_id, exec: ids };
+        if self.watch.saw(&subject, &self.held) {
+            return Some(Cause::Revoked);
+        }
+        if self.watch.stopped(&subject, &self.held) {
+            return Some(Cause::Stopped);
+        }
+        if let Some(c) = self.serves.as_ref().and_then(|s| s.over()) {
+            return Some(c);
+        }
+        let (r, now) = (r?, crate::exec::now());
+        let (ws, wl) = (&r.workspace_id, &r.workload_id);
+        if self.watch.superseded(ws, wl, r.fence) {
+            return Some(Cause::Superseded);
+        }
+        if now >= self.lease_end() {
+            return Some(Cause::LeaseLapsed);
+        }
+        (now >= r.not_after).then_some(Cause::Deadline(State::Expired))
+    }
+
+    /// When its lease lapses; also after it was given back.
+    fn lease_end(&self) -> i64 {
+        if let Some(r) = &self.exec
+            && let Some(fence) = r.fence
+            && let Some(at) = self.leases.expires_at(&r.workspace_id, &r.workload_id, fence)
+        {
+            self.lease_ends.store(at, Ordering::Relaxed);
+        }
+        self.lease_ends.load(Ordering::Relaxed)
+    }
+
+    /// The same for a process that has run since `started`.
+    fn broken(&self, started: Instant, started_at: i64) -> Option<Cause> {
+        let r = self.exec.as_ref();
+        let full = r.filter(|r| r.limits.wall_secs.is_some_and(|w| started.elapsed() >= Duration::from_secs(w)));
+        match self.over() {
+            // Whichever came first says which it was.
+            None | Some(Cause::Deadline(_)) if full.is_some() => {
+                full.map(|r| Cause::Deadline(crate::exec::deadline(r, started_at).1))
+            }
+            c => c,
+        }
+    }
+}
+
+type Kill = Box<dyn Fn() + Send>;
+
+enum Process {
+    None,
+    /// Not waited for yet, so its pid is nobody else's.
+    Running(Instant, Kill),
+}
+
+/// A session as the enforcer knows it.
+pub struct Session {
+    terms: Terms,
+    process: Mutex<Process>,
+    /// By the wall clock.
+    started_at: OnceLock<i64>,
+    cause: OnceLock<Cause>,
+}
+
+impl Session {
+    fn started_at(&self) -> i64 {
+        self.started_at.get().copied().unwrap_or_else(crate::exec::now)
+    }
+
+    fn process(&self) -> MutexGuard<'_, Process> {
+        self.process.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Why nothing may go on for it, if that is so.
+    pub fn over(&self) -> Option<Cause> {
+        self.cause.get().copied().or_else(|| self.terms.over())
+    }
+
+    /// The workload and attempt it runs.
+    pub fn exec(&self) -> Option<&ExecutionRequest> {
+        self.terms.exec.as_ref()
+    }
+
+    /// Wait for its process. Once that has ended, what is left of the
+    /// session is killed and let go of; only then is its pid given back.
+    pub fn wait(&self, child: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
+        ended(child.id());
+        self.let_go();
+        child.wait()
+    }
+
+    /// Kill what is left of it and forget its pid.
+    fn let_go(&self) {
+        let mut p = self.process();
+        if let Process::Running(_, kill) = &*p {
+            kill();
+        }
+        *p = Process::None;
+    }
+
+    /// Kills it if it has to end, again on every look until it is gone: a
+    /// process forked while the first kill was under way is found then.
+    fn look(&self) {
+        if let Process::Running(started, kill) = &*self.process()
+            && let Some(c) = self.cause.get().copied().or_else(|| self.terms.broken(*started, self.started_at()))
+        {
+            let _ = self.cause.set(c);
+            kill();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Watched {
+    sessions: Vec<Arc<Session>>,
+    running: bool,
+    look: bool,
+}
+
+/// The thread, and the sessions it looks at. It runs while there are any.
+#[derive(Default)]
+pub struct Enforcer {
+    watched: Mutex<Watched>,
+    wake: Condvar,
+}
+
+impl Enforcer {
+    fn watched(&self) -> MutexGuard<'_, Watched> {
+        self.watched.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Before the session starts anything. Without the thread nothing would
+    /// end it on time, so an error refuses the launch (I2).
+    pub fn guard(self: &Arc<Self>, terms: Terms) -> std::io::Result<Guard> {
+        let process = Mutex::new(Process::None);
+        let s = Arc::new(Session { terms, process, started_at: OnceLock::new(), cause: OnceLock::new() });
+        let mut w = self.watched();
+        if !w.running {
+            let me = self.clone();
+            std::thread::Builder::new().name("brokerd-enforcer".into()).spawn(move || me.run())?;
+            w.running = true;
+        }
+        w.sessions.push(s.clone());
+        Ok(Guard { enforcer: self.clone(), session: s })
+    }
+
+    /// Something was revoked: look now, not at the next tick.
+    pub fn wake(&self) {
+        self.watched().look = true;
+        self.wake.notify_all();
+    }
+
+    /// Why nothing may go on for this session, if that is so.
+    pub fn over(&self, session_id: &str) -> Option<Cause> {
+        let s = self.watched().sessions.iter().find(|s| s.terms.session_id == session_id).cloned();
+        s?.over()
+    }
+
+    fn run(&self) {
+        let mut w = self.watched();
+        loop {
+            if w.sessions.is_empty() {
+                w.running = false;
+                return;
+            }
+            let all = w.sessions.clone();
+            w.look = false;
+            drop(w);
+            for s in all {
+                if catch_unwind(AssertUnwindSafe(|| s.look())).is_err() {
+                    eprintln!("brokerd: checking session {} panicked", s.terms.session_id);
+                }
+            }
+            w = self.watched();
+            w = self.wake.wait_timeout_while(w, TICK, |w| !w.look).unwrap_or_else(|p| p.into_inner()).0;
+        }
+    }
+}
+
+/// One session's place there, for as long as it runs.
+pub struct Guard {
+    enforcer: Arc<Enforcer>,
+    session: Arc<Session>,
+}
+
+impl Guard {
+    /// Its process runs from now on, and `kill` ends all of it. Called where
+    /// it was launched, without waiting for anything first.
+    pub fn arm(&self, kill: impl Fn() + Send + 'static) {
+        let _ = self.session.started_at.set(crate::exec::now());
+        *self.session.process() = Process::Running(Instant::now(), Box::new(kill));
+        self.enforcer.wake();
+    }
+
+    /// Its process has ended or is about to be waited for: `kill` whatever
+    /// is left of it a last time, while its pid is still its own.
+    pub fn disarm(&self) {
+        self.session.let_go();
+    }
+
+    pub fn started_at(&self) -> i64 {
+        self.session.started_at()
+    }
+
+    /// Why it was ended here, if it was.
+    pub fn cause(&self) -> Option<Cause> {
+        self.session.cause.get().copied()
+    }
+
+    /// It did not end by itself: what works for it ends with it. By its
+    /// caller, unless its terms say more.
+    pub fn ended_early(&self) {
+        let _ = self.session.cause.set(self.session.terms.over().unwrap_or(Cause::Caller));
+        self.enforcer.wake();
+    }
+
+    pub fn session(&self) -> Arc<Session> {
+        self.session.clone()
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.disarm();
+        // Its lease is given back after this; a renewal that no look has
+        // seen yet still counts for what works for it.
+        self.session.terms.lease_end();
+        self.enforcer.watched().sessions.retain(|s| !Arc::ptr_eq(s, &self.session));
+    }
+}
+
+/// Returns when child `pid` has ended, and leaves it to be waited for.
+fn ended(pid: u32) {
+    loop {
+        // SAFETY: waitid(2) writes one siginfo_t, for which zero is valid.
+        let r = unsafe {
+            let mut i: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(libc::P_PID, pid as libc::id_t, &mut i, libc::WEXITED | libc::WNOWAIT)
+        };
+        if r == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return;
+        }
+    }
+}

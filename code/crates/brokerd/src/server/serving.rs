@@ -1,0 +1,58 @@
+//! Connections and their threads, and how sessions end with the daemon.
+
+use super::Server;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+use tokio::net::UnixStream;
+
+/// One more of something the server counts, until it is dropped.
+pub(super) struct Counted(Arc<Server>, fn(&Server) -> &AtomicUsize);
+
+impl Counted {
+    pub(super) fn new(s: Arc<Server>, of: fn(&Server) -> &AtomicUsize) -> Self {
+        of(&s).fetch_add(1, Ordering::SeqCst);
+        Counted(s, of)
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        (self.1)(&self.0).fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Server {
+    /// Handle a connection on a thread of its own (ADR-078): what it asks for
+    /// may hash large files or wait for the audit log for seconds, and the
+    /// runtime's few workers carry every session's traffic. No pool either,
+    /// where enough of them would keep others from being served at all.
+    pub(super) fn serve(self: Arc<Self>, stream: UnixStream) {
+        let open = Counted::new(self.clone(), |s| &s.open_conns);
+        let rt = tokio::runtime::Handle::current();
+        let spawned = std::thread::Builder::new().name("brokerd-ctl".into()).spawn(move || {
+            if let Err(e) = rt.block_on(self.handle(stream)) {
+                eprintln!("brokerd: ctl connection error: {e:#}");
+            }
+            drop(open);
+        });
+        if let Err(e) = spawned {
+            eprintln!("brokerd: no thread for a ctl connection: {e}");
+        }
+    }
+
+    /// Kill every running session (again as starting ones register) until
+    /// none is left or `grace` has passed; each session's task writes its
+    /// `session.stop` as it tears down.
+    pub(super) async fn end_sessions(&self, grace: Duration) {
+        let deadline = Instant::now() + grace;
+        while self.daemon.busy_sessions() > 0 && Instant::now() < deadline {
+            self.daemon.kill_all_sessions();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // Nothing runs in these any more; they end on the record (I9).
+        while self.concluding.load(Ordering::SeqCst) > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}

@@ -74,3 +74,31 @@ async fn a_revocation_refused_for_an_unreadable_file_ends_no_session() {
     lab.go();
     assert_eq!(c.result().await.state, State::Succeeded);
 }
+
+/// The same for a capability: what runs under it, or under one delegated
+/// from it, is stopped, and it is not revoked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_capability_revocation_that_cannot_be_recorded_stops_what_runs_under_it() {
+    let lab = Lab::new();
+    let issue = |principal: &str| {
+        let att = json!({"principal": principal, "ttl_secs": 3600, "delegable": 1});
+        lab.rpc("capability.issue", json!({"attenuation": att})).unwrap()["id"].clone()
+    };
+    let (its, other) = (issue("agent:a"), issue("agent:b"));
+    let start = |attempt: &str, cap: &Value| {
+        let mut req = lab.request(attempt);
+        req["capability"] = cap.clone();
+        lab.start_with(req)
+    };
+    let (a, b) = (start("a1", &its).await.unwrap(), start("b1", &other).await.unwrap());
+    lab.fail_rows(EventKind::CapabilityRevoked);
+    let e = lab.rpc("capability.revoke", json!({"capability": its})).unwrap_err();
+    assert!(e.ends_with(crate::revocation::NOT_RECORDED), "{e}");
+    let res = a.result().await;
+    assert_eq!((res.state, res.failure.unwrap().reason), (State::Cancelled, FailureReason::Cancelled));
+    assert!(res.outputs.is_empty() && lab.rows(&[EventKind::CapabilityRevoked]).is_empty());
+    let again = start("a2", &its).await.expect("it is not revoked");
+    lab.go();
+    assert_eq!(b.result().await.state, State::Succeeded, "another capability");
+    assert_eq!(again.result().await.state, State::Succeeded);
+}

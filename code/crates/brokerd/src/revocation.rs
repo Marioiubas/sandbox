@@ -276,7 +276,7 @@ thread_local! {
 pub const STOPPED: &str = "stopped by a revocation that could not be recorded";
 
 /// What a caller is told when a revocation could not be recorded.
-pub const NOT_RECORDED: &str = "nothing is revoked and later starts are not refused; \
+pub const NOT_RECORDED: &str = "nothing is on record, nothing is revoked and later starts are not refused; \
      what is running in this scope on this host is being stopped";
 
 /// Tests only: what this process holds for `dirs` is gone, as after a crash.
@@ -314,12 +314,18 @@ pub fn rpc(d: &crate::session::Daemon, params: &serde_json::Value) -> Result<ser
         secs.unwrap_or(DEFAULT_SECS),
         crate::exec::now(),
     );
-    // Not after any other error: with an unreadable file every session that
-    // looks counts as revoked, and this request would end them all.
+    tell(d, &out);
+    out
+}
+
+/// Sessions look now whether this revocation is theirs. Not after an error
+/// that stopped nothing: with an unreadable file every session that looks
+/// counts as revoked, and one request would end them all.
+pub(crate) fn tell<T>(d: &crate::session::Daemon, out: &Result<T, String>) {
     if out.as_ref().map_or_else(|e| e.ends_with(NOT_RECORDED), |_| true) {
+        d.enforcer.wake();
         d.revocations.send_modify(|n| *n += 1);
     }
-    out
 }
 
 #[cfg(test)]

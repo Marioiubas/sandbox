@@ -83,9 +83,10 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [x] Must an attempt be stoppable by `broker revoke` while the audit log cannot be written? **Resolved 2026-12-24 by the owner:** yes, without claiming a revocation ([[ADR-077 Revoking Stops Work the Log Cannot Record]]).
 - [ ] `fences.json` drops marks by age, so a host clock more than 7 days ahead can lose one when another is stored ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
 - [ ] A session with a `session.start` row and no `session.stop` row (a crash, or a failed write) is not reported by `broker audit verify` or at the next start ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
-- [ ] `broker revoke --session` for the session of a pinned MCP server exits 0 and does not end it: the relay loop never looks at revocations (found in the review of PR 26; older than it).
-- [ ] Two daemons can overlap at shutdown: the old one removes its socket and then ends its sessions for up to 10 s, while a new one may already write to `audit.db`. The new daemon caches the next row number, so a row from the old one could make its appends fail until a restart (suspected from reading, not tried; it would fail closed).
-- [ ] `broker doctor` does not count a revocation that is only in the daemon's memory ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
+- [x] Does `broker revoke --session` end the session of a pinned MCP server? **Resolved 2026-12-24:** it did not; it does now ([[ADR-078 Ends Do Not Wait for Other Work]]).
+- [x] Can two daemons overlap at shutdown? **Resolved 2026-12-24:** yes, and the old one's appends then failed. A lock now prevents it ([[ADR-079 One Daemon per State Directory]]).
+- [x] May an attempt that is superseded or past its lease still be granted an approval? **Resolved 2026-12-24:** no; it could, until now ([[ADR-080 What Is Left of an Attempt That Is Over]]).
+- [x] `broker doctor` did not count a revocation that is only in the daemon's memory. **Resolved 2026-12-24** ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
 
 ## Source conflicts
 

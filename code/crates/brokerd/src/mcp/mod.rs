@@ -18,7 +18,7 @@ use crate::dirs::BrokerDirs;
 use crate::labels::LabelOwner;
 use crate::pipeline::{Outcome, PipelineCtx};
 use crate::proto::Exited;
-use crate::session::{Daemon, McpStartError};
+use crate::session::{Daemon, McpStartError, Serves};
 use audit::{Dest, Reason, RequestId};
 use command::{Gate, Refusal};
 use netguard::CanonicalHost;
@@ -42,6 +42,8 @@ pub struct McpCtx {
     /// The agent session's filesystem policy: a server whose command names
     /// a path writable in it is never started (ADR-047).
     pub agent_fs: Arc<launcher::fs_compile::CompiledFsPolicy>,
+    /// The agent session: its servers do not outlive its authority.
+    pub session: Arc<crate::enforcer::Session>,
 }
 
 /// The server a reserved host names, if it is one and it is defined.
@@ -81,10 +83,22 @@ where
         agent_fs: m.agent_fs.clone(),
         approved: approved.as_ref().map(|a| a.command.clone()).filter(|c| !c.is_null()),
     };
-    let started = match m.daemon.upgrade() {
+    // A newer attempt of the workload starts only when its older ones have no
+    // server left either (ADR-068): it waits for this, or this sees its fence.
+    let _slot = m
+        .daemon
+        .upgrade()
+        .zip(m.session.exec())
+        .map(|(d, r)| d.workloads.enter(&r.workspace_id, &r.workload_id, &format!("mcp:{rid}")));
+    let started = match m.daemon.upgrade().filter(|_| m.session.over().is_none()) {
         // The server's session carries this agent session's labels (ADR-038).
-        Some(d) => d.start_mcp_server(&name, &cfg, &m.user, LabelOwner::of(&ctx), gate).await.map(|p| (d, p)),
-        None => Err(McpStartError::Failed("the daemon is shutting down".into())),
+        Some(d) => crate::aside::slowly(|| {
+            let serves = Serves { labels: LabelOwner::of(&ctx), session: m.session.clone() };
+            let started = d.start_mcp_server(&name, &cfg, &m.user, serves, gate);
+            tokio::runtime::Handle::current().block_on(started)
+        })
+        .map(|p| (d, p)),
+        None => Err(McpStartError::Failed("the agent session or the daemon is ending".into())),
     };
     let mut server = None;
     let mut refused_early: Vec<String> = Vec::new();
@@ -130,7 +144,7 @@ where
                     (pin, init, sid)
                 }
                 _ => {
-                    p.running.teardown(&d, &Exited { code: None, signal: None });
+                    crate::aside::slowly(|| p.running.teardown(&d, &Exited { code: None, signal: None }));
                     let _ = std::fs::remove_dir_all(&p.workdir);
                     (Pin::Failed("the server's stdio could not be attached".into()), serde_json::Value::Null, sid)
                 }
@@ -198,7 +212,10 @@ where
     let _ = agent_w.shutdown().await;
     if let Some((w, r, d, running, child, workdir)) = server {
         drop((w, r));
-        running.teardown(&d, &Exited { code: None, signal: Some(9) });
+        // Its own terms or its agent session's ended it: it was killed, and
+        // that ended the loop above.
+        let why = running.guard.cause().map(|c| c.why());
+        crate::aside::slowly(|| running.end(&d, &Exited { code: None, signal: Some(9) }, why));
         if let Some(mut c) = child {
             let _ = tokio::task::spawn_blocking(move || c.wait()).await;
         }

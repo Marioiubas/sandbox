@@ -317,6 +317,12 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     if crate::revocation::is_revoked(&d.dirs, &subject, now()) {
         return Err(format!("the session of {id} was revoked; it cannot be granted"));
     }
+    // What the end of an attempt asks (ADR-076), as its enforcer sees it: a
+    // revocation that has expired since, a newer attempt's fence, a lapsed
+    // lease or a passed deadline leaves nothing to grant into.
+    if let Some(c) = d.enforcer.over(p.session.as_str()) {
+        return Err(format!("the session of {id} is over ({}); it cannot be granted", c.why()));
+    }
     let not_after = binding.not_after.map_or(now() + ttl, |end| end.min(now() + ttl));
     let session = audit::SessionId::try_from(p.session.clone()).map_err(|e| e.to_string())?;
     let approver = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());

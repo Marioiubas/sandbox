@@ -968,3 +968,15 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Checked** on macOS only: all 72 test binaries, clippy and fmt; ten deliberate breaks, all noticed. Linux and CI have not run, and no person has reviewed it.
 - **The fuzzing campaign stopped from 16:03:59 to about 16:05** because this work's builds left less than 6 GB of disk free. It resumed after they were deleted. Its finished hours are kept.
 - **Published and reviewed the same day.** PR 25 merged (`2ec73fe`). The repair is [PR 26](https://github.com/Marioiubas/sandbox/pull/26), public at the owner's decision. Three AI reviewers read it; what they found is fixed or listed in ADR-076 (Build log and Limits) and in [[Open Questions and Unverified Claims]]. The most serious fault was older: a client that died during a start left an unsupervised session.
+
+### 2026-12-24: Ends on time, and nothing left of an attempt that is over (ADR-078, ADR-079, ADR-080)
+
+- **Report.** The Chronos session tested `5b294e4` on Linux: T1 to T4 and T6 hold. It described T5 (the owner chose option B) and T7 to T11. All of them reproduce on `5b294e4`. T11 was already repaired by PR 26; here it only gets a test for the reported order.
+- **T5.** Option B was already in PR 26 for sessions, workloads and attempts. `broker capability revoke` now does the same ([[ADR-077 Revoking Stops Work the Log Cannot Record]]).
+- **T7.** A thread that reads memory only ends leases, deadlines, superseded and revoked attempts on time, whatever else the daemon does ([[ADR-078 Ends Do Not Wait for Other Work]]).
+- **T8.** `broker doctor` asks the daemon as well as the file, and says "at least" when it cannot know.
+- **T9 and T10.** What ends an attempt ends its MCP servers at once, and an attempt that is over is granted no approval ([[ADR-080 What Is Left of an Attempt That Is Over]]).
+- **Also repaired:** two daemons could overlap on one state directory ([[ADR-079 One Daemon per State Directory]]); revoking the session of an MCP server by its id had no effect.
+- **Checked** on macOS only: 73 test binaries, 717 passed, 1 failed, 2 ignored. The failure was a limit in a new test on an overloaded machine; corrected, and its binary passes 7 of 7. Three clippy builds and fmt are clean. Seventeen deliberate breaks, all noticed; two only after their tests were strengthened. No latency change beyond the noise. Linux, KVM, cvc5 and CI have not run. No person has reviewed it.
+- **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
+- **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.

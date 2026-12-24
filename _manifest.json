@@ -3898,7 +3898,10 @@
       "Risk Register",
       "CLAUDE",
       "ADR-076 The Audit Record Decides What Is Revoked",
-      "ADR-077 Revoking Stops Work the Log Cannot Record"
+      "ADR-077 Revoking Stops Work the Log Cannot Record",
+      "ADR-078 Ends Do Not Wait for Other Work",
+      "ADR-079 One Daemon per State Directory",
+      "ADR-080 What Is Left of an Attempt That Is Over"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -4559,6 +4562,7 @@
       "Fatigue-Resistant Approval Interfaces",
       "I9 Hash-Chained Audit Outside the Sandbox",
       "M3 CI Identity and MCP",
+      "ADR-080 What Is Left of an Attempt That Is Over",
       "MOC Decisions"
     ],
     "source_hints": "Written during the M3 build (2026-09-26) from a security review of session labels across MCP server sessions and the m3_label_gaps_mcp tests.",
@@ -5624,6 +5628,80 @@
       "T5",
       "unrecorded revocation",
       "stop without a row"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-078 Ends Do Not Wait for Other Work.md",
+    "title": "ADR-078 Ends Do Not Wait for Other Work",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A lease, a deadline or a revocation on record could end its attempt seconds late, because the check ran on the same few threads that hash outputs and wait for the audit log. The ends are now enforced by a thread of their own that reads memory only, starting on the thread that launched the process. Control connections also have a thread each. ADR-071's promise stays as it was written.",
+    "links_to": [
+      "ADR-071 Expiring Leases for Cross-Host Fencing",
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-077 Revoking Stops Work the Log Cannot Record",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "I2 Fail-Closed Launch",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-078",
+      "T7",
+      "enforcer",
+      "late leases"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-079 One Daemon per State Directory.md",
+    "title": "ADR-079 One Daemon per State Directory",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A daemon that ends gives up its socket first and then ends its sessions, so the next daemon could start beside it. Two writers of one audit log do not break the chain, but the first one's appends fail from then on, so its last sessions have no stop row. brokerd now holds a lock on its state directory for its whole life, and the next one waits up to 15 s for it.",
+    "links_to": [
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-078 Ends Do Not Wait for Other Work",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "I2 Fail-Closed Launch",
+      "Broker CLI and Daemon",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-079",
+      "brokerd.lock",
+      "daemon overlap"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-080 What Is Left of an Attempt That Is Over.md",
+    "title": "ADR-080 What Is Left of an Attempt That Is Over",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A revocation, the end of a lease, a higher fence, a deadline or a cancelled caller now ends the pinned MCP servers that work for an attempt at once; only a normal end leaves a running call its 20 s, and no longer than the attempt's own authority. The next attempt of the workload starts only when they are gone. An attempt that is revoked, superseded, past its lease or past its deadline is granted no approval.",
+    "links_to": [
+      "ADR-038 MCP Server Sessions Share Agent Labels",
+      "ADR-071 Expiring Leases for Cross-Host Fencing",
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-078 Ends Do Not Wait for Other Work",
+      "ADR-068 Attempt Fencing for Scheduled Workloads",
+      "ADR-037 Step-Up Approvals as Built",
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "MCP Guard",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-080",
+      "T9",
+      "T10",
+      "T11",
+      "MCP drain window"
     ],
     "sources": []
   }

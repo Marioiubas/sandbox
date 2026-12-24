@@ -100,8 +100,8 @@ a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on err
   then in force from brokerd's next start: revoke again. In rare cases a
   write that SQLite reported as failed (exit 1) is found on record later,
   with the same effect.
-- `broker capability revoke` has the same exit codes, but stops nothing when
-  its row cannot be written.
+- `broker capability revoke` behaves the same way for what runs under the
+  capability or under one delegated from it.
 - `broker_unavailable` on a result with a `session_id` and no
   `evidence_digest` means that the attempt ran and its end could not be
   written to the audit record. It exited 0, or its exit status is not known,
@@ -178,8 +178,14 @@ written, the row is there, the caller gets an error and the attempt ends.
 
 When the lease lapses the broker ends the attempt: `expired`/`lease_expired`,
 no outputs, `cancelled` failure class. The check runs against the wall
-clock four times a second, so a host that slept past the lease ends the
-attempt when it wakes. A lapsed lease is never revived, and an attempt
+clock four times a second and does not wait for the daemon's other work or
+its audit log (ADR-078; the result itself may), so a host that slept past
+the lease ends the attempt when it wakes. The pinned MCP servers that work
+for the attempt end with it, and so they do on a revocation, a higher fence,
+a deadline or a cancellation. Only when the attempt's process ends by itself
+may a tool call that is under way finish, for up to 20 s and never past the
+time the lease would have lapsed (ADR-080). The next attempt starts when
+none of them is left. A lapsed lease is never revived, and an attempt
 whose lease lapsed before its result was written is not reported
 `succeeded`. One whose lease lapsed while it waited to start does not start:
 `refused`/`lease_expired`.

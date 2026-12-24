@@ -116,3 +116,4 @@ None is weakened. The change only narrows: it refuses starts and ends attempts, 
   - **Local results (macOS 26):** full workspace suite (80 test binaries) passes, clippy clean; `m13_fencing` 4/4; `m8_lifecycle` 8/8 unchanged; `exec_request` fuzz smoke clean (6,726,281 runs in 61 s).
 - 2026-12-21: merged (PR 15, `dc3f1b5`) after CI passed on Ubuntu 22.04/24.04 and macOS 15/26. Status `built`. The placeholder race it exposed was fixed in [[ADR-069 Shared Placeholders for Concurrent Sessions]] (PR 16).
 - 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: a newer attempt that takes the fence while the older one ends supersedes it, or finds its result on record; nothing falls between.
+- 2026-12-24: a new attempt also waits for the pinned MCP servers of the older one, and they are killed with it ([[ADR-080 What Is Left of an Attempt That Is Over]]).

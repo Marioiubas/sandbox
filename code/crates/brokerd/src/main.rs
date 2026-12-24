@@ -40,6 +40,9 @@ fn run(idle: Duration) -> anyhow::Result<()> {
     launcher::cgroup::init();
     let dirs = BrokerDirs::from_env()?;
     dirs.ensure()?;
+    // One writer of the audit log at a time (ADR-079), so before it is opened.
+    // Until this process is gone, with any thread of it that still writes.
+    std::mem::forget(brokerd::single::take(&dirs, brokerd::single::WAIT)?);
     // I9: without a verifiable audit chain the daemon does not start.
     let recorder = Arc::new(audit::SqliteRecorder::open(&dirs.audit_db())?);
     let shim = launcher::default_shim_path()?;

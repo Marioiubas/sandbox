@@ -111,12 +111,18 @@ fn start(d: &BrokerDirs, argv: &[std::ffi::OsString]) -> Result<UnixStream, Star
         }
     }
     let mut child = cmd.spawn().map_err(failed)?;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // An ending daemon is waited for (ADR-079).
+    let limit = brokerd::single::WAIT + Duration::from_secs(5);
+    let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
         if let Some(s) = connect(d) {
             return Ok(s);
         }
         if let Ok(Some(st)) = child.try_wait() {
+            // It may have made way for one that came up just now.
+            if let Some(s) = connect(d) {
+                return Ok(s);
+            }
             let tail = std::fs::read_to_string(d.log_file()).unwrap_or_default();
             let last: Vec<&str> = tail.lines().rev().take(3).collect();
             return Err(Start::Exited(anyhow::anyhow!(
@@ -126,7 +132,11 @@ fn start(d: &BrokerDirs, argv: &[std::ffi::OsString]) -> Result<UnixStream, Star
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    Err(Start::Failed(anyhow::anyhow!("brokerd did not come up within 10s (log: {})", d.log_file().display())))
+    Err(Start::Failed(anyhow::anyhow!(
+        "brokerd did not come up within {}s (log: {})",
+        limit.as_secs(),
+        d.log_file().display()
+    )))
 }
 
 /// One request, one response.

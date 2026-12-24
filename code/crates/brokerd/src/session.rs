@@ -23,7 +23,7 @@ mod launch;
 mod mcp_launch;
 mod running;
 
-pub use mcp_launch::{McpProcess, McpStartError};
+pub use mcp_launch::{McpProcess, McpStartError, Serves};
 
 use assemble::{Assembled, SessionKind};
 use running::{Listener, accept_loop};
@@ -56,7 +56,9 @@ pub struct Daemon {
     /// `broker exec` sessions by workload (ADR-068).
     pub workloads: Arc<crate::fence::slots::Slots>,
     /// Leases of running fenced attempts (ADR-071).
-    pub leases: crate::lease::Leases,
+    pub leases: Arc<crate::lease::Leases>,
+    /// Ends sessions on time, whatever else the daemon does (ADR-078).
+    pub enforcer: Arc<crate::enforcer::Enforcer>,
 }
 
 impl Daemon {
@@ -82,6 +84,7 @@ impl Daemon {
             revocations: tokio::sync::watch::Sender::new(0),
             workloads: Default::default(),
             leases: Default::default(),
+            enforcer: Default::default(),
         }
     }
 
@@ -139,7 +142,9 @@ pub struct Running {
     pub copied: Option<execspec::workspace_copy::CopyReport>,
     /// The session's cgroup when it has aggregate limits (ADR-056);
     /// dropping it kills what is left and removes it.
-    pub cgroup: Option<launcher::cgroup::SessionCgroup>,
+    pub cgroup: Option<Arc<launcher::cgroup::SessionCgroup>>,
+    /// Ends it on time (ADR-078), and says if it did.
+    pub guard: crate::enforcer::Guard,
     /// `broker exec`: its place among its workload's sessions, left when
     /// `Running` is dropped, after teardown (ADR-068).
     pub workload_slot: Option<crate::fence::slots::Slot>,
@@ -206,6 +211,8 @@ impl Daemon {
         params: StartParams,
         fds: Vec<OwnedFd>,
     ) -> Result<Running, StartFailure> {
+        // Before admission looks: what is revoked from here on ends it.
+        let watch = crate::revocation::watch(&self.dirs);
         if params.argv.is_empty() {
             return Err("no command given".into());
         }
@@ -238,6 +245,7 @@ impl Daemon {
                 let slot = self.workloads.enter(&req.workspace_id, &req.workload_id, id.as_str());
                 if crate::fence::claim(&self.dirs, req, crate::exec::now())? {
                     self.revocations.send_modify(|n| *n += 1);
+                    self.enforcer.wake();
                     let superseded = || {
                         let (ws, wl) = (&req.workspace_id, &req.workload_id);
                         crate::fence::superseded(&self.dirs, ws, wl, req.fence, crate::exec::now())
@@ -298,6 +306,10 @@ impl Daemon {
         // Its lease (ADR-071), held before anything of it runs: a renewal is
         // never refused for an attempt that is running. Released if this fails.
         let lease = crate::lease::Held::of(self.clone(), params.execution.as_ref(), id.as_str());
+        // Under a capability (ADR-057): it and its ancestors.
+        let held = cap.map(|c| c.chain.iter().cloned().chain([c.id.clone()]).collect()).unwrap_or_default();
+        let terms =
+            crate::enforcer::Terms::new(watch, id.as_str(), params.execution.clone(), held, self.leases.clone());
         let started = match self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed) {
             // Approvals are bound to the governance the session enforces.
             Ok(a) if a.governance_digest != bound_governance => {
@@ -313,7 +325,7 @@ impl Daemon {
             Ok(a) => {
                 match params.execution.as_ref().map(|r| crate::exec::not_revoked(&self.dirs, r, crate::exec::now())) {
                     Some(Err(e)) => Err(e.into()),
-                    _ => self.start_assembled(id, params, cwd, &home, &user.name, a, stdio).await,
+                    _ => self.start_assembled(id, params, cwd, &home, &user.name, a, stdio, terms).await,
                 }
             }
             Err(e) => Err(e),
@@ -337,6 +349,7 @@ impl Daemon {
         username: &str,
         assembled: Assembled,
         stdio: [OwnedFd; 3],
+        terms: crate::enforcer::Terms,
     ) -> Result<Running, StartFailure> {
         let Assembled {
             profile,
@@ -393,6 +406,7 @@ impl Daemon {
                 shadow,
                 identity,
                 (labels_session, labels_attribution),
+                terms,
             )
             .await;
         if result.is_err() {

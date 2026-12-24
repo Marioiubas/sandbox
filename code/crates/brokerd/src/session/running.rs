@@ -114,6 +114,15 @@ impl Daemon {
     }
 }
 
+/// Kill every process of the session whose sandbox root is `pid`.
+pub(super) fn kill(pid: u32, session_dir: &std::path::Path, cgroup: Option<&launcher::cgroup::SessionCgroup>) {
+    launcher::reap::kill_session(pid, Some(session_dir));
+    // Everything in the session's cgroup, wherever it forked to.
+    if let Some(c) = cgroup {
+        c.kill();
+    }
+}
+
 impl Running {
     /// Forward a signal to the agent. Only a small set is accepted.
     pub fn signal(&self, name: &str) {
@@ -135,11 +144,7 @@ impl Running {
 
     /// Kill every process of the session now (see [`launcher::reap`]).
     pub fn kill_all(&self) {
-        launcher::reap::kill_session(self.pid, Some(&self.session_dir));
-        // Everything in the session's cgroup, wherever it forked to.
-        if let Some(c) = &self.cgroup {
-            c.kill();
-        }
+        kill(self.pid, &self.session_dir, self.cgroup.as_deref());
     }
 
     /// What went into its workspace copy, and where its outputs are.
@@ -366,6 +371,11 @@ mod review_tests {
             cgroup: None,
             workload_slot: None,
             lease: None,
+            guard: {
+                let watch = crate::revocation::watch(&daemon.dirs);
+                let terms = crate::enforcer::Terms::new(watch, id.as_str(), None, vec![], daemon.leases.clone());
+                daemon.enforcer.guard(terms).unwrap()
+            },
         };
         let mut child = running.take_child().unwrap();
         running.teardown(&daemon, &Exited::default());

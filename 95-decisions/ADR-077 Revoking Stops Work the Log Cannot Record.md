@@ -36,6 +36,8 @@ When the `session.revoked` row cannot be written:
 3. **The result says what happened.** A stopped attempt is `cancelled` with reason `cancelled` ("stopped by a revocation that could not be recorded"), never `revoked` and never `succeeded`. It has no outputs.
 4. **Nothing is remembered.** No state file is written. The same attempt can start again, as the message says. An operator who needs that refused must repair the log and revoke again.
 
+5. **The same holds for a capability.** If `broker capability revoke` cannot write its row, the sessions under that capability, or under one delegated from it, are stopped in the same way. The capability is not revoked.
+
 ## The exception to I9
 
 I9 is weakened in one point: ending work may take effect without a row that says who asked for it. It was the owner's choice, for these reasons:
@@ -58,7 +60,6 @@ Everything else in I9 stands. In particular, revocations that are recorded still
 
 ## Limits
 
-- `broker capability revoke` is unchanged: if its row cannot be written, it is refused and changes nothing.
 - A revocation that fails for another reason (an invalid scope, or a revocation file that cannot be read) stops nothing. While that file cannot be read, no attempt can start or succeed.
 - A log that is only locked makes the command wait up to its 5 s limit before it stops anything.
 - Only this host's sessions are stopped, as with every revocation.
@@ -83,4 +84,6 @@ Everything else in I9 stands. In particular, revocations that are recorded still
 
 ## Build log
 
+- 2026-12-24: extended to capabilities at the owner's request ("the same holds for revoking a capability"). Test: `…::a_capability_revocation_that_cannot_be_recorded_stops_what_runs_under_it`. On `5b294e4` such a request was refused and stopped nothing. The error now also says that nothing is on record.
+- 2026-12-24: the test that pinned the old T5 behaviour changed because the owner decided so.
 - 2026-12-24: built with the tests above. Negative controls: with `Watch::stopped` always false, both tests fail; with the last look not asking for it, the second fails. The full suite is in ADR-076's log. The second review of ADR-076 found that a revocation refused for an unreadable file ended every session on the host, against the Limits above; fixed the same day. No person has reviewed this.

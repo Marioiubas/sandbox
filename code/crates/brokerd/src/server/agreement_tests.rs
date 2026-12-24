@@ -143,7 +143,7 @@ impl Lab {
         }
         let (server, socket) = (self.server.clone(), client.try_clone().unwrap());
         let conn = UnixStream::from_std(conn).unwrap();
-        tokio::spawn(async move { server.handle(conn).await });
+        server.serve(conn);
         (client, socket)
     }
 
@@ -486,5 +486,7 @@ async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
     lab.start("a2", None).await.map(|_| ()).expect("and only what is on record");
 }
 
+mod on_time;
+mod over;
 mod starts;
 mod unrecorded;

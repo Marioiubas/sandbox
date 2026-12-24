@@ -1,0 +1,309 @@
+//! What is left of an attempt that is over (ADR-080), end to end with the
+//! real binaries and sandbox: the pinned MCP servers that work for it, and
+//! its lease while brokerd waits for its audit log or hashes inputs
+//! (ADR-078).
+
+use audit::EventKind;
+use conformance::Harness;
+use execspec::{ExecutionResult, FailureReason, State};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+fn secs(t: SystemTime) -> f64 {
+    t.duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
+}
+
+fn now() -> f64 {
+    secs(SystemTime::now())
+}
+
+fn wait_until(t: f64) {
+    std::thread::sleep(Duration::from_secs_f64((t - now()).max(0.0)));
+}
+
+fn until(what: &str, ok: impl FnMut() -> bool) {
+    within(60, what, ok);
+}
+
+fn within(secs: u64, what: &str, mut ok: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while !ok() {
+        assert!(Instant::now() < deadline, "not in time: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+struct Lab {
+    h: Harness,
+    _ws_dir: tempfile::TempDir,
+    ws: PathBuf,
+    /// Writable to the MCP server only, which beats there while it works.
+    work: PathBuf,
+}
+
+impl Lab {
+    fn new(daemon_env: &[(&str, &str)]) -> Self {
+        let h = Harness::with_daemon_env("version = 1\n", daemon_env);
+        let ws_dir = tempfile::Builder::new().prefix("ws.").tempdir_in("/tmp").unwrap();
+        let ws = ws_dir.path().canonicalize().unwrap();
+        // Not under /tmp: on Linux the server's sandbox has its own.
+        let tag = h.home.path().file_name().unwrap().to_string_lossy().to_string();
+        let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("mcp-work-{tag}"));
+        std::fs::create_dir_all(&work).unwrap();
+        let work = work.canonicalize().unwrap();
+        Lab { h, _ws_dir: ws_dir, ws, work }
+    }
+
+    /// Pin the server `work`, and leave a call to it in the workspace.
+    fn with_server(self) -> Self {
+        let server = self.h.bins.broker.parent().unwrap().join("fake-mcp-server");
+        let work = self.work.display();
+        self.h.set_config(&format!(
+            "version = 1\n[mcp.work]\ncommand = [\"{}\", \"--work-dir\", \"{work}\"]\nwritable = [\"{work}\"]\n",
+            server.display()
+        ));
+        let init =
+            json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}});
+        let frames = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "work", "arguments": {}}}),
+        ];
+        let lines: Vec<String> = frames.iter().map(|f| format!("{f}\n")).collect();
+        std::fs::write(self.h.repo.path().join("first.jsonl"), lines[..2].concat()).unwrap();
+        std::fs::write(self.ws.join("call.jsonl"), lines.concat()).unwrap();
+        let connect = format!("{} mcp connect work < first.jsonl > /dev/null", self.h.bins.broker.display());
+        self.h.sh(&connect);
+        let r = self.h.broker(&["mcp", "approve", "work"]);
+        assert_eq!(r.code, 0, "{r:?}");
+        self
+    }
+
+    /// Calls `work`, then waits for `done` in the workspace.
+    fn caller(&self) -> String {
+        let stub = format!("{} mcp connect work", self.h.bins.broker.display());
+        format!(
+            "(cat call.jsonl; sleep 600) | {stub} > /dev/null 2> stub.err & while [ ! -e done ]; do sleep 0.05; done"
+        )
+    }
+
+    fn start(&self, attempt: &str, script: &str, with: Value) -> (Child, PathBuf) {
+        let policy = std::fs::read(self.h.config_dir().join("broker.toml")).unwrap();
+        let mut req = json!({
+            "version": "broker.exec/v1", "workspace_id": "ws", "workload_id": "wl", "attempt_id": attempt,
+            "argv": ["sh", "-c", script], "workspace": self.ws, "isolation": conformance::tier(),
+            "policy_digest": execspec::policy_digest(&policy), "not_after": now() as i64 + 600,
+        });
+        for (k, v) in with.as_object().unwrap() {
+            req[k] = v.clone();
+        }
+        let dir = self.h.config_dir().parent().unwrap().join("exec");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rq, rs) = (dir.join(format!("{attempt}.request.json")), dir.join(format!("{attempt}.result.json")));
+        std::fs::write(&rq, serde_json::to_vec(&req).unwrap()).unwrap();
+        let mut c = Command::new(&self.h.bins.broker);
+        c.args(["exec", "--request", &rq.display().to_string(), "--result", &rs.display().to_string()])
+            .current_dir(self.h.repo.path())
+            .env("BROKER_HOME", self.h.home.path())
+            .envs(self.h.daemon_env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        (c.spawn().unwrap(), rs)
+    }
+
+    /// An attempt whose call to the server is under way.
+    fn working(&self, attempt: &str, with: Value) -> (Child, PathBuf) {
+        let mut all = json!({"mcp_servers": ["work"]});
+        for (k, v) in with.as_object().unwrap() {
+            all[k] = v.clone();
+        }
+        let run = self.start(attempt, &self.caller(), all);
+        until("the server works", || self.beat() > 0.0);
+        run
+    }
+
+    fn runs(&self, (cli, rs): &mut (Child, PathBuf), files: &[&str]) {
+        until("it runs", || {
+            let ended = cli.try_wait().unwrap().is_some();
+            assert!(!ended, "it ended: {}", std::fs::read_to_string(&*rs).unwrap_or_default());
+            files.iter().all(|f| self.ws.join(f).exists())
+        });
+    }
+
+    /// When the server last wrote.
+    fn beat(&self) -> f64 {
+        std::fs::metadata(self.work.join("beat")).and_then(|m| m.modified()).map_or(0.0, secs)
+    }
+
+    /// The server wrote nothing any more a second after `t`.
+    fn silent_after(&self, what: &str, t: f64) {
+        wait_until(t + 3.0);
+        let late = self.beat() - t;
+        assert!(late < 1.0, "{what}: the MCP call worked on for {late:.1} s (or longer)");
+    }
+
+    fn revoke(&self, attempt: &str) {
+        let r = self.h.broker(&["revoke", "--workspace", "ws", "--workload", "wl", "--attempt", attempt]);
+        assert_eq!(r.code, 0, "{r:?}");
+    }
+}
+
+fn result((mut cli, rs): (Child, PathBuf)) -> ExecutionResult {
+    // A debug build on a busy machine takes its time to hash inputs.
+    within(300, "the attempt ends", || cli.try_wait().unwrap().is_some());
+    serde_json::from_slice(&std::fs::read(rs).unwrap()).unwrap()
+}
+
+fn leased(fence: u64, secs: i64) -> Value {
+    json!({"fence": fence, "lease_expires_at": now() as i64 + secs})
+}
+
+#[test]
+fn a_revocation_ends_the_attempts_mcp_call() {
+    let lab = Lab::new(&[]).with_server();
+    let run = lab.working("a1", json!({}));
+    lab.revoke("a1");
+    lab.silent_after("a revocation", now());
+    assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::Revoked));
+    lab.h.verify_audit().unwrap();
+}
+
+#[test]
+fn the_end_of_a_lease_ends_the_attempts_mcp_call() {
+    let lab = Lab::new(&[]).with_server();
+    let with = leased(1, 10);
+    let end = with["lease_expires_at"].as_f64().unwrap();
+    let run = lab.working("a1", with);
+    lab.silent_after("the lease", end);
+    assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::LeaseExpired));
+}
+
+/// The next attempt runs only when nothing of the older one is left, its
+/// servers included; also when only a server is left.
+#[test]
+fn a_higher_fence_ends_the_attempts_mcp_call_before_the_next_one_runs() {
+    let lab = Lab::new(&[]).with_server();
+    for (fence, normal_end) in [(1, false), (3, true)] {
+        let _ = std::fs::remove_file(lab.work.join("beat"));
+        let _ = std::fs::remove_file(lab.ws.join("done"));
+        let run = lab.working(&format!("a{fence}"), json!({"fence": fence}));
+        let older = if normal_end {
+            std::fs::write(lab.ws.join("done"), "").unwrap();
+            assert_eq!(result(run).state, State::Succeeded);
+            None
+        } else {
+            Some(run)
+        };
+        let next = lab.start(&format!("a{}", fence + 1), "echo > next", json!({"fence": fence + 1}));
+        if let Some(run) = older {
+            assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::Superseded));
+        }
+        assert_eq!(result(next).state, State::Succeeded);
+        let ran = secs(std::fs::metadata(lab.ws.join("next")).unwrap().modified().unwrap());
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(lab.beat() <= ran, "the older attempt's call worked on for {:.1} s", lab.beat() - ran);
+        // On record too: every older session had ended when this one started.
+        let rows = lab.h.events();
+        let last = rows.iter().rposition(|e| e.kind == EventKind::SessionStart).unwrap();
+        let ended = |s| rows[..last].iter().any(|e| e.kind == EventKind::SessionStop && e.session == s);
+        let open = rows[..last].iter().filter(|e| e.kind == EventKind::SessionStart && !ended(e.session.clone()));
+        assert_eq!(open.count(), 0, "a session of the older attempt had not ended");
+    }
+}
+
+/// Only a normal end leaves the call its time: a caller that is gone ends it.
+#[test]
+fn a_caller_that_dies_ends_the_attempts_mcp_call() {
+    let lab = Lab::new(&[]).with_server();
+    let (mut cli, _) = lab.working("a1", json!({}));
+    cli.kill().unwrap();
+    cli.wait().unwrap();
+    lab.silent_after("its caller's death", now());
+}
+
+/// After a normal end a call may finish (ADR-038), but not past what would
+/// have ended the attempt.
+#[test]
+fn after_a_normal_end_a_call_goes_on_until_the_attempt_loses_its_authority() {
+    let lab = Lab::new(&[]).with_server();
+    let run = lab.working("a1", json!({}));
+    std::fs::write(lab.ws.join("done"), "").unwrap();
+    assert_eq!(result(run).state, State::Succeeded);
+    let ended = now();
+    wait_until(ended + 2.0);
+    assert!(lab.beat() > ended + 1.0, "the call was cut short");
+    lab.revoke("a1");
+    lab.silent_after("a revocation", now());
+
+    std::fs::remove_file(lab.ws.join("done")).unwrap();
+    std::fs::remove_file(lab.work.join("beat")).unwrap();
+    let with = leased(1, 12);
+    let first_end = with["lease_expires_at"].as_f64().unwrap();
+    let run = lab.working("a2", with);
+    // Until when it was renewed counts, also after it was given back.
+    let renew = ["renew", "--workspace", "ws", "--workload", "wl", "--fence", "1", "--ttl"];
+    let ttl = (first_end - now()) as i64 + 4;
+    let r = lab.h.broker(&[&renew[..], &[&ttl.to_string()]].concat());
+    assert_eq!(r.code, 0, "{r:?}");
+    let end: f64 =
+        r.stdout.split_whitespace().find_map(|w| w.parse().ok().filter(|t| *t > first_end)).expect("until when");
+    std::fs::write(lab.ws.join("done"), "").unwrap();
+    assert_eq!(result(run).state, State::Succeeded);
+    wait_until(end - 0.5);
+    assert!(lab.beat() > first_end + 0.5, "the renewal was forgotten");
+    lab.silent_after("the lease", end);
+}
+
+const BEAT: &str = "while :; do echo > beat.t && mv beat.t beat; sleep 0.1; done";
+
+/// An attempt's own refused connections, and the rows they need, do not
+/// keep it alive while the audit log is locked.
+#[test]
+fn refused_connections_and_a_locked_log_extend_no_lease() {
+    let lab = Lab::new(&[]);
+    let tries = "(while :; do curl -s -m 2 https://refused.test/ > /dev/null; echo > tried; done) &";
+    let with = leased(1, 12);
+    let end = with["lease_expires_at"].as_f64().unwrap();
+    let mut run = lab.start("a1", &format!("{tries} {BEAT}"), with);
+    lab.runs(&mut run, &["beat", "tried"]);
+    let log = rusqlite::Connection::open(lab.h.audit_db()).unwrap();
+    log.busy_timeout(Duration::from_secs(5)).unwrap();
+    wait_until(end - 1.5);
+    log.execute_batch("BEGIN IMMEDIATE").unwrap();
+    wait_until(end + 3.0);
+    let late = secs(std::fs::metadata(lab.ws.join("beat")).unwrap().modified().unwrap()) - end;
+    log.execute_batch("ROLLBACK").unwrap();
+    assert!(late < 1.0, "it ran {late:.1} s past its lease (or longer)");
+    result(run);
+    lab.h.verify_audit().unwrap();
+}
+
+/// Nor does what brokerd reads to admit others.
+#[test]
+fn hashing_the_inputs_of_other_requests_extends_no_lease() {
+    let lab = Lab::new(&[("TOKIO_WORKER_THREADS", "2")]);
+    std::fs::File::create(lab.ws.join("in")).unwrap().set_len(200 << 20).unwrap();
+    let with = leased(1, 12);
+    let end = with["lease_expires_at"].as_f64().unwrap();
+    let mut run = lab.start("a1", BEAT, with);
+    lab.runs(&mut run, &["beat"]);
+    wait_until(end - 1.0);
+    let input = json!([{"path": "in", "sha256": "0".repeat(64)}]);
+    let mut others: Vec<_> = (0..3)
+        .map(|i| lab.start(&format!("o{i}"), "true", json!({"workload_id": format!("o{i}"), "inputs": input})))
+        .collect();
+    wait_until(end + 1.0);
+    let hashing = others.iter_mut().all(|(c, _)| c.try_wait().unwrap().is_none());
+    wait_until(end + 2.5);
+    let late = secs(std::fs::metadata(lab.ws.join("beat")).unwrap().modified().unwrap()) - end;
+    for o in others {
+        assert_eq!(result(o).failure.map(|f| f.reason), Some(FailureReason::InputMismatch));
+    }
+    assert!(late < 1.0, "it ran {late:.1} s past its lease (or longer)");
+    // An optimised build may be done before the lease ends.
+    assert!(hashing || !cfg!(debug_assertions), "the inputs were hashed too fast for this to show anything");
+    result(run);
+}

@@ -25,6 +25,7 @@ impl Daemon {
         shadow: Option<(String, Result<EgressPolicy, String>)>,
         identity: Option<grant::oidc::Identity>,
         (labels_session, labels_attribution): (SessionId, Option<AuditEvent>),
+        terms: crate::enforcer::Terms,
     ) -> Result<Running, StartFailure> {
         // Filesystem policy.
         let mut extra_write = Vec::new();
@@ -193,6 +194,8 @@ impl Daemon {
             None => format!("task-{id}"),
         });
         attribution.sandbox = Some(self.backend.name().to_string());
+        let log: Arc<dyn Recorder> = Arc::new(crate::aside::Log(self.recorder.clone()));
+        let guard = self.enforcer.guard(terms).map_err(|e| format!("no thread to end the session on time: {e}"))?;
         let stats = Arc::new(Stats::default());
         let egress_mode = egress.mode().as_str();
         let ctx = Arc::new(PipelineCtx {
@@ -207,7 +210,7 @@ impl Daemon {
             sandbox: self.backend.name().to_string(),
             policy: Arc::new(egress),
             resolver: self.resolver.clone(),
-            recorder: self.recorder.clone() as Arc<dyn Recorder>,
+            recorder: log.clone(),
             auth,
             stats: stats.clone(),
             connect_timeout: Duration::from_secs(10),
@@ -221,6 +224,7 @@ impl Daemon {
                     user: user_policy.clone(),
                     dirs: self.dirs.clone(),
                     agent_fs: Arc::new(fs.clone()),
+                    session: guard.session(),
                 })
             }),
             approvals: self.approvals.clone(),
@@ -283,14 +287,22 @@ impl Daemon {
         let policy = ctx.policy.clone();
         let accept = tokio::spawn(accept_loop(listener, ctx));
         let backend = self.backend.clone();
+        let dir = session_dir.to_path_buf();
         // Stream the kernel's denial reports before the agent can cause any.
-        let mut collector =
-            crate::kernel_denials::Collector::start(attribution.clone(), self.recorder.clone() as Arc<dyn Recorder>)
-                .await;
+        let mut collector = crate::kernel_denials::Collector::start(attribution.clone(), log).await;
         // Forked from a thread that lives as long as the session (Linux
         // `--die-with-parent` follows the forking thread).
-        let (launched, launch_thread) = super::running::launch_on_own_thread(move || backend.launch(spec)).await;
-        let mut handle = match launched {
+        let (launched, launch_thread) = super::running::launch_on_own_thread(move || {
+            let mut h = backend.launch(spec)?;
+            let cgroup = h.cgroup.take().map(Arc::new);
+            // From here on it ends on time, whatever happens next: this
+            // thread waits for nobody, and not for the row below.
+            let (pid, group) = (h.pid, cgroup.clone());
+            guard.arm(move || super::running::kill(pid, &dir, group.as_deref()));
+            Ok((h, cgroup, guard))
+        })
+        .await;
+        let (mut handle, cgroup, guard) = match launched {
             Ok(h) => h,
             Err(e) => {
                 accept.abort();
@@ -324,7 +336,7 @@ impl Daemon {
         if self.recorder.append(&ready).is_err() {
             // I9: no audit, no session.
             let mut child = handle.child;
-            launcher::reap::kill_session(handle.pid, Some(session_dir));
+            guard.disarm();
             let _ = child.kill();
             let _ = child.wait();
             accept.abort();
@@ -365,7 +377,8 @@ impl Daemon {
             effective: None,
             executable,
             copied,
-            cgroup: handle.cgroup,
+            cgroup,
+            guard,
             workload_slot: None,
             lease: None,
         })

@@ -50,6 +50,11 @@ impl Leases {
         }
     }
 
+    /// When the lease of the attempt with `fence` lapses, if it holds one.
+    pub fn expires_at(&self, ws: &str, wl: &str, fence: u64) -> Option<i64> {
+        self.lock().get(&(ws.into(), wl.into())).filter(|l| l.fence == fence).map(|l| l.expires_at)
+    }
+
     /// Whether the attempt with `fence` must end: its lease lapsed, or it
     /// holds none any more (fail closed).
     pub fn lapsed(&self, ws: &str, wl: &str, fence: u64, now: i64) -> bool {
