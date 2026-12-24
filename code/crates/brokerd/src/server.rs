@@ -496,4 +496,6 @@ async fn read_first(stream: &UnixStream) -> anyhow::Result<(Vec<u8>, Vec<OwnedFd
 
 mod operator;
 #[cfg(test)]
+mod agreement_tests;
+#[cfg(test)]
 mod review_tests;

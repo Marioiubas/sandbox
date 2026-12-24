@@ -108,6 +108,39 @@ fn an_approval_is_not_granted_once_its_attempt_is_revoked() {
     assert!(!policy.approvals().is_approved(&k[0]));
 }
 
+/// ADR-076: no `approval.granted` row follows a revocation that completed,
+/// even one that arrives (forced here) between the grant's checks and its row.
+#[test]
+fn no_grant_is_recorded_after_a_revocation_that_completed() {
+    let (_d, daemon) = daemon();
+    let s = audit::SessionId::new().to_string();
+    daemon.approvals.register(&s, Default::default(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    daemon.approvals.bind(&s, binding("local:alice"));
+    let k = vec!["github pr.create github.com/acme/web".to_string()];
+    let a = daemon.approvals.request(&s, &s, "req-1", Reason::RuleOfTwo, k, None).unwrap();
+    let (done, revoked) = std::sync::mpsc::channel();
+    {
+        let (d, s) = (daemon.clone(), s.clone());
+        *daemon.approvals.before_grant_row.lock().unwrap() = Some(Box::new(move || {
+            let (d, s, done) = (d.clone(), s.clone(), done.clone());
+            let t = std::thread::spawn(move || {
+                crate::revocation::rpc(&d, &serde_json::json!({"session_id": s})).unwrap();
+                done.send(()).unwrap();
+            });
+            // Every chance to complete before the row.
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
+            while !t.is_finished() && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }));
+    }
+    let _ = grant_json(&daemon, &serde_json::json!({"approval": a}));
+    revoked.recv_timeout(std::time::Duration::from_secs(10)).expect("the revocation completes");
+    let kinds: Vec<_> = daemon.recorder.tail(10).unwrap().into_iter().map(|r| r.event.kind).collect();
+    assert_eq!(kinds, [audit::EventKind::ApprovalGranted, audit::EventKind::SessionRevoked], "granted after revoked");
+    assert!(grant_json(&daemon, &serde_json::json!({"approval": a})).is_err());
+}
+
 /// ADR-063, from the model's A2: a session that ends between a grant's
 /// row and the grant (forced here by a hook at that point) never leaves an
 /// `approval.granted` row whose grant did not take effect.

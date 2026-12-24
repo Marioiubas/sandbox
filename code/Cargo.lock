@@ -343,6 +343,7 @@ dependencies = [
  "nix",
  "policy",
  "proptest",
+ "rusqlite",
  "rustls",
  "rustls-pki-types",
  "serde",

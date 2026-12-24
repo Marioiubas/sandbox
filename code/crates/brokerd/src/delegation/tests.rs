@@ -126,3 +126,26 @@ fn exec_admission_stays_within_the_capability() {
     r.capability = Some(format!("cap-{}", "a".repeat(26)));
     assert_eq!(refusal(&r), execspec::FailureReason::CapabilityInvalid);
 }
+
+/// Where the temporary copy of the record goes: the file cannot be replaced
+/// while a directory stands there (as a failed rename would leave it).
+fn block_file(dirs: &BrokerDirs) -> std::path::PathBuf {
+    let p = path(dirs).with_extension("json.tmp");
+    std::fs::create_dir(&p).unwrap();
+    p
+}
+
+/// ADR-076, as for scoped revocations: on record is in force, though the
+/// file could not be replaced, and after a daemon that died there.
+#[test]
+fn a_capability_revocation_on_record_holds_though_its_file_was_not_written() {
+    let (_d, dirs, rec) = fx();
+    let now = crate::exec::now();
+    let a = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi"], 2), now).unwrap();
+    let b = delegate(&dirs, &rec, &a.id, &att("agent:coder", &["pypi"], 0), now).unwrap();
+    block_file(&dirs);
+    let _ = revoke(&dirs, &rec, &a.id, "local:alice", now);
+    assert_eq!(kinds(&rec).last(), Some(&EventKind::CapabilityRevoked), "it is on record");
+    assert!(any_revoked(&dirs, std::slice::from_ref(&b.id)), "a session under it goes on");
+    assert!(lookup(&dirs, &a.id, now).is_err() && lookup(&dirs, &b.id, now).is_err(), "it still starts sessions");
+}

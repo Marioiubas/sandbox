@@ -147,10 +147,21 @@ pub fn revoke(
         ev = ev.session(&id);
     }
     rec.append(&ev).map_err(|e| format!("audit: {e}"))?;
+    #[cfg(test)]
+    if let Some(hook) = BETWEEN_ROW_AND_FILE.take() {
+        hook();
+    }
     let out = serde_json::json!({ "scope": entry.scope, "not_after": entry.not_after });
     book.revoked.push(entry);
     store(dirs, book, now)?;
     Ok(out)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests only: runs in a revocation on this thread, between its row and
+    /// its file.
+    pub(crate) static BETWEEN_ROW_AND_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 /// Operator names: printable, short, no control characters.
@@ -218,6 +229,26 @@ mod tests {
         for bad in [json!({"operator": ""}), json!({"operator": "a\nb"}), json!({"operator": 3})] {
             assert!(operator(&bad).is_err(), "{bad}");
         }
+    }
+
+    /// The host's clock jumps ahead, another revocation is stored, and the
+    /// clock is set right: the first is still in force (ADR-076).
+    #[test]
+    fn a_clock_that_ran_ahead_lifts_no_revocation() {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
+        let of = |a: &str| Scope::Workload {
+            workspace_id: "ws".into(),
+            workload_id: "job".into(),
+            attempt_id: Some(a.into()),
+        };
+        revoke(&dirs, &rec, of("a1"), None, "local:u", 50, 100).unwrap();
+        revoke(&dirs, &rec, of("a2"), None, "local:u", 50, 1_000_000).unwrap();
+        let a1 = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
+        assert!(is_revoked(&dirs, &a1, 120), "dropped while the clock was ahead");
+        assert!(!is_revoked(&dirs, &a1, 150), "and it still expires");
     }
 
     #[test]

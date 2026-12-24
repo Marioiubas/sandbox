@@ -77,6 +77,9 @@ pub struct Registry {
     /// Tests only: runs between a grant's row and the grant.
     #[cfg(test)]
     pub(crate) after_grant_row: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Tests only: runs between a grant's checks and its row.
+    #[cfg(test)]
+    pub(crate) before_grant_row: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 fn now() -> i64 {
@@ -340,6 +343,10 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     }
     if let Ok(r) = audit::RequestId::try_from(p.request_id.clone()) {
         ev = ev.request(&r);
+    }
+    #[cfg(test)]
+    if let Some(hook) = d.approvals.before_grant_row.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        hook();
     }
     audit::Recorder::append(d.recorder.as_ref(), &ev).map_err(|e| format!("audit log unavailable: {e:#}"))?;
     #[cfg(test)]
