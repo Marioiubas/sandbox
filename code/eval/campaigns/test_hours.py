@@ -93,6 +93,30 @@ class Hours(unittest.TestCase):
         c2 = self.commit("netguard")
         self.assertNotEqual(self.fp("overlay", self.c1), self.fp("overlay", c2), "policy depends on netguard")
 
+    def named_by_path(self):
+        """`brokerd`, which only the fuzz crate names, by its path."""
+        write(self.code, "crates/brokerd/Cargo.toml", '[package]\nname = "brokerd"\n[dependencies]\n')
+        write(self.code, "crates/brokerd/src/lib.rs", "// v1\n")
+        write(self.code, "tests/fuzz/Cargo.lock", lock() + pkg("brokerd"))
+        write(self.code, "tests/fuzz/fuzz_targets/fetch.rs", "fn f() { brokerd::x(); }\n")
+        return self.commit("brokerd")
+
+    def test_a_crate_outside_workspace_dependencies_is_hashed_too(self):
+        c2 = self.named_by_path()
+        write(self.code, "crates/brokerd/src/lib.rs", "// v2\n")
+        c3 = self.commit("brokerd v2")
+        self.assertNotEqual(self.fp("fetch", c2), self.fp("fetch", c3))
+        self.assertEqual(self.fp("canon", c2), self.fp("canon", c3))
+
+    def test_a_local_package_without_known_source_never_matches_another_commit(self):
+        write(self.code, "tests/fuzz/Cargo.lock", lock() + pkg("elsewhere"))
+        write(self.code, "tests/fuzz/fuzz_targets/fetch.rs", "fn f() { elsewhere::x(); }\n")
+        c2 = self.commit("a package kept outside crates/")
+        write(self.code, "vendor/elsewhere/src/lib.rs", "// v2\n")
+        c3 = self.commit("it changed")
+        self.assertEqual(self.fp("fetch", c2), self.fp("fetch", c2))
+        self.assertNotEqual(self.fp("fetch", c2), self.fp("fetch", c3))
+
     def test_dev_dependencies_and_unrelated_files_do_not(self):
         write(self.code, "crates/audit/src/lib.rs", "// v2\n")
         write(self.code, "crates/policy/tests/t.rs", "// a test\n")
