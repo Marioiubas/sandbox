@@ -149,6 +149,19 @@ pub fn admit(dirs: &BrokerDirs, req: &ExecutionRequest, cwd: &Path, now: i64) ->
     admit_on(dirs, req, cwd, now, Some(Isolation::Broker))
 }
 
+/// A revoked workload or attempt does not start again (ADR-061): a stale
+/// lease retrying it is refused. Asked at admission and right before launch.
+pub fn not_revoked(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> Result<(), Refusal> {
+    let subject = crate::revocation::Subject {
+        session_id: "",
+        exec: Some((req.workspace_id.as_str(), req.workload_id.as_str(), req.attempt_id.as_str())),
+    };
+    if crate::revocation::is_revoked(dirs, &subject, now) {
+        return Err(Refusal::new(FailureReason::Revoked, "this workload or attempt was revoked"));
+    }
+    Ok(())
+}
+
 /// Admission on a host whose backend provides `tier`. The request runs in
 /// exactly the tier it names or not at all: a stronger tier is a required
 /// capability, so it is never satisfied by a weaker one, and a weaker one is
@@ -161,15 +174,7 @@ pub fn admit_on(
     tier: Option<Isolation>,
 ) -> Result<Admitted, Refusal> {
     execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
-    // A revoked workload or attempt does not start again (ADR-061): a
-    // stale lease retrying it is refused.
-    let subject = crate::revocation::Subject {
-        session_id: "",
-        exec: Some((req.workspace_id.as_str(), req.workload_id.as_str(), req.attempt_id.as_str())),
-    };
-    if crate::revocation::is_revoked(dirs, &subject, now) {
-        return Err(Refusal::new(FailureReason::Revoked, "this workload or attempt was revoked"));
-    }
+    not_revoked(dirs, req, now)?;
     // A newer lease of the workload holds its fence (ADR-068).
     crate::fence::check(dirs, req, now)?;
     // Managed governance (ADR-066), read once; the session checks it enforces the same.

@@ -50,8 +50,8 @@ Found on the way, with the same causes, and repaired too:
 ## Decision
 
 1. **On record means in force.** The row still comes first (I9). The state file now only saves reading the log.
-   - If the file cannot be replaced after the row, the revocation is held in the daemon's memory, running sessions are told, and the caller gets success. An error from `broker revoke` means that nothing was revoked (what runs may still be stopped, ADR-077).
-   - A starting daemon reads the revocations on its audit record and puts in force what the file does not have, before it admits anything. If it cannot read one, it does not serve (I2). The same holds for capabilities.
+   - If the file cannot be replaced after the row, the revocation is held in the daemon's memory, running sessions are told, and the caller gets success. A refusal (exit 1) means that nothing was revoked, though what runs may be stopped (ADR-077). A lost connection (exit 125) means that the outcome is unknown, and the CLI says so.
+   - A starting daemon reads the revocations on its audit record and puts in force what the file does not have, before it admits anything. If it cannot read one, it does not serve (I2). It stops what earlier daemons left running before that, so a daemon that cannot serve leaves no orphan. The same holds for capabilities.
    - A capability on record as issued that is not in the store cannot be used, and a `capability.revoked` row says so.
 2. **One step for the last look and the result.** A gate (`revocation::deciding`, `revocation::revoking`) has two sides.
    - A revocation, and a claim of a higher fence, holds it alone from its row until it is in force.
@@ -63,6 +63,9 @@ Found on the way, with the same causes, and repaired too:
 6. **Expired revocations are dropped by number** (the newest 1,024 stay), not by age.
 7. **Outputs from a workspace copy** (ADR-075, prototype only) are written beside their places before the gate and renamed into place inside it. An attempt that is revoked, superseded or out of lease changes no file of the workspace.
 
+8. **Asked again right before the launch.** An attempt may wait up to 30 s for the one it supersedes. If it was revoked meanwhile, or its lease lapsed, nothing of it runs (`refused`, `revoked` or `lease_expired`).
+9. **A client that leaves during the start** no longer leaves a session that nobody supervises. The session ends like any other whose client is gone, with its `session.stop` row. Before, brokerd dropped it: on macOS the workload ran on, and a later `broker revoke` exited 0 and stopped nothing.
+
 ## T5: decided separately
 
 "Recorded first" and "always stoppable" cannot both hold while the log cannot be written. The owner decided that what runs is stopped without claiming a revocation: [[ADR-077 Revoking Stops Work the Log Cannot Record]], which also lists the options that were not taken.
@@ -72,9 +75,13 @@ Found on the way, with the same causes, and repaired too:
 - **An answer on its way.** An attempt whose result was on record before the revocation keeps it. Its answer is in the caller's socket by then, but the caller may read it, or the CLI may write its result file, after the revocation. A very large answer may not fit in the socket at once. The order of the rows in the log is what decides.
 - **Leases are about time.** The last look at the lease and the row are not one step for the clock. A row that waits (up to 5 s for a held lock) may be written after the lease lapsed.
 - **Published, and then not on record.** With a workspace copy, the renames come before the row. If the row then fails, the outputs are in the workspace and the result says `error`.
-- **A slow log.** A revocation waits for rows of attempts that are ending, and they wait for it: about the log's own 5 s busy limit each.
+- **A slow log.** A revocation waits for rows of attempts that are ending, and they wait for it: about the log's own 5 s busy limit each. Several revocations wait one after another, and each blocks one of the daemon's threads, so on a locked log deadlines and leases can be noticed late.
 - **An end that is not on record stays that way.** `broker audit verify` still finds nothing wrong with a session that has a start and no stop, because a crash leaves the same. brokerd's own log names the session.
 - **A commit that failed and reached the disk.** If SQLite reports a revocation's commit as failed and the row turns out to be there after a restart, the revocation is in force from then on.
+- **`broker doctor`** counts revocations from the file. One that is only in the daemon's memory is in force and not counted.
+- **After a downgrade** an older broker does not read revocations from the log. One that was never in the file is then not in force.
+- **Outputs from a workspace copy** (prototype) are hashed in the guest's copy and wait in the workspace until the last step. Another session that may write there can replace one in between. A crash there leaves files named `.broker-output-*`.
+- **Revoking the session of a pinned MCP server** by its id is recorded and does not end it. Not new, and not repaired here.
 - **Fences and the clock.** `fences.json` drops marks by age, so a clock more than 7 days ahead can still lose one. Not repaired here.
 - **macOS, a daemon killed during a launch.** The caller does not know the session yet, and a workload that was already told to start runs on until the next daemon's sweep. ADR-063 states this limit. It is unchanged.
 
@@ -148,6 +155,17 @@ The test that runs many attempts against revocations with nothing arranged (`whi
   - **Local results (macOS 26, arm64, debug):** all 72 test binaries of the workspace pass (676 tests, 2 ignored), clippy with `-D warnings` and fmt are clean. In the first full run one new test failed: its capability expired a second before its request. The test was wrong and is corrected; the `brokerd` library then passed 3 of 3 runs.
   - **With the microVM prototype's feature:** the library tests of `brokerd`, `launcher` and `microvm` pass on macOS.
   - **Not run:** Linux, CI, the prototype on KVM, and a full disk (the tests refuse the write in other ways).
-  - **Review:** one AI review of the first version found six points: an expired or dropped revocation could still miss a running attempt, capability recovery ignored an unreadable file, outputs from a copy were published while the gate was held and before the last word, one wrong comment, and duplicate entries. All are fixed or listed under Limits. No person has reviewed this.
+  - **First review:** one AI review of the first version found six points: an expired or dropped revocation could still miss a running attempt, capability recovery ignored an unreadable file, outputs from a copy were published while the gate was held and before the last word, one wrong comment, and duplicate entries. All are fixed or listed under Limits.
   - **Cost:** on a log of 100,000 rows, reading one kind of row takes 0.5 ms with the new index and 49 ms without; building the index took 0.11 s once (SQLite alone, outside the broker).
   - **After merging `main` and adding [[ADR-077 Revoking Stops Work the Log Cannot Record]]:** all 72 test binaries pass on macOS (679 tests, 2 ignored); clippy is clean for the default build and for both prototype features; fmt is clean.
+  - **Second review (2026-12-24):** three AI reviewers who had not written the code read it on PR 26, each with its own scope (order and crashes; invariants and abuse; tests and claims). They found no way around the gate. Fixed after it:
+    - a refused `broker revoke` with an unreadable file ended every session on the host (new in ADR-077's change, found by all three);
+    - points 8 and 9 above, both older than this ADR;
+    - a daemon that could not serve did not sweep first;
+    - a revocation with a very short time to live could be missed by a session that started between two of its steps;
+    - the list of watched revocations grew on a host that was never idle;
+    - a session's stop row could name very many repositories (now 32 and a total), and a row too large to write is an end that is not on record;
+    - the contract's promise about errors, two tests that could pass without the case they name, and one that passed without recovery.
+
+    Each code fix was taken out again on its own, and a test noticed, except the cap on the names in a row, which has no test. No person has reviewed this.
+  - **After the second review:** all 72 test binaries pass on macOS (688 tests, 2 ignored); clippy is clean for the default build and both prototype features; the library tests of `brokerd`, `launcher` and `microvm` pass with the microVM feature. The version before these fixes (`5768cb9`) passed CI on Linux and macOS.

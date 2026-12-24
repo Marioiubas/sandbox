@@ -147,6 +147,10 @@ fn store(dirs: &BrokerDirs, mut book: Book, new: Vec<Entry>, now: i64) {
         !oldest
     });
     let p = path(dirs);
+    #[cfg(test)]
+    if let Some(hook) = BEFORE_FILE.take() {
+        hook();
+    }
     UNFILED.settle(&p, crate::state_file::store(&p, &book), new);
 }
 
@@ -251,9 +255,11 @@ pub fn revoke(
         hook();
     }
     let out = serde_json::json!({ "scope": entry.scope, "not_after": entry.not_after });
-    note(dirs, Made::Scope(entry.scope.clone()));
+    let scope = entry.scope.clone();
     book.revoked.push(entry.clone());
     store(dirs, book, vec![entry], now);
+    // Last: who watches from now on reads it from there.
+    note(dirs, Made::Scope(scope));
     Ok(out)
 }
 
@@ -262,11 +268,22 @@ thread_local! {
     /// Tests only: runs in a revocation on this thread, between its row and
     /// its file.
     pub(crate) static BETWEEN_ROW_AND_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Tests only: right before the file is replaced.
+    pub(crate) static BEFORE_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
+
+/// Why such a session ended, on its result and its `session.stop` row.
+pub const STOPPED: &str = "stopped by a revocation that could not be recorded";
 
 /// What a caller is told when a revocation could not be recorded.
 pub const NOT_RECORDED: &str = "nothing is revoked and later starts are not refused; \
      what is running in this scope on this host is being stopped";
+
+/// Tests only: what this process holds for `dirs` is gone, as after a crash.
+#[cfg(test)]
+pub(crate) fn forget(dirs: &BrokerDirs) {
+    UNFILED.forget(&path(dirs));
+}
 
 /// Operator names: printable, short, no control characters.
 pub fn operator(p: &serde_json::Value) -> Result<Option<String>, String> {
@@ -297,8 +314,11 @@ pub fn rpc(d: &crate::session::Daemon, params: &serde_json::Value) -> Result<ser
         secs.unwrap_or(DEFAULT_SECS),
         crate::exec::now(),
     );
-    // Also after an error: what runs may have to stop (ADR-077).
-    d.revocations.send_modify(|n| *n += 1);
+    // Not after any other error: with an unreadable file every session that
+    // looks counts as revoked, and this request would end them all.
+    if out.as_ref().map_or_else(|e| e.ends_with(NOT_RECORDED), |_| true) {
+        d.revocations.send_modify(|n| *n += 1);
+    }
     out
 }
 
@@ -354,6 +374,24 @@ mod tests {
         let a1 = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
         assert!(is_revoked(&dirs, &a1, 120), "dropped while the clock was ahead");
         assert!(!is_revoked(&dirs, &a1, 150), "and it still expires");
+    }
+
+    /// Who starts to watch before the file is replaced may read the old file,
+    /// so the watch has to show it.
+    #[test]
+    fn a_watch_taken_before_the_file_is_replaced_sees_the_revocation() {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
+        let _earlier = watch(&dirs);
+        let (d2, seen) = (dirs.clone(), std::sync::Arc::new(std::sync::Mutex::new(None)));
+        let s2 = seen.clone();
+        BEFORE_FILE.set(Some(Box::new(move || *s2.lock().unwrap() = Some(watch(&d2)))));
+        let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
+        revoke(&dirs, &rec, scope, None, "local:u", 1, 100).unwrap();
+        let w = seen.lock().unwrap().take().unwrap();
+        assert!(w.saw(&Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) }, &[]));
     }
 
     #[test]

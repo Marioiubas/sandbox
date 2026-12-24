@@ -303,7 +303,19 @@ impl Daemon {
             Ok(a) if a.governance_digest != bound_governance => {
                 Err("the managed governance changed while the session was starting; start it again".to_string().into())
             }
-            Ok(a) => self.start_assembled(id, params, cwd, &home, &user.name, a, stdio).await,
+            // What was asked at admission, once more: an attempt may have
+            // waited for the one it supersedes (ADR-068, ADR-076).
+            Ok(_) if lease.as_ref().is_some_and(|l| l.lapsed()) => Err(crate::exec::Refusal::new(
+                execspec::FailureReason::LeaseExpired,
+                "the scheduler's lease lapsed before the launch",
+            )
+            .into()),
+            Ok(a) => {
+                match params.execution.as_ref().map(|r| crate::exec::not_revoked(&self.dirs, r, crate::exec::now())) {
+                    Some(Err(e)) => Err(e.into()),
+                    _ => self.start_assembled(id, params, cwd, &home, &user.name, a, stdio).await,
+                }
+            }
             Err(e) => Err(e),
         };
         let mut running = started.inspect_err(|_| self.approvals.unregister(id.as_str()))?;

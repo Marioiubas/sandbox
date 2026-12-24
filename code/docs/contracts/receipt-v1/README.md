@@ -24,7 +24,7 @@ It does **not** show who produced the receipt or the log. Before G-CRYPTO there 
 
 ## `broker exec --receipt PATH`
 
-This writes a `broker.receipt/v1` beside the result, for a result that has a session (something ran). A refused request runs nothing and gets no receipt; stderr says so, and the exit code is the refusal's. Example:
+This writes a `broker.receipt/v1` beside the result, for a result that has a session (something ran) and an `evidence_digest`. An attempt whose end could not be written to the audit record has none (ADR-076): it gets no receipt, stderr says why, and the exit code is 125. A refused request runs nothing and gets no receipt; stderr says so, and the exit code is the refusal's. Example:
 
 ```json
 {

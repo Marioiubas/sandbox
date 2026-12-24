@@ -42,7 +42,7 @@ I9 is weakened in one point: ending work may take effect without a row that says
 
 - It only takes authority away. No request, credential, launch or approval is allowed without its row.
 - Nothing false is claimed. The log has no revocation, and neither the command nor the result says there was one.
-- The end itself still belongs on the log as `session.stop`, with the state and message above. If that row fails as well, the result has no evidence digest and says so (ADR-076). In both cases `brokerd` writes a line to its own log.
+- The end itself still belongs on the log as `session.stop`. For an attempt it has the state and message above; for an agent session (`broker run`) it has `ended` with the same words. If that row fails as well, the result has no evidence digest and says so (ADR-076). In both cases `brokerd` writes a line to its own log.
 
 What is lost: the audit log does not name the person who asked. An auditor finds a `cancelled` stop with that message, or a session with no stop at all.
 
@@ -72,6 +72,9 @@ Everything else in I9 stands. In particular, revocations that are recorded still
 - `server::agreement_tests::unrecorded::a_revocation_that_cannot_be_recorded_stops_what_runs`: the attempt in scope ends `cancelled`; another attempt goes on to succeed; no `session.revoked` row exists; the same attempt can start again.
 - `server::agreement_tests::unrecorded::a_revocation_that_cannot_be_recorded_decides_an_attempt_that_is_ending`: the same for an attempt that had already exited, with the stop row failing too.
 
+- `…::a_revocation_that_cannot_be_recorded_stops_an_agent_session`: a `broker run` session, by its id, with the reason on its row.
+- `…::a_revocation_refused_for_an_unreadable_file_ends_no_session`: a revocation refused for another reason tells no session to look.
+
 ## Relationships
 
 - decided-by:: the owner, 2026-12-24
@@ -80,4 +83,4 @@ Everything else in I9 stands. In particular, revocations that are recorded still
 
 ## Build log
 
-- 2026-12-24: built with the tests above. Negative controls: with `Watch::stopped` always false, both tests fail; with the last look not asking for it, the second fails. The full suite is in ADR-076's log. No person has reviewed this.
+- 2026-12-24: built with the tests above. Negative controls: with `Watch::stopped` always false, both tests fail; with the last look not asking for it, the second fails. The full suite is in ADR-076's log. The second review of ADR-076 found that a revocation refused for an unreadable file ended every session on the host, against the Limits above; fixed the same day. No person has reviewed this.

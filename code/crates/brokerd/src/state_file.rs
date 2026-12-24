@@ -64,6 +64,11 @@ impl<T: Clone> Unfiled<T> {
         self.lock().get(p).cloned().unwrap_or_default()
     }
 
+    #[cfg(test)]
+    pub fn forget(&self, p: &Path) {
+        self.lock().remove(p);
+    }
+
     /// `items` are on the audit record: with `stored`'s outcome, either in
     /// the file now (with everything kept before) or kept here.
     pub fn settle(&self, p: &Path, stored: Result<(), String>, items: Vec<T>) {

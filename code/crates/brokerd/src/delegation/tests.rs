@@ -143,11 +143,17 @@ fn a_capability_revocation_on_record_holds_though_its_file_was_not_written() {
     let now = crate::exec::now();
     let a = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi"], 2), now).unwrap();
     let b = delegate(&dirs, &rec, &a.id, &att("agent:coder", &["pypi"], 0), now).unwrap();
-    block_file(&dirs);
-    let _ = revoke(&dirs, &rec, &a.id, "local:alice", now);
+    let blocked = block_file(&dirs);
+    revoke(&dirs, &rec, &a.id, "local:alice", now).expect("it is on record and in force");
     assert_eq!(kinds(&rec).last(), Some(&EventKind::CapabilityRevoked), "it is on record");
     assert!(any_revoked(&dirs, std::slice::from_ref(&b.id)), "a session under it goes on");
     assert!(lookup(&dirs, &a.id, now).is_err() && lookup(&dirs, &b.id, now).is_err(), "it still starts sessions");
+    // The daemon dies there, and the next one starts.
+    forget(&dirs);
+    std::fs::remove_dir(blocked).unwrap();
+    assert!(lookup(&dirs, &a.id, now).is_ok(), "the file does not know");
+    assert_eq!(recover(&dirs, &rec, now), Ok(2));
+    assert!(lookup(&dirs, &a.id, now).is_err() && lookup(&dirs, &b.id, now).is_err());
 }
 
 /// After a daemon that died between a row and the file (ADR-076): what is on

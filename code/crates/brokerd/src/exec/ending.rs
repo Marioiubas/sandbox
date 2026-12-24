@@ -73,7 +73,7 @@ pub fn conclude(
             "effective_policy": res.effective_policy_digest, "usage": res.usage,
             "executable": res.executable, "evidence_digest": res.evidence_digest, "workspace_copy": res.workspace_copy,
         });
-        (one_step, row)
+        (one_step, Some(("execution", row)))
     });
     if !recorded {
         not_on_record(&mut res);
@@ -163,10 +163,9 @@ fn judge(
             State::Cancelled,
             failure(FailureReason::Revoked, "revoked: its capability, session, workload or attempt".into()),
         ),
-        Some(State::Cancelled) if end.stopped => (
-            State::Cancelled,
-            failure(FailureReason::Cancelled, "stopped by a revocation that could not be recorded".into()),
-        ),
+        Some(State::Cancelled) if end.stopped => {
+            (State::Cancelled, failure(FailureReason::Cancelled, crate::revocation::STOPPED.into()))
+        }
         Some(State::Cancelled) => (State::Cancelled, failure(FailureReason::Cancelled, "cancelled".into())),
         Some(State::Expired) if end.lease_lapsed => (
             State::Expired,

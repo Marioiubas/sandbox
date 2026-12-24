@@ -135,5 +135,5 @@ Neither contains a secret.
 - 2026-12-20: status `built`: CI green on Linux (ubuntu-22.04, 24.04) and macOS (15, 26) at ba1476e (https://github.com/Marioiubas/sandbox/actions/runs/50620820548).
 - 2026-12-20: ADR-063: a scoped revocation now also refuses pending approvals of the session and decides a result written after it; it still lapses at its TTL (the model's H1).
 - 2026-12-20: Phase 9: `broker audit checkpoint` lines are a witness format alongside `broker events` cursors; whether IntelligenceOS keeps them is an owner question in [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]].
-- 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: `broker revoke` exits 0 exactly when the revocation is on record, and what is on record is in force, also after a failed store or a crash. Its time to live limits later starts only.
+- 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: `broker revoke` exits 0 when the revocation is on record, and what is on record is in force, also after a failed store or a crash. Exit 125 means that no answer came: the outcome is unknown. Its time to live limits later starts only.
 - 2026-12-24: [[ADR-077 Revoking Stops Work the Log Cannot Record]]: when the row cannot be written, `broker revoke` still fails, and what runs in the scope is stopped.

@@ -39,33 +39,10 @@ impl Server {
         let l = UnixListener::bind(&sock)?;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
         std::fs::write(self.daemon.dirs.run_dir.join("brokerd.pid"), std::process::id().to_string())?;
-        // What the audit record says was revoked is in force before anything
-        // is admitted, or this daemon does not serve (ADR-076).
-        let (rec, now) = (&self.daemon.recorder, crate::exec::now());
-        let restored = crate::revocation::recover(&self.daemon.dirs, rec, now)
-            .and_then(|n| Ok(n + crate::delegation::recover(&self.daemon.dirs, rec, now)?))
-            .map_err(|e| anyhow::anyhow!("the revocations on the audit record cannot be put in force: {e}"))?;
-        if restored > 0 {
-            eprintln!("brokerd: put {restored} revocation(s) from the audit record back in force");
-        }
-        // This daemon owns the socket now, so no other one supervises any
-        // session left in the directory: stop what earlier ones left (ADR-063).
-        let swept = crate::leftovers::sweep_all(&self.daemon.dirs);
-        if swept.sessions > 0 {
-            eprintln!(
-                "brokerd: stopped {} process(es) left of {} session(s) of an earlier brokerd",
-                swept.processes, swept.sessions
-            );
-        }
-        if swept.placeholders > 0 {
-            eprintln!("brokerd: removed {} placeholder(s) an earlier brokerd left in workspaces", swept.placeholders);
-        }
-        if swept.placeholders_kept > 0 {
-            eprintln!(
-                "brokerd: left {} placeholder(s) of an earlier brokerd in place: still mounted on, or mounts unreadable; \
-                 retried at the next start",
-                swept.placeholders_kept
-            );
+        if let Err(e) = self.take_over() {
+            // Nobody will answer here.
+            let _ = std::fs::remove_file(&sock);
+            return Err(e);
         }
         Ok(l)
     }
@@ -280,7 +257,9 @@ impl Server {
                 return Ok(());
             }
         };
-        wr.write_all(&proto::to_line(&proto::ok(id, &running.result))).await?;
+        // A client that went away meanwhile is seen below, and its session ends
+        // there like any other: supervised, and on the record.
+        let _ = wr.write_all(&proto::to_line(&proto::ok(id, &running.result))).await;
 
         let mut child = running.take_child().expect("child present after start");
         let (tx, mut rx) = tokio::sync::oneshot::channel();
@@ -430,7 +409,7 @@ impl Server {
                 out.drain(..sent);
             });
         } else {
-            running.teardown(&self.daemon, &exited);
+            running.end(&self.daemon, &exited, stopped.then_some(crate::revocation::STOPPED));
         }
         if !client_gone {
             out.extend(proto::to_line(&proto::notification("session.exited", &exited)));
@@ -497,3 +476,4 @@ mod agreement_tests;
 mod operator;
 #[cfg(test)]
 mod review_tests;
+mod take_over;

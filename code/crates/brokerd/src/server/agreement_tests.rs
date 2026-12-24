@@ -1,6 +1,7 @@
 //! The audit log and what the broker does agree (ADR-076): attempts driven
 //! through [`Server::handle`] while a step of a revocation, a renewal or the
-//! attempt's end fails, or waits. Nothing here depends on timing:
+//! attempt's end fails, or waits. The orders are forced, except where a test
+//! says otherwise:
 //!
 //! - an audit row of one kind is made to fail by a trigger in `audit.db`
 //!   (as a full disk or a held lock would make it fail);
@@ -94,6 +95,7 @@ impl Lab {
     /// This daemon is gone and the next one starts.
     fn restart(&mut self) {
         self.server.daemon.kill_all_sessions();
+        crate::revocation::forget(&self.dirs);
         self.server = serve(&self.dirs);
         drop(self.server.bind().unwrap());
     }
@@ -116,8 +118,22 @@ impl Lab {
     }
 
     async fn start_with(&self, req: Value) -> Result<Client, String> {
+        let (client, socket) = self.send_start(Some(req));
+        let mut lines = BufReader::new(UnixStream::from_std(client).unwrap()).lines();
+        let first: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        match first["result"]["session_id"].as_str() {
+            Some(s) => Ok(Client { lines, session: s.to_string(), socket }),
+            None => Err(first["error"]["data"]["exec_reason"].as_str().unwrap_or_default().to_string()),
+        }
+    }
+
+    /// Ask for a `broker exec` attempt, or for an agent session.
+    fn send_start(&self, req: Option<Value>) -> (std::os::unix::net::UnixStream, std::os::unix::net::UnixStream) {
         let env = json!({"PATH": "/usr/bin:/bin"});
-        let start = json!({"argv": ["sh", "-c", SCRIPT], "cwd": self.ws, "env": env, "execution": req});
+        let mut start = json!({"argv": ["sh", "-c", SCRIPT], "cwd": self.ws, "env": env});
+        if let Some(r) = req {
+            start["execution"] = r;
+        }
         let (client, conn) = std::os::unix::net::UnixStream::pair().unwrap();
         let null = std::fs::File::options().read(true).write(true).open("/dev/null").unwrap();
         let line = proto::to_line(&Request::new(Some(1), "session.start", start));
@@ -128,12 +144,7 @@ impl Lab {
         let (server, socket) = (self.server.clone(), client.try_clone().unwrap());
         let conn = UnixStream::from_std(conn).unwrap();
         tokio::spawn(async move { server.handle(conn).await });
-        let mut lines = BufReader::new(UnixStream::from_std(client).unwrap()).lines();
-        let first: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        match first["result"]["session_id"].as_str() {
-            Some(s) => Ok(Client { lines, session: s.to_string(), socket }),
-            None => Err(first["error"]["data"]["exec_reason"].as_str().unwrap_or_default().to_string()),
-        }
+        (client, socket)
     }
 
     /// Its outputs are hashed by then, and the test holds the session table.
@@ -224,7 +235,7 @@ impl Client {
 
 /// T6: a revocation that completes after the outputs were hashed and before
 /// the result is on record decides the result.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_revocation_while_the_attempt_ends_decides_its_result() {
     let lab = Lab::new();
     let c = lab.start("a1", None).await.unwrap();
@@ -249,7 +260,7 @@ async fn a_revocation_while_the_attempt_ends_decides_its_result() {
 /// A revocation's time to live limits later starts, not which running
 /// attempts it ends: one that expires before the attempt's result is on
 /// record still decides it, by scope and by capability.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_revocation_that_expires_while_the_attempt_ends_still_decides_it() {
     let lab = Lab::new();
     // Longer than any request here, which it would otherwise not cover.
@@ -283,7 +294,7 @@ async fn a_revocation_that_expires_while_the_attempt_ends_still_decides_it() {
 /// The same with nothing arranged: attempts end while others revoke them.
 /// Whatever the order, one that succeeded has its row before the revocation
 /// and its answer before the revoker hears that it is done.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn whichever_is_on_record_first_decides() {
     let lab = Lab::new();
     let mut clients = Vec::new();
@@ -320,7 +331,7 @@ async fn whichever_is_on_record_first_decides() {
 }
 
 /// Nor is it `succeeded` once a newer attempt holds its workload's fence.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_attempt_superseded_while_it_ends_did_not_succeed() {
     let lab = Lab::new();
     let c = lab.start("a1", Some(60)).await.unwrap();
@@ -338,7 +349,7 @@ async fn an_attempt_superseded_while_it_ends_did_not_succeed() {
 }
 
 /// ADR-071's half of T6: nor is it `succeeded` when its lease lapses there.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_lease_that_lapses_while_the_attempt_ends_decides_its_result() {
     let lab = Lab::new();
     let c = lab.start("a1", Some(60)).await.unwrap();
@@ -354,7 +365,7 @@ async fn a_lease_that_lapses_while_the_attempt_ends_decides_its_result() {
 }
 
 /// The attempt ends between a revocation's row and its file (no fault).
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_attempt_that_ends_inside_a_revocation_is_revoked() {
     let lab = Lab::new();
     let c = lab.start("a1", None).await.unwrap();
@@ -374,7 +385,7 @@ async fn an_attempt_that_ends_inside_a_revocation_is_revoked() {
 }
 
 /// T1: the revocation is on record and its file cannot be replaced.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_revocation_on_record_holds_though_its_file_was_not_written() {
     let lab = Lab::new();
     let c = lab.start("a1", None).await.unwrap();
@@ -390,7 +401,7 @@ async fn a_revocation_on_record_holds_though_its_file_was_not_written() {
 }
 
 /// T2: brokerd dies between the row and the file.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_revocation_on_record_holds_after_a_crash_before_its_file() {
     let mut lab = Lab::new();
     let blocked = lab.block_file("session-revocations.json");
@@ -406,7 +417,7 @@ async fn a_revocation_on_record_holds_after_a_crash_before_its_file() {
 }
 
 /// T3: a renewal that cannot be recorded extends nothing.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_renewal_that_is_not_on_record_extends_nothing() {
     let lab = Lab::new();
     let c = lab.start("a1", Some(30)).await.unwrap();
@@ -425,7 +436,7 @@ async fn a_renewal_that_is_not_on_record_extends_nothing() {
 }
 
 /// T4: an end that cannot be recorded is not a verdict on the workload.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_attempt_whose_end_is_not_on_record_did_not_succeed() {
     let lab = Lab::new();
     let c = lab.start("a1", None).await.unwrap();
@@ -442,7 +453,7 @@ async fn an_attempt_whose_end_is_not_on_record_did_not_succeed() {
 /// The audit record is what counts: a revocation is in force again after
 /// its file was lost, once, and a daemon that cannot read one on record
 /// does not serve.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_daemon_starts_with_what_its_audit_record_revoked() {
     let mut lab = Lab::new();
     lab.revoke("a1").unwrap();
@@ -462,7 +473,7 @@ async fn a_daemon_starts_with_what_its_audit_record_revoked() {
 
 /// While the revocation file is unreadable everything is revoked, and
 /// repairing it by removing it lifts nothing that is on record.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
     let mut lab = Lab::new();
     lab.revoke("a1").unwrap();
@@ -475,4 +486,5 @@ async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
     lab.start("a2", None).await.map(|_| ()).expect("and only what is on record");
 }
 
+mod starts;
 mod unrecorded;

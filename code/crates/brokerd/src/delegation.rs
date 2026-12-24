@@ -274,9 +274,15 @@ pub fn revoke(dirs: &BrokerDirs, rec: &dyn Recorder, id: &str, by: &str, now: i6
             book.revoked.push(i.clone());
         }
     }
-    note(dirs, Made::Capabilities(ids.clone()));
     UNFILED.settle(&path(dirs), store(dirs, book, now), ids.clone());
+    note(dirs, Made::Capabilities(ids.clone()));
     Ok(ids)
+}
+
+/// Tests only: what this process holds for `dirs` is gone, as after a crash.
+#[cfg(test)]
+pub(crate) fn forget(dirs: &BrokerDirs) {
+    UNFILED.forget(&path(dirs));
 }
 
 /// Every capability on record, with whether it is revoked.

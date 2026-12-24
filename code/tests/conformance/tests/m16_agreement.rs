@@ -67,24 +67,28 @@ fn result((mut cli, path): (Child, PathBuf)) -> ExecutionResult {
 }
 
 /// T6: the command has ended, its large output is being hashed, and it is
-/// revoked. No fault is injected.
+/// revoked. No fault is injected, so a machine that hashes faster than the
+/// CLI revokes gets a few tries to show the order this is about.
 #[test]
 fn an_attempt_revoked_while_its_outputs_are_hashed_did_not_succeed() {
-    let lab = Lab::new();
-    let run = lab.start("a1", "truncate -s 150M out 2>/dev/null || mkfile -n 150m out; : > ended");
-    until("the command ends", || lab.ws.join("ended").exists());
-    assert_eq!(lab.revoke("a1"), 0);
-    let res = result(run);
-    let kinds: Vec<_> = lab.h.events().iter().map(|e| e.kind).collect();
-    let at = |k| kinds.iter().position(|x| *x == k).unwrap();
-    if at(EventKind::SessionRevoked) < at(EventKind::SessionStop) {
+    let shown = (0..5).any(|_| {
+        let lab = Lab::new();
+        let run = lab.start("a1", "truncate -s 150M out 2>/dev/null || mkfile -n 150m out; : > ended");
+        until("the command ends", || lab.ws.join("ended").exists());
+        assert_eq!(lab.revoke("a1"), 0);
+        let res = result(run);
+        let kinds: Vec<_> = lab.h.events().iter().map(|e| e.kind).collect();
+        let at = |k| kinds.iter().position(|x| *x == k).unwrap();
+        lab.h.verify_audit().unwrap();
+        if at(EventKind::SessionRevoked) > at(EventKind::SessionStop) {
+            assert_eq!(res.state, State::Succeeded, "on record before the revocation: {res:?}");
+            return false;
+        }
         assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::Revoked), "{res:?}");
         assert!(res.outputs.is_empty());
-    } else {
-        // Hashed before the revocation arrived, on a fast machine.
-        assert_eq!(res.state, State::Succeeded, "{res:?}");
-    }
-    lab.h.verify_audit().unwrap();
+        true
+    });
+    assert!(shown, "every attempt was on record before its revocation: use a larger output");
 }
 
 /// T2: brokerd is killed after a revocation's row and before its file. The
@@ -101,8 +105,11 @@ fn a_revocation_on_record_survives_brokerd_killed_before_it_is_stored() {
     assert_eq!(lab.revoke("a1"), 0, "it is on record and in force");
     assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::Revoked));
     let pid = std::fs::read_to_string(lab.h.home.path().join("run/brokerd.pid")).unwrap();
+    let pid = pid.trim().parse().unwrap();
     // SAFETY: plain kill(2) of this test's own daemon.
-    unsafe { libc::kill(pid.trim().parse().unwrap(), libc::SIGKILL) };
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    // SAFETY: signal 0 only asks whether it exists.
+    until("brokerd is gone", || unsafe { libc::kill(pid, 0) } != 0);
     std::fs::remove_dir(&blocked).unwrap();
     assert!(!state.join("session-revocations.json").exists(), "only the audit record has it");
     let res = result(lab.start("a1", "echo again > out"));
