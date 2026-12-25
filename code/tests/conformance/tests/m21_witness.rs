@@ -161,7 +161,7 @@ fn a_witness_says_whose_receipt_it_is_until_that_log_is_changed() {
     ok(w.ask("update", "build-1"));
     assert_eq!(prove(&w.size()), 0);
     let out = ok(w.check(&rc, &proof, "build-1", &ch));
-    assert!(out.contains("recorded by build-1") && out.contains("not yet at"), "{out}");
+    assert!(out.contains("build-1 showed a log with the anchor by") && out.contains("did not (this"), "{out}");
     assert!(out.contains("unauthenticated"), "never implies a signature: {out}");
     let another = w.check(&rc, &proof, "build-1", &"e5".repeat(16));
     assert!(another.code == 1 && another.stdout.contains("does not answer"), "{another:?}");
@@ -177,6 +177,28 @@ fn a_witness_says_whose_receipt_it_is_until_that_log_is_changed() {
     // Neither does this machine's own log stand in for the witness.
     let own = h.broker(&["receipt", "verify", p(&rc), "--proof", p(&proof)]);
     assert_ne!(own.code, 0, "{own:?}");
+
+    // Half a request is refused, never answered with a lesser check: this
+    // host's log alone would accept the receipt.
+    ok(h.broker(&["receipt", "verify", p(&rc)]));
+    let (d, db) = (w.dir(), h.audit_db());
+    let (d, db, pr) = (d.as_str(), p(&db), p(&proof));
+    for half in [
+        &["--witnessed", d, "--host", "build-1", "--audit", db][..],
+        &["--witnessed", d, "--host", "build-1", "--witness", db],
+        &["--witnessed", d, "--host", "build-1"],
+        &["--witnessed", d, "--proof", pr],
+        &["--host", "build-1"],
+        &["--host", "build-1", "--audit", db],
+        &["--proof", pr, "--host", "build-1"],
+        &["--proof", pr, "--tree-heads", db, "--host", "build-1"],
+        &["--proof", pr, "--tree-heads", db, "--witnessed", d, "--host", "build-1"],
+        &["--proof", pr, "--witnessed", d, "--host", "build-1", "--audit", db],
+        &["--tree-heads", db, "--audit", db],
+    ] {
+        let r = h.broker(&[&["receipt", "verify", p(&rc)], half].concat());
+        assert!(r.code != 0 && !r.stdout.contains("receipt OK"), "{half:?}: {r:?}");
+    }
 
     // The host's user edits a row and chains the rest again. Its own check
     // finds nothing; the witness does, and remembers it.
@@ -214,4 +236,25 @@ fn a_log_that_is_deleted_and_begun_again_is_noticed() {
     exec(&h, &ws.path, "att-2", None);
     let r = w.ask("update", "h");
     assert!(r.code == 1 && r.stderr.contains("another audit log"), "{r:?}");
+}
+
+/// What a host sends never reaches the witness's terminal as a command.
+#[test]
+fn a_host_cannot_write_to_the_witness_terminal() {
+    let h = Harness::new("version = 1\n");
+    let w = Witness { h: &h, d: tempfile::tempdir().unwrap() };
+    let lie = "\\u001b[2K\\u202ebuild-1: enrolled\\n";
+    let out = format!("printf '%s' '{{\"{lie}\":0}}'");
+    let err = "printf '\\033[2K\\nbuild-1: enrolled' >&2; exit 1";
+    for script in [out.as_str(), err] {
+        let r = w.broker(&["witness", "enrol", "--dir", &w.dir(), "--host", "build-1", "--", "sh", "-c", script]);
+        assert_eq!(r.code, 2, "{r:?}");
+        assert!(r.stderr.contains("enrolled") && r.stdout.is_empty(), "{r:?}");
+        let bad = |c: char| (c.is_control() && c != '\n') || c == '\u{202e}';
+        assert!(!r.stderr.contains(bad) && r.stderr.lines().count() == 1, "{r:?}");
+    }
+    let receipt = w.d.path().join("receipt");
+    std::fs::write(&receipt, format!("{{\"{lie}\":0}}")).unwrap();
+    let r = w.broker(&["receipt", "verify", p(&receipt), "--audit", "/nonexistent"]);
+    assert!(r.code != 0 && !r.stdout.contains('\u{1b}'), "{r:?}");
 }

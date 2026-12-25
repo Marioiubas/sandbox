@@ -48,7 +48,9 @@ pub struct Line {
     pub version: String,
     /// The witness's name for the host.
     pub host: String,
-    /// When the witness looked (Unix seconds, the witness's clock).
+    /// When the witness asked, and when it had the whole answer (Unix
+    /// seconds, the witness's clock).
+    pub asked: i64,
     pub at: i64,
     /// What the host showed.
     pub genesis: String,
@@ -74,11 +76,11 @@ pub enum Look {
 /// When a row was seen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
-    /// The last look at which the log shown did not reach the row yet. The
-    /// host chose what to show, so this is no proof that the row was not
-    /// written before.
+    /// When the last look began at which the log shown did not reach the row
+    /// yet. The host chose what to show, so this is no proof that the row was
+    /// not written before.
     pub not_shown_at: Option<i64>,
-    /// The first look at which it did.
+    /// When the first look ended at which it did.
     pub shown_at: i64,
 }
 
@@ -98,10 +100,11 @@ pub fn check_host(name: &str) -> Result<(), Invalid> {
     Err(Invalid::new("a host name is 1 to 64 of a-z, 0-9, '.' and '-', and starts with a letter or digit"))
 }
 
-fn line(host: &str, head: &TreeHead, at: i64, contradiction: Option<Contradiction>) -> Line {
+fn line(host: &str, head: &TreeHead, (asked, at): (i64, i64), contradiction: Option<Contradiction>) -> Line {
     Line {
         version: WITNESS_VERSION.into(),
         host: host.into(),
+        asked,
         at,
         genesis: head.genesis.clone(),
         size: head.size,
@@ -123,10 +126,11 @@ impl Line {
 }
 
 impl Witnessed {
-    /// Start to follow `host` with the head it shows now.
-    pub fn enrol(host: &str, head: &TreeHead, at: i64) -> Result<Self, Invalid> {
+    /// Start to follow `host` with the head it shows now. A look lasts from
+    /// when the host was `asked` until it had answered, `at`.
+    pub fn enrol(host: &str, head: &TreeHead, asked: i64, at: i64) -> Result<Self, Invalid> {
         let mut w = Witnessed { lines: Vec::new() };
-        w.push(line(host, head, at, None))?;
+        w.push(line(host, head, (asked, at), None))?;
         Ok(w)
     }
 
@@ -163,6 +167,9 @@ impl Witnessed {
         }
         check_host(&l.host)?;
         l.head().check()?;
+        if l.asked > l.at {
+            return Err(Invalid::new("answered before it was asked (did this machine's clock go back?)"));
+        }
         let Some(last) = self.lines.last() else {
             if l.contradiction.is_some() {
                 return Err(Invalid::new("nothing was witnessed that it could contradict"));
@@ -232,14 +239,15 @@ impl Witnessed {
         if proof.genesis != last.genesis || (proof.old_size, proof.new_size) != (last.size, head.size) {
             return Err(Invalid::new("the host answered with a proof for other tree heads"));
         }
+        proof.check()?;
         let holds = proof.old_root == last.root && proof.new_root == head.root && proof.verify().is_ok();
         Ok(if holds { Look::Same } else { Look::Contradicts(Contradiction::Rewritten) })
     }
 
     /// Record a look that found the log as it was, or longer and proved so.
     /// Of the looks at one size the first and the last are kept.
-    pub fn saw(&mut self, head: &TreeHead, at: i64) -> Result<(), Invalid> {
-        let l = line(self.host(), head, at, None);
+    pub fn saw(&mut self, head: &TreeHead, asked: i64, at: i64) -> Result<(), Invalid> {
+        let l = line(self.host(), head, (asked, at), None);
         let n = self.lines.len();
         let twice = n >= 2 && self.lines[n - 2..].iter().all(|k| k.size == l.size && k.contradiction.is_none());
         self.push(l)?;
@@ -249,9 +257,11 @@ impl Witnessed {
         Ok(())
     }
 
-    /// Record a contradiction. It ends the record.
-    pub fn contradicted(&mut self, by: Contradiction, head: &TreeHead, at: i64) -> Result<(), Invalid> {
-        self.push(line(self.host(), head, at, Some(by)))
+    /// Record a contradiction. It ends the record. A clock that went back
+    /// does not hide it: then it has the time of the line before it.
+    pub fn contradicted(&mut self, by: Contradiction, head: &TreeHead, asked: i64, at: i64) -> Result<(), Invalid> {
+        let at = at.max(asked).max(self.last().at);
+        self.push(line(self.host(), head, (asked, at), Some(by)))
     }
 
     /// Whether the host showed exactly this head and the witness accepted it.
@@ -264,7 +274,7 @@ impl Witnessed {
     pub fn window(&self, seq: u64) -> Option<Window> {
         let accepted = || self.lines.iter().filter(|l| l.contradiction.is_none());
         let shown_at = accepted().find(|l| l.size >= seq)?.at;
-        Some(Window { not_shown_at: accepted().rev().find(|l| l.size < seq).map(|l| l.at), shown_at })
+        Some(Window { not_shown_at: accepted().rev().find(|l| l.size < seq).map(|l| l.asked), shown_at })
     }
 }
 

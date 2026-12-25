@@ -38,9 +38,10 @@ The roadmap calls this phase "authenticated execution evidence" and says that it
 2. **`enrol`** gives a host a name and records its log's tree head. The operator says how to reach it, for example `-- ssh build-1 broker`. So who answers is decided by ssh and its host keys, not by the broker. It prints the log's genesis, to compare on the host itself.
 3. **`update`** asks again. The log may be as it was, or longer with a proof. The proof has to start from the root the witness has, not from one the host names.
 4. **A contradiction** is another log (`another_log`), a shorter one (`rolled_back`) or changed rows (`rewritten`). It is written down, and the record ends there. Showing the old log again does not repair it. To start afresh, the operator enrols the host under another name.
-5. **No answer** is not a contradiction. An unreachable host, an error or an answer that is not the document asked for records nothing. The host's record gets old, and `status --max-age` reports that.
-6. **The file.** One `<host>.witness` per host, with one `broker.witness/v1` line per look: the name, the time by the witness's clock, genesis, size and root. Of the looks at one size it keeps the first and the last. It is parsed strictly, replaced as a whole, and believed only if nobody else can write it or its directory.
-7. **`broker receipt verify FILE --proof P --witnessed DIR --host NAME`** accepts a receipt only if its anchor is in the log known by that name and that log never contradicted itself. It then says when the witness first saw a log that reaches the anchor, and the last time it saw one that did not yet.
+5. **No answer** is not a contradiction. An unreachable host, an error, or an answer that is not the document asked for or not a well-formed proof, records nothing. The host's record gets old, and `status --max-age` reports that.
+6. **The file.** One `<host>.witness` per host, with one `broker.witness/v1` line per look: the name, when the witness asked and when it had the answer (by its own clock), genesis, size and root. Of the looks at one size it keeps the first and the last. It is parsed strictly, replaced as a whole, and believed only if nobody else can write it or its directory.
+7. **`broker receipt verify FILE --proof P --witnessed DIR --host NAME`** accepts a receipt only if its anchor is in the log known by that name and that log never contradicted itself. It then says by when the host showed a log that reaches the anchor, and when it last showed one that did not. Any other combination of these options is refused and never answered with a lesser check.
+8. **A contradiction is not lost.** It is reported and recorded also when the witness's clock went back, and growth leaves room for it in a file that is nearly full. What a host sends is escaped before it reaches the terminal.
 
 ## What a signature would have to cover
 
@@ -67,9 +68,9 @@ For the owner and AegisQ, before G-CRYPTO is decided. Nothing of this is built.
 - **Nothing is signed.** The file convinces whoever trusts the witness's machine, its operator and the channel. It convinces nobody else.
 - **The host writes its own rows.** Someone who controls the host's account can have the log say what they like from the start. The witness shows only that it was not changed after it was seen.
 - **What happens between two looks** and is undone before the second is not seen. Look often.
-- **"Not yet at"** is what the host showed at that time. It could have held rows back.
+- **"Did not"** is about the log the host showed at that time. It could have held rows back.
 - **The first look is trusted.** Compare the genesis on the host.
-- **Restoring a host from a backup** is a contradiction as well. The witness cannot tell why a log became shorter.
+- **Restoring a host from a backup** is a contradiction as well. The witness cannot tell why a log became shorter. The same could happen if a host loses power and its disk loses the last rows; on macOS the log is not written with `F_FULLFSYNC` (not tried).
 - **The proof names a size.** `broker receipt prove --size` must be given a size the witness has seen, as `broker witness status --json` prints it.
 - **Two witnesses are not compared** with each other.
 - **Large logs** are read as a whole for each answer (ADR-067).

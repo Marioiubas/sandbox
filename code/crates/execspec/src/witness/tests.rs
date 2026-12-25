@@ -35,8 +35,8 @@ fn follow(w: &mut Witnessed, l: &[Hash], at: i64) -> Look {
         look = w.extends(&h, &proof(l, from)).unwrap();
     }
     match look {
-        Look::Contradicts(c) => w.contradicted(c, &h, at).unwrap(),
-        _ => w.saw(&h, at).unwrap(),
+        Look::Contradicts(c) => w.contradicted(c, &h, at - 5, at).unwrap(),
+        _ => w.saw(&h, at - 5, at).unwrap(),
     }
     look
 }
@@ -44,7 +44,7 @@ fn follow(w: &mut Witnessed, l: &[Hash], at: i64) -> Look {
 #[test]
 fn a_log_is_followed_until_it_contradicts_itself() {
     let whole = log(9, 99);
-    let start = || Witnessed::enrol("build-1", &head(&whole[..3]), 10).unwrap();
+    let start = || Witnessed::enrol("build-1", &head(&whole[..3]), 10, 10).unwrap();
     let mut w = start();
     assert_eq!(follow(&mut w, &whole[..5], 20), Look::Same);
     assert_eq!(w.known().size, 5);
@@ -59,7 +59,7 @@ fn a_log_is_followed_until_it_contradicts_itself() {
 
     assert_eq!(w.contradiction(), Some((Contradiction::Rewritten, 30)));
     assert_eq!(w.known().size, 5, "what it contradicts is still what is known");
-    assert!(w.saw(&head(&whole), 40).is_err(), "nothing follows it");
+    assert!(w.saw(&head(&whole), 40, 40).is_err(), "nothing follows it");
     assert!(!w.has(&head(&whole).genesis, 9, &head(&log(9, 2)).root), "nor is what it showed accepted");
     assert_eq!(Witnessed::parse(&w.to_bytes()).unwrap(), w, "and it is remembered");
 }
@@ -67,12 +67,25 @@ fn a_log_is_followed_until_it_contradicts_itself() {
 /// The host lies about the root it starts from: the witness has its own.
 #[test]
 fn the_witness_compares_with_its_own_head() {
-    let w = Witnessed::enrol("h", &head(&log(3, 99)), 1).unwrap();
+    let w = Witnessed::enrol("h", &head(&log(3, 99)), 1, 1).unwrap();
     let forged = log(6, 1);
     let mut p = proof(&forged, 3);
     p.old_root = w.known().root.clone();
     assert_eq!(w.extends(&head(&forged), &p).unwrap(), Look::Contradicts(Contradiction::Rewritten));
-    // A proof for something else says nothing.
+    // The other lie: an honest proof beside a head that is not its own.
+    let honest = proof(&log(6, 99), 3);
+    assert_eq!(w.extends(&head(&log(6, 99)), &honest).unwrap(), Look::Same);
+    assert_eq!(w.extends(&head(&forged), &honest).unwrap(), Look::Contradicts(Contradiction::Rewritten));
+    // What is no proof at all says nothing.
+    for spoil in [
+        |p: &mut Consistency| p.version = "broker.consistency/v2".into(),
+        |p: &mut Consistency| p.path.push("x".into()),
+    ] {
+        let mut p = honest.clone();
+        spoil(&mut p);
+        assert!(w.extends(&head(&log(6, 99)), &p).is_err());
+    }
+    // A proof for something else says nothing either.
     assert!(w.extends(&head(&forged), &proof(&forged, 2)).is_err());
     assert!(w.extends(&head(&log(7, 99)), &proof(&log(6, 99), 3)).is_err());
 }
@@ -80,20 +93,30 @@ fn the_witness_compares_with_its_own_head() {
 #[test]
 fn a_row_has_the_times_at_which_it_was_seen() {
     let whole = log(9, 99);
-    let mut w = Witnessed::enrol("h", &head(&whole[..3]), 10).unwrap();
+    let mut w = Witnessed::enrol("h", &head(&whole[..3]), 10, 10).unwrap();
     for (n, at) in [(3, 20), (3, 30), (3, 40), (6, 50)] {
         follow(&mut w, &whole[..n], at);
     }
     assert_eq!(w.lines.iter().map(|l| (l.size, l.at)).collect::<Vec<_>>(), [(3, 10), (3, 40), (6, 50)]);
     assert_eq!(w.window(2), Some(Window { not_shown_at: None, shown_at: 10 }));
-    assert_eq!(w.window(4), Some(Window { not_shown_at: Some(40), shown_at: 50 }));
+    assert_eq!(w.window(4), Some(Window { not_shown_at: Some(35), shown_at: 50 }));
     assert_eq!(w.window(7), None, "nobody saw it");
+}
+
+/// Then it has the time of the look before it.
+#[test]
+fn a_clock_that_went_back_hides_no_contradiction() {
+    let mut w = Witnessed::enrol("h", &head(&log(3, 99)), 500, 500).unwrap();
+    assert!(w.saw(&head(&log(3, 99)), 90, 91).is_err());
+    w.contradicted(Contradiction::Rewritten, &head(&log(3, 1)), 90, 91).unwrap();
+    assert_eq!(w.contradiction(), Some((Contradiction::Rewritten, 500)));
+    assert_eq!(Witnessed::parse(&w.to_bytes()).unwrap(), w);
 }
 
 #[test]
 fn a_file_nobody_could_have_written_is_refused() {
     let whole = log(5, 99);
-    let mut w = Witnessed::enrol("h", &head(&whole[..3]), 10).unwrap();
+    let mut w = Witnessed::enrol("h", &head(&whole[..3]), 10, 10).unwrap();
     follow(&mut w, &whole, 20);
     let good = String::from_utf8(w.to_bytes()).unwrap();
     let [a, b] = good.lines().collect::<Vec<_>>()[..] else { panic!("{good}") };
@@ -104,7 +127,8 @@ fn a_file_nobody_could_have_written_is_refused() {
         format!("{a}\n\n{b}\n"),
         format!("{b}\n{a}\n"),
         format!("{a}\n{}\n", b.replace("\"h\"", "\"g\"")),
-        format!("{a}\n{}\n", b.replace("\"at\":20", "\"at\":9")),
+        format!("{a}\n{}\n", b.replace("\"asked\":15,\"at\":20", "\"asked\":8,\"at\":9")),
+        format!("{a}\n{}\n", b.replace("\"asked\":15", "\"asked\":21")),
         format!("{a}\n{}\n", b.replace(&"ab".repeat(32), &"cd".repeat(32))),
         a.replace("\"at\":10", "\"at\":10,\"signature\":\"x\"") + "\n",
         a.replace("\"at\":10", "\"at\":10,\"contradiction\":\"rewritten\"") + "\n",
@@ -152,7 +176,7 @@ proptest! {
         changed in 0usize..60, more in 0usize..6,
     ) {
         let whole = log(80, 99);
-        let mut w = Witnessed::enrol("h", &head(&whole[..first]), 0).unwrap();
+        let mut w = Witnessed::enrol("h", &head(&whole[..first]), 0, 0).unwrap();
         let mut n = first;
         for (i, s) in steps.iter().enumerate() {
             n += s;

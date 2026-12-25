@@ -61,8 +61,9 @@ impl Host {
 fn a_host_is_followed_and_a_rewrite_is_remembered() {
     let h = Host::new();
     h.shows(3, 99);
-    assert!(h.update().unwrap_err().to_string().contains("w"), "nobody enrolled it");
     enrol(&h.dir(), "h", 20, &h.honest()).unwrap();
+    let e = update(&h.dir(), "g", 20, &h.honest()).unwrap_err().to_string();
+    assert!(e.contains("not enrolled"), "{e}");
     assert!(enrol(&h.dir(), "h", 20, &h.honest()).is_err(), "only once");
     h.shows(7, 99);
     assert_eq!(h.update().unwrap().known().size, 7);
@@ -85,7 +86,7 @@ fn no_answer_records_nothing() {
     let before = std::fs::read(file_of(&h.dir(), "h")).unwrap();
     h.shows(5, 99);
     for (script, says) in [
-        ("echo; printf 'no\\033[2Jroute' >&2; exit 255", "no [2Jroute"),
+        ("echo; printf 'no\\033[2Jroute' >&2; exit 255", "route"),
         ("echo hello", "not a broker.tree-head/v1"),
         ("cat head head", "not a broker.tree-head/v1"),
         ("head -c 3000000 /dev/zero", "larger than 1 MiB"),
@@ -123,7 +124,15 @@ fn only_files_nobody_else_can_write_are_believed() {
     std::fs::copy(&p, file_of(&h.dir(), "g")).unwrap();
     assert!(load(&h.dir(), "g").unwrap_err().to_string().contains("is about h"), "one host's file for another");
     std::fs::remove_file(file_of(&h.dir(), "g")).unwrap();
-    std::os::unix::fs::symlink(&p, file_of(&h.dir(), "g")).unwrap();
+    // A link is refused even if what it leads to is right in every other way.
+    let elsewhere = h.d.path().join("elsewhere");
+    let right = std::fs::read_to_string(&p).unwrap().replace("\"host\":\"h\"", "\"host\":\"g\"");
+    std::fs::write(&elsewhere, right).unwrap();
+    mode(&elsewhere, 0o600);
+    std::fs::copy(&elsewhere, file_of(&h.dir(), "g")).unwrap();
+    load(&h.dir(), "g").unwrap();
+    std::fs::remove_file(file_of(&h.dir(), "g")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, file_of(&h.dir(), "g")).unwrap();
     assert!(load(&h.dir(), "g").is_err(), "a link");
     assert!(load(&h.dir(), "../w/h").is_err());
 }
@@ -132,9 +141,25 @@ fn only_files_nobody_else_can_write_are_believed() {
 fn a_host_that_was_not_seen_lately_is_a_problem() {
     let head =
         TreeHead { version: TREE_HEAD_VERSION.into(), genesis: "ab".repeat(32), size: 3, root: "cd".repeat(32), at: 0 };
-    let w = Witnessed::enrol("h", &head, 1000).unwrap();
+    let w = Witnessed::enrol("h", &head, 1000, 1001).unwrap();
     assert_eq!(wrong(&w, 1060, Some(60)), None);
     assert!(wrong(&w, 1061, Some(60)).unwrap().contains("61 s"));
     assert!(wrong(&w, 999, Some(60)).is_some(), "the clock went back");
     assert_eq!(wrong(&w, 9999, None), None);
+}
+
+/// The contradiction is told, and kept, although this machine's clock was
+/// ahead at the last look.
+#[test]
+fn a_clock_that_went_back_hides_no_contradiction() {
+    let h = Host::new();
+    h.shows(3, 99);
+    let ahead = brokerd::exec::now() + 9000;
+    let head = tree_head(&h.honest(), Duration::from_secs(20)).unwrap();
+    std::fs::DirBuilder::new().mode(0o700).create(h.dir()).unwrap();
+    store(&h.dir(), &Witnessed::enrol("h", &head, ahead, ahead).unwrap()).unwrap();
+    assert!(h.update().unwrap_err().to_string().contains("clock"), "a look that finds nothing waits");
+    h.shows(3, 1);
+    assert_eq!(h.update().unwrap().contradiction(), Some((Contradiction::Rewritten, ahead)));
+    assert!(load(&h.dir(), "h").unwrap().contradiction().is_some());
 }

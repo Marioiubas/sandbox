@@ -18,16 +18,17 @@ fuzz_target!(|data: &[u8]| {
     assert!(w.has(&known.genesis, known.size, &known.root));
     let seen = w.window(known.size).expect("the known head reaches its own size");
     assert!(seen.shown_at <= known.at && seen.not_shown_at.is_none_or(|t| t <= seen.shown_at));
+    assert!(known.asked <= known.at);
     assert!(w.window(known.size + 1).is_none());
     let Ok(h) = TreeHead::parse(head) else { return };
     let mut next = w.clone();
     let ended = w.contradiction().is_some();
     match w.look(&h) {
-        Look::Same => assert_eq!(next.saw(&h, i64::MAX).is_ok(), !ended),
+        Look::Same => assert_eq!(next.saw(&h, i64::MAX, i64::MAX).is_ok(), !ended),
         Look::Longer { from, to } => assert!(from == known.size && to == h.size && from < to),
         Look::Contradicts(c) => {
-            assert!(next.clone().saw(&h, i64::MAX).is_err());
-            assert_eq!(next.contradicted(c, &h, i64::MAX).is_ok(), !ended);
+            assert!(next.clone().saw(&h, i64::MAX, i64::MAX).is_err());
+            assert_eq!(next.contradicted(c, &h, 0, 0).is_ok(), !ended);
             assert_eq!(next.known(), &known);
         }
     }

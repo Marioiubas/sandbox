@@ -48,8 +48,8 @@ broker receipt verify receipt.json --proof proof.json --witnessed ~/witness --ho
 ```
 
 It is accepted only if the receipt is in the log known as `build-1` and that log
-never contradicted itself. The output says when the witness first saw a log that
-has it.
+never contradicted itself. The output says by when the witness saw a log that has
+it, and when it last saw one that did not.
 
 ## The file
 
@@ -60,7 +60,7 @@ has it.
 |---|---|
 | `version` | `broker.witness/v1` |
 | `host` | The witness's name for the host: 1 to 64 of `a-z 0-9 . -` |
-| `at` | When the witness looked, Unix seconds, by its own clock |
+| `asked`, `at` | When the witness asked, and when it had the whole answer. Unix seconds, by its own clock |
 | `genesis`, `size`, `root` | The tree head the host showed (`broker.tree-head/v1`) |
 | `contradiction` | Only on the last line: `another_log`, `rolled_back` or `rewritten` |
 
@@ -77,4 +77,5 @@ has it.
 - A host writes its own log. The witness shows that rows were not changed after it
   saw them, not that they were true.
 - What is changed and changed back between two looks is not seen.
-- Restoring a host from a backup is a contradiction too. Enrol it under a new name.
+- Restoring a host from a backup is a contradiction too, and so is a log that lost
+  its last rows when the power failed. Enrol the host under a new name.

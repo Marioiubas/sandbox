@@ -6,6 +6,7 @@
 //! channel and not here. What comes back is data from that host: it is
 //! bounded, parsed strictly and never run.
 
+use super::term::one_line;
 use execspec::proofs::{Consistency, MAX_BYTES, TreeHead};
 use execspec::witness::{Contradiction, Look, MAX_FILE, Witnessed, check_host};
 use std::io::{Read, Write};
@@ -15,6 +16,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const EXT: &str = "witness";
+/// Growth stops this short of [`MAX_FILE`]: a contradiction always fits.
+const RESERVE: usize = 4096;
 
 #[derive(clap::Subcommand, Debug)]
 pub enum WitnessCmd {
@@ -26,8 +29,8 @@ pub enum WitnessCmd {
         /// Your name for the host.
         #[arg(long)]
         host: String,
-        /// Give up after this many seconds.
-        #[arg(long, default_value_t = 120)]
+        /// Give up on a question after this many seconds.
+        #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u64).range(1..=86400))]
         timeout: u64,
         /// How to run `broker` on the host, for example `ssh build-1 broker`.
         #[arg(last = true, required = true)]
@@ -41,7 +44,7 @@ pub enum WitnessCmd {
         dir: PathBuf,
         #[arg(long)]
         host: String,
-        #[arg(long, default_value_t = 120)]
+        #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u64).range(1..=86400))]
         timeout: u64,
         #[arg(last = true, required = true)]
         command: Vec<String>,
@@ -68,14 +71,14 @@ pub fn run(cmd: WitnessCmd) -> i32 {
                 0
             }
             Err(e) => {
-                eprintln!("broker: {host} is not enrolled: {e:#}");
+                eprintln!("broker: {}", one_line(&format!("{host} is not enrolled: {e:#}")));
                 2
             }
         },
         WitnessCmd::Update { dir, host, timeout, command } => match update(&dir, &host, timeout, &command) {
             Ok(w) => match w.contradiction() {
                 None => {
-                    println!("{host}: {} rows, nothing before them changed", w.known().size);
+                    println!("{host}: {} rows; the log it showed extends what was witnessed", w.known().size);
                     0
                 }
                 Some((c, at)) => {
@@ -84,7 +87,7 @@ pub fn run(cmd: WitnessCmd) -> i32 {
                 }
             },
             Err(e) => {
-                eprintln!("broker: {host}: nothing recorded: {e:#}");
+                eprintln!("broker: {}", one_line(&format!("{host}: nothing recorded: {e:#}")));
                 2
             }
         },
@@ -150,7 +153,7 @@ pub fn load(dir: &Path, host: &str) -> anyhow::Result<Witnessed> {
 /// Replaced as a whole, and on disk before this returns.
 fn store(dir: &Path, w: &Witnessed) -> anyhow::Result<()> {
     let b = w.to_bytes();
-    if b.len() > MAX_FILE {
+    if b.len() > MAX_FILE - if w.contradiction().is_some() { 0 } else { RESERVE } {
         anyhow::bail!("the witness file is full (64 MiB)");
     }
     let p = file_of(dir, w.host());
@@ -183,8 +186,9 @@ fn enrol(dir: &Path, host: &str, timeout: u64, command: &[String]) -> anyhow::Re
     if file_of(dir, host).symlink_metadata().is_ok() {
         anyhow::bail!("it is already; to start afresh, use another name");
     }
+    let asked = brokerd::exec::now();
     let head = tree_head(command, Duration::from_secs(timeout))?;
-    let w = Witnessed::enrol(host, &head, brokerd::exec::now()).map_err(invalid)?;
+    let w = Witnessed::enrol(host, &head, asked, brokerd::exec::now()).map_err(invalid)?;
     store(dir, &w)?;
     Ok(w)
 }
@@ -197,7 +201,7 @@ fn update(dir: &Path, host: &str, timeout: u64, command: &[String]) -> anyhow::R
     if w.contradiction().is_some() {
         return Ok(w);
     }
-    let limit = Duration::from_secs(timeout);
+    let (limit, asked) = (Duration::from_secs(timeout), brokerd::exec::now());
     let head = tree_head(command, limit)?;
     let mut look = w.look(&head);
     if let Look::Longer { from, to } = look {
@@ -206,11 +210,15 @@ fn update(dir: &Path, host: &str, timeout: u64, command: &[String]) -> anyhow::R
         look = w.extends(&head, &Consistency::parse(&answer).map_err(invalid)?).map_err(invalid)?;
     }
     let at = brokerd::exec::now();
-    match look {
-        Look::Contradicts(c) => w.contradicted(c, &head, at),
-        _ => w.saw(&head, at),
+    if let Look::Contradicts(c) = look {
+        w.contradicted(c, &head, asked, at).map_err(invalid)?;
+        // Said in any case, also when it cannot be kept.
+        if let Err(e) = store(dir, &w) {
+            eprintln!("broker: {}", one_line(&format!("{host}: THE NEXT LINE COULD NOT BE RECORDED: {e:#}")));
+        }
+        return Ok(w);
     }
-    .map_err(invalid)?;
+    w.saw(&head, asked, at).map_err(invalid)?;
     store(dir, &w)?;
     Ok(w)
 }
@@ -259,9 +267,7 @@ fn ask(command: &[String], args: &[&str], limit: Duration) -> anyhow::Result<Vec
     };
     if !status.success() {
         let e = err.recv_timeout(left().min(Duration::from_secs(1))).unwrap_or_default();
-        // The other host's words, without what a terminal would obey.
-        let e: String = String::from_utf8_lossy(&e).chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-        anyhow::bail!("asking for `{}` failed ({status}): {}", args.join(" "), e.trim());
+        anyhow::bail!("asking for `{}` failed ({status}): {}", args.join(" "), String::from_utf8_lossy(&e).trim());
     }
     let b = out.recv_timeout(left()).map_err(|_| anyhow::anyhow!("no answer within {} s", limit.as_secs()))?;
     if b.len() > MAX_BYTES {
@@ -275,7 +281,7 @@ fn wrong(w: &Witnessed, now: i64, max_age: Option<u64>) -> Option<String> {
     if let Some((c, at)) = w.contradiction() {
         return Some(format!("{} (seen {})", c.says(), when(at)));
     }
-    let age = now.saturating_sub(w.known().at);
+    let age = now.saturating_sub(w.known().asked);
     match max_age {
         // A look from the future says that the clock went back.
         Some(m) if age < 0 || age as u64 > m => Some(format!("not seen for {age} s")),
@@ -320,15 +326,16 @@ fn status(dir: &Path, max_age: Option<u64>, json: bool) -> i32 {
             all.push(serde_json::json!({
                 "host": name, "ok": trouble.is_none(), "problem": trouble, "contradiction": contradiction,
                 "genesis": known.as_ref().map(|k| &k.genesis), "size": known.as_ref().map(|k| k.size),
-                "root": known.as_ref().map(|k| &k.root), "at": known.as_ref().map(|k| k.at),
+                "root": known.as_ref().map(|k| &k.root), "at": known.as_ref().map(|k| k.at), "asked": known.as_ref().map(|k| k.asked),
             }));
             continue;
         }
         let known = known.map(|k| format!("{} rows at {}", k.size, when(k.at)));
-        match trouble {
-            None => println!("{name}: {}", known.unwrap_or_default()),
-            Some(t) => println!("{name}: PROBLEM: {t}{}", known.map(|k| format!("; before: {k}")).unwrap_or_default()),
-        }
+        let says = match trouble {
+            None => format!("{name}: {}", known.unwrap_or_default()),
+            Some(t) => format!("{name}: PROBLEM: {t}{}", known.map(|k| format!("; before: {k}")).unwrap_or_default()),
+        };
+        println!("{}", one_line(&says));
     }
     if json {
         println!("{}", serde_json::Value::Array(all));
