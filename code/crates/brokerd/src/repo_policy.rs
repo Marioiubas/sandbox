@@ -109,6 +109,9 @@ pub fn parse_toml(text: &str) -> anyhow::Result<PolicyFile> {
     if !p.mcp.is_empty() {
         anyhow::bail!("[mcp] is not allowed in repository policy: servers are pinned in user or org policy only (I5)");
     }
+    if !p.tenant.is_empty() {
+        anyhow::bail!("[tenant] is not allowed in repository policy: it decides whose workspaces a host runs (I4)");
+    }
     if !p.filesystem.write.is_empty() || !p.filesystem.deny_read.is_empty() {
         anyhow::bail!("[filesystem] is not supported in repository policy yet");
     }

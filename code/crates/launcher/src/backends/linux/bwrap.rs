@@ -68,6 +68,15 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
             None => {}
         }
     }
+    // Somebody else's directories (ADR-085): empty, but for this session's
+    // writable roots, bound back in below.
+    for p in &i.fs.hidden {
+        let covered = p.starts_with("/tmp") || i.runtime_dir.is_some_and(|rt| p.starts_with(rt));
+        if !covered && (i.exists)(p) == Some(true) {
+            push(&mut a, &[&"--tmpfs", p]);
+            remount.push(p.clone());
+        }
+    }
     // Writable roots, then the protected names inside them read-only again.
     for w in &i.fs.writable {
         push(&mut a, &[&"--bind", w, w]);
@@ -164,6 +173,7 @@ mod tests {
             nested_git: vec![],
             scratch_git: vec![],
             create_only: vec![],
+            hidden: vec![],
         };
         let dirs: BTreeSet<&str> = [
             "/home/dev/.ssh",
@@ -216,6 +226,35 @@ mod tests {
         assert!(joined.ends_with("-- /usr/lib/broker/broker-sandbox-shim --spec SPEC -- claude"));
         assert!(!joined.contains("--share-net"));
         assert!(!joined.contains("docker.sock"));
+    }
+
+    #[test]
+    fn a_hidden_directory_is_covered_before_the_workspace_in_it_is_bound() {
+        let fs = CompiledFsPolicy {
+            writable: vec!["/srv/a/ws1".into()],
+            hidden: vec!["/srv/a".into(), "/srv/b".into(), "/srv/later".into(), "/tmp/c".into()],
+            ..Default::default()
+        };
+        let exists = |p: &Path| (!p.ends_with("later") && !p.ends_with(".git")).then_some(true);
+        let a = args(&BwrapInputs {
+            fs: &fs,
+            cwd: Path::new("/srv/a/ws1"),
+            data_sock: Path::new("/state/data.sock"),
+            runtime_dir: None,
+            shim: Path::new("/opt/broker-shim"),
+            shim_spec: "e30=",
+            argv: &["true".into()],
+            exists: &exists,
+        });
+        let s: Vec<&str> = a.iter().map(|x| x.to_str().unwrap()).collect();
+        let at = |w: &[&str]| s.windows(w.len()).position(|x| x == w).unwrap_or_else(|| panic!("{w:?} in {s:?}"));
+        let bind = at(&["--bind", "/srv/a/ws1", "/srv/a/ws1"]);
+        assert!(at(&["--tmpfs", "/srv/a"]) < bind && at(&["--tmpfs", "/srv/b"]) < bind);
+        assert!(at(&["--remount-ro", "/srv/a"]) > bind, "nothing is written beside the workspace");
+        assert!(
+            !s.contains(&"/tmp/c") && !s.contains(&"/srv/later"),
+            "/tmp is the session's own; the other is not there"
+        );
     }
 
     #[test]

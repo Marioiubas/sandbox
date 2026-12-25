@@ -84,6 +84,7 @@ impl FailureReason {
             | WorkspaceCopyRequired
             | WorkspaceCopyUnsupported
             | WorkspaceTooLarge
+            | TenantDenied
             | InputMissing
             | InputMismatch
             | ExecutableMissing

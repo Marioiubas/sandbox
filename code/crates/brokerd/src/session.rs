@@ -274,11 +274,13 @@ impl Daemon {
                 if crate::exec::copy_in(req).is_none() {
                     let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
                     let path = params.env.get("PATH").map(String::as_str);
-                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd, &ask)?);
+                    let e = crate::exec::identity::executable(argv0, path, &cwd, &ask)?;
+                    crate::tenants::check_program(&a.full_policy, Path::new(&e.path), &cwd)?;
+                    executable = Some(e);
                 }
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }
-            None => (load_user_policy(&self.dirs)?, None),
+            None => (crate::tenants::local(load_user_policy(&self.dirs)?, &cwd)?, None),
         };
         let roots = crate::identity::roots(&self.dirs, &user_policy)?;
         let identity = match params.identity_token.as_ref().filter(|t| !t.0.is_empty()) {

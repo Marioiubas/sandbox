@@ -246,6 +246,8 @@ pub fn admit_while(
             format!("the workspace is inside the repository {}", a.display()),
         ));
     }
+    // Whose it is, before anything in it is read (ADR-085).
+    crate::tenants::admit(&full_policy, req, &ws)?;
     if let Some(k) = req.env.keys().find(|k| policy::config::env_name_is_secretish(k)) {
         return Err(Refusal::new(FailureReason::SecretEnvironment, format!("{k} looks like a secret (I1)")));
     }

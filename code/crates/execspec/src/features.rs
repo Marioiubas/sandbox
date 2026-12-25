@@ -41,8 +41,11 @@ pub const LEASES: &str = "leases/v1";
 pub const WORKSPACE_COPY: &str = "workspace_copy/v1";
 /// `tiers` and `virtualization` in capabilities (ADR-075).
 pub const TIERS: &str = "tiers/v1";
+/// `[tenant.<name>]` in the host's policy decides whose workspaces it runs;
+/// a request outside its tenant is refused `tenant_denied` (ADR-085).
+pub const TENANTS: &str = "tenants/v1";
 /// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 14] = [
+pub const ALL: [&str; 15] = [
     EFFECTIVE_POLICY,
     CAPABILITY,
     RESTRICTIONS_V2,
@@ -57,4 +60,5 @@ pub const ALL: [&str; 14] = [
     LEASES,
     WORKSPACE_COPY,
     TIERS,
+    TENANTS,
 ];

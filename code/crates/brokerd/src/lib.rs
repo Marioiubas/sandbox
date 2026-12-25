@@ -39,4 +39,5 @@ pub mod session_util;
 pub mod shadow;
 pub mod single;
 pub mod state_file;
+pub mod tenants;
 pub mod upstream;

@@ -183,11 +183,7 @@ impl Governance {
     /// Whether a workload at `tier` meets the isolation floor (never a
     /// fallback below it).
     pub fn admits_tier(&self, tier: &str) -> bool {
-        let rank = |t: &str| crate::restrictions::v2::TIERS.iter().position(|x| *x == t);
-        match &self.file.min_isolation {
-            None => true,
-            Some(min) => matches!((rank(tier), rank(min)), (Some(have), Some(need)) if have >= need),
-        }
+        self.file.min_isolation.as_deref().is_none_or(|min| crate::restrictions::v2::at_least(tier, min))
     }
 
     /// Switch on every protection the floors require. Never switches one off.

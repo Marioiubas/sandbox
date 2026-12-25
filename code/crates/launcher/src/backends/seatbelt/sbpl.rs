@@ -111,6 +111,26 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
     }
     s.push_str(")\n");
     s.push_str("; filesystem: read-mostly, secrets denied (I1)\n(allow file-read*)\n");
+    if !i.fs.hidden.is_empty() {
+        // Before the secrets, which stay denied inside what is shown again.
+        let shown = i.fs.shown();
+        let _ = writeln!(
+            s,
+            "; somebody else's directories (ADR-085)\n(deny file-read*{}{wm})",
+            path_rules("subpath", &i.fs.hidden)?
+        );
+        if !shown.is_empty() {
+            // The way down to them can be resolved, never listed.
+            let above = |w: &PathBuf| {
+                let hidden = |a: &&Path| i.fs.hidden.iter().any(|h| a.starts_with(h));
+                w.ancestors().skip(1).take_while(hidden).map(Path::to_path_buf).collect::<Vec<_>>()
+            };
+            let way: std::collections::BTreeSet<PathBuf> = shown.iter().flat_map(above).collect();
+            let way: Vec<PathBuf> = way.into_iter().collect();
+            let _ = writeln!(s, "(allow file-read-metadata{})", path_rules("literal", &way)?);
+            let _ = writeln!(s, "(allow file-read*{})", path_rules("subpath", &shown)?);
+        }
+    }
     if !i.fs.deny_read.is_empty() {
         let _ = writeln!(s, "(deny file-read*{}{wm})", path_rules("subpath", &i.fs.deny_read)?);
     }
@@ -153,10 +173,11 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
         // mandatory deny-write, which still wins.
         let re = regex_prefix(prefix).ok_or_else(|| format!("unrepresentable path {}", prefix.display()))?;
         let _ = writeln!(s, "; other sessions' scratch (R16)\n(deny file-write* (regex #\"{re}\"){wm})");
+        let _ = writeln!(s, "(deny file-read* (regex #\"{re}\"){wm})");
         let own: Vec<PathBuf> =
             i.fs.writable.iter().filter(|w| crate::fs_compile::text_prefix(w, prefix)).cloned().collect();
         if !own.is_empty() {
-            let _ = writeln!(s, "(allow file-write*{})", path_rules("subpath", &own)?);
+            let _ = writeln!(s, "(allow file-write*{0})\n(allow file-read*{0})", path_rules("subpath", &own)?);
         }
     }
     if !i.fs.deny_write.is_empty() {
@@ -206,7 +227,25 @@ mod tests {
             nested_git: vec![],
             scratch_git: vec![],
             create_only: vec![],
+            hidden: vec![],
         }
+    }
+
+    /// ADR-085: a tenant's directory is closed, the workspace in it is
+    /// open, and a secret inside the workspace is closed again.
+    #[test]
+    fn hidden_directories_open_only_for_the_workspace_in_them() {
+        let mut f = fs();
+        f.writable = vec!["/srv/a/x/ws1".into()];
+        f.hidden = vec!["/srv/a".into(), "/srv/b".into()];
+        f.deny_read = vec!["/srv/a/x/ws1/.ssh".into()];
+        let p = generate(&SbplInputs { fs: &f, broker_port: 1, tty: None, tag: None, marker: None }).unwrap();
+        let at = |needle: &str| p.find(needle).unwrap_or_else(|| panic!("{needle} missing:\n{p}"));
+        let closed = at(r#"(deny file-read* (subpath "/srv/a") (subpath "/srv/b"))"#);
+        let way = at(r#"(allow file-read-metadata (literal "/srv/a") (literal "/srv/a/x"))"#);
+        let own = at(r#"(allow file-read* (subpath "/srv/a/x/ws1"))"#);
+        let secret = at(r#"(deny file-read* (subpath "/srv/a/x/ws1/.ssh"))"#);
+        assert!(closed < way && way < own && own < secret, "{p}");
     }
 
     /// ADR-046: no `.git` may be written below the repository root.

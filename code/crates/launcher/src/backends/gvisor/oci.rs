@@ -71,11 +71,16 @@ fn mounts(i: &OciInputs) -> anyhow::Result<Vec<Value>> {
     }
     for p in programs {
         let covered = shown.iter().chain(&i.fs.writable).any(|s| p.starts_with(s));
-        let denied = i.fs.deny_read.iter().any(|d| p.starts_with(d));
+        let denied = i.fs.deny_read.iter().chain(&i.fs.hidden).any(|d| p.starts_with(d));
         if !covered && !denied {
             m.push(bind(&p, &p, "ro")?);
             shown.push(p);
         }
+    }
+    // Somebody else's directories beneath anything shown (ADR-085), before
+    // this session's own roots in them.
+    for h in i.fs.hidden.iter().filter(|h| shown.iter().any(|s| h.starts_with(s)) && (i.exists)(h) == Some(true)) {
+        m.push(tmpfs(h, "ro")?);
     }
     for w in &i.fs.writable {
         m.push(bind(w, w, "rw")?);

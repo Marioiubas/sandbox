@@ -123,6 +123,7 @@ impl Daemon {
             egress: cfg.egress.clone(),
             issuers: user.issuers.clone(),
             tls: user.tls.clone(),
+            tenant: user.tenant.clone(),
             ..Default::default()
         };
         layer.filesystem.write = cfg.writable.clone();
