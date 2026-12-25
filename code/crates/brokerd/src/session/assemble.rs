@@ -127,8 +127,19 @@ impl Daemon {
         // user policy before anything is compiled from it.
         let governance = crate::governance::load().map_err(|e| format!("governance: {e}"))?;
         if let Some(g) = &governance {
+            crate::fleet::governance(self, g).map_err(|e| format!("governance: {e}"))?;
             g.apply_floors(&mut user_policy);
         }
+        // Nor anything the fleet has revoked (ADR-086); what is revoked from
+        // here on, the session's watch sees.
+        let r = params.execution.as_ref();
+        let target = policy::fleet::Target {
+            exec: r.map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str())),
+            principal: identity.map(|i| (i.issuer.as_str(), i.subject.as_str())),
+            governance: governance.as_ref().map(|g| g.digest.as_str()),
+        };
+        let listed = governance.as_ref().is_some_and(|g| g.file.require.revocations);
+        let fleet = crate::fleet::admit(self, listed, &target)?;
         let scope = format!("profile:{}", profile.name);
         // `${repo_remote}` comes from the checkout's own config file, read
         // without running git; unresolved, rules that use it grant nothing.
@@ -271,6 +282,9 @@ impl Daemon {
                 a.forbid.len(),
                 g.digest
             ));
+        }
+        if let Some(l) = &fleet {
+            grants.push(format!("fleet revocations: {} ({} entries, {})", l.name(), l.file.revoked.len(), l.digest));
         }
         if repo_status != crate::repo_policy::Status::Absent {
             grants.push(format!("repo policy: {}", repo_status.describe()));

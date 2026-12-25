@@ -34,7 +34,7 @@ impl Refusal {
     pub fn of(c: crate::enforcer::Cause) -> Self {
         use crate::enforcer::Cause;
         let reason = match c {
-            Cause::Revoked => FailureReason::Revoked,
+            Cause::Revoked | Cause::Fleet => FailureReason::Revoked,
             Cause::Superseded => FailureReason::Superseded,
             Cause::LeaseLapsed => FailureReason::LeaseExpired,
             Cause::Deadline(_) => FailureReason::Expired,
@@ -111,6 +111,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         tiers: tiers::tiers(&isolation, tier_of(backend), report.as_ref()),
         virtualization: Some(tiers::virtualization()),
         governance_digest: crate::governance::load().ok().flatten().map(|g| g.digest),
+        fleet_revocations: crate::fleet::report(),
     }
 }
 
@@ -363,14 +364,23 @@ pub fn admit_while(
 
 /// `broker exec --plan` (ADR-055): admit `req` as a launch would, in its
 /// own workspace, and report the identity; nothing runs.
-pub fn plan(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64, tier: Option<Isolation>) -> execspec::ExecutionPlan {
+/// `fleet` says whether the fleet's revocation list lets it run (ADR-086).
+pub fn plan(
+    dirs: &BrokerDirs,
+    req: &ExecutionRequest,
+    now: i64,
+    tier: Option<Isolation>,
+    fleet: Result<(), Refusal>,
+) -> execspec::ExecutionPlan {
     let ask = || match self::now() < req.not_after {
         true => Ok(()),
         false => Err(Refusal::of(crate::enforcer::Cause::Deadline(State::Expired))),
     };
-    let admitted = Path::new(&req.workspace)
-        .canonicalize()
-        .map_err(|e| Refusal::new(FailureReason::WorkspaceInvalid, format!("workspace: {e}")))
+    let admitted = fleet
+        .and_then(|()| {
+            let ws = Path::new(&req.workspace).canonicalize();
+            ws.map_err(|e| Refusal::new(FailureReason::WorkspaceInvalid, format!("workspace: {e}")))
+        })
         .and_then(|cwd| admit_while(dirs, req, &cwd, now, tier, &ask));
     let (ok, failure, effective) = match admitted {
         Ok(a) => (true, None, Some(a.effective)),

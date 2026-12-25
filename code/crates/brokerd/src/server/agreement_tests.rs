@@ -487,6 +487,7 @@ async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
     lab.start("a2", None).await.map(|_| ()).expect("and only what is on record");
 }
 
+mod fleet;
 mod on_time;
 mod over;
 mod reaped;

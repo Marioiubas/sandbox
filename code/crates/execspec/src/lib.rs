@@ -453,11 +453,27 @@ pub struct Capabilities {
     /// The machine's managed governance (`sha256:` of its bytes), ADR-066.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub governance_digest: Option<String>,
+    /// The fleet's revocation list this host has (ADR-086), so that whoever
+    /// issued one sees where it has arrived. Absent if the host has none, or
+    /// one it cannot use: it starts nothing then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleet_revocations: Option<FleetRevocations>,
     /// Why each tier is or is not available (ADR-075); `isolation` decides.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tiers: Vec<tiers::TierReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub virtualization: Option<tiers::Virtualization>,
+}
+
+/// Which edition of `broker.revocations/v1` a host has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetRevocations {
+    pub issuer: String,
+    pub serial: u64,
+    /// `sha256:` of the file's exact bytes.
+    pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<i64>,
 }
 
 #[cfg(test)]

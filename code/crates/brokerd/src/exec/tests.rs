@@ -441,6 +441,7 @@ fn a_request_runs_only_in_the_tier_it_names() {
         },
         now(),
         Some(Isolation::Broker),
+        Ok(()),
     );
     assert!(!p.admitted, "plan answers for the host's tier too");
 }

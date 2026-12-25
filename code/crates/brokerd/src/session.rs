@@ -62,6 +62,8 @@ pub struct Daemon {
     stopping: std::sync::atomic::AtomicBool,
     /// Ends sessions on time, whatever else the daemon does (ADR-078).
     pub enforcer: Arc<crate::enforcer::Enforcer>,
+    /// The fleet's revocation list, and the editions seen (ADR-086).
+    pub fleet: crate::fleet::Fleet,
 }
 
 impl Daemon {
@@ -89,6 +91,7 @@ impl Daemon {
             workloads: Default::default(),
             leases: Default::default(),
             enforcer: Default::default(),
+            fleet: Default::default(),
         }
     }
 
@@ -256,6 +259,8 @@ impl Daemon {
                     return Err("broker exec runs in the default profile, in enforce mode".into());
                 }
                 crate::exec::same::check(&params, req)?;
+                // Before it takes its workload's fence.
+                crate::fleet::admit_exec(self, req)?;
                 let tier = crate::exec::tier_of(self.backend.as_ref());
                 let a = crate::exec::admit_while(&self.dirs, req, &cwd, crate::exec::now(), tier, &ask)?;
                 // Consumed now (ADR-068); attempts it supersedes end, and
@@ -343,7 +348,11 @@ impl Daemon {
             Ok(a) => {
                 match params.execution.as_ref().map(|r| crate::exec::not_revoked(&self.dirs, r, crate::exec::now())) {
                     Some(Err(e)) => Err(e.into()),
-                    _ => self.start_assembled(id, params, cwd, &home, &user.name, a, stdio, terms).await,
+                    _ => {
+                        let who = a.identity.as_ref().map(|i| (i.issuer.clone(), i.subject.clone()));
+                        let terms = terms.known_as(who, a.governance_digest.clone());
+                        self.start_assembled(id, params, cwd, &home, &user.name, a, stdio, terms).await
+                    }
                 }
             }
             Err(e) => Err(e),

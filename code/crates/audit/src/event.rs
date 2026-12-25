@@ -62,6 +62,10 @@ pub enum EventKind {
     /// A scheduler renewed the lease of a running fenced attempt (ADR-071).
     #[serde(rename = "lease.renewed")]
     LeaseRenewed,
+    /// A new edition of a file the organisation manages, the fleet's
+    /// revocation list or governance, came into force (ADR-086).
+    #[serde(rename = "fleet.edition")]
+    FleetEdition,
 }
 
 impl EventKind {
@@ -86,6 +90,7 @@ impl EventKind {
             EventKind::ApprovalDenied => "approval.denied",
             EventKind::SessionRevoked => "session.revoked",
             EventKind::LeaseRenewed => "lease.renewed",
+            EventKind::FleetEdition => "fleet.edition",
         }
     }
 }

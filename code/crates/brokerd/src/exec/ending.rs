@@ -32,7 +32,7 @@ impl Ending {
             Cause::LeaseLapsed => State::Expired,
             _ => State::Cancelled,
         });
-        self.revoked |= matches!(c, Cause::Revoked | Cause::Superseded);
+        self.revoked |= matches!(c, Cause::Revoked | Cause::Fleet | Cause::Superseded);
         self.superseded |= c == Cause::Superseded;
         self.stopped |= c == Cause::Stopped;
         self.lease_lapsed |= c == Cause::LeaseLapsed;
@@ -206,7 +206,10 @@ fn judge(
         ),
         Some(State::Cancelled) if end.revoked => (
             State::Cancelled,
-            failure(FailureReason::Revoked, "revoked: its capability, session, workload or attempt".into()),
+            failure(
+                FailureReason::Revoked,
+                "revoked: its capability, session, workload or attempt, or by the fleet's revocation list".into(),
+            ),
         ),
         Some(State::Cancelled) if end.stopped => {
             (State::Cancelled, failure(FailureReason::Cancelled, crate::revocation::STOPPED.into()))

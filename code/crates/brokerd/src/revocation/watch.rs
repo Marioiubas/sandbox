@@ -5,9 +5,10 @@
 
 use super::{Scope, Subject};
 use crate::dirs::BrokerDirs;
+use policy::fleet::{List, Target};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub(crate) enum Made {
     Scope(Scope),
@@ -20,6 +21,10 @@ pub(crate) enum Made {
     /// Not one either: an attempt took this fence of `(workspace, workload)`,
     /// so older ones are superseded (ADR-068).
     Fence(String, String, u64),
+    /// The fleet's revocation list (ADR-086), and one that could not be
+    /// recorded.
+    Fleet(Arc<List>),
+    FleetStopped(Arc<List>),
 }
 
 /// What was revoked while anything watched, oldest first. Entries no live
@@ -118,6 +123,18 @@ impl Watch {
     /// that has `fence`.
     pub fn superseded(&self, ws: &str, wl: &str, fence: Option<u64>) -> bool {
         self.any(|m| matches!(m, Made::Fence(w, l, n) if w == ws && l == wl && fence.is_none_or(|f| *n > f)))
+    }
+}
+
+impl Watch {
+    /// Whether a list of the fleet that came into force since covers `t`.
+    pub fn fleet(&self, t: &Target) -> bool {
+        self.any(|m| matches!(m, Made::Fleet(l) if l.covers(t)))
+    }
+
+    /// The same for one that could not be recorded.
+    pub fn fleet_stopped(&self, t: &Target) -> bool {
+        self.any(|m| matches!(m, Made::FleetStopped(l) if l.covers(t)))
     }
 }
 
