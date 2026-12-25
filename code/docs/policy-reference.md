@@ -517,9 +517,11 @@ writable by anyone else, and the file must be a regular file, not a link.
   `broker.toml` says.
 - **`min_isolation`**: the weakest tier a `broker exec` workload may use.
 - **`serial`** (optional): raise it with every change. The host then refuses an
-  older file from the same issuer, and another one with the same serial.
+  older file from the same issuer, another one with the same serial, and one
+  without a serial once the issuer has used them.
 - **`valid_until`** (optional, Unix seconds): after that the file cannot be used,
-  and every session is refused until a new one is installed.
+  and every new session is refused until a new one is installed. What runs is
+  not ended.
 - **`"require": {"revocations": true}`**: nothing starts on a host that has no
   revocation list.
 

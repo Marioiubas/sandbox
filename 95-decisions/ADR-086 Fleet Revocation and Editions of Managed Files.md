@@ -70,11 +70,11 @@ The roadmap says that this phase depends on authenticated remote principals. Rev
 - **I2** stronger: one more thing that must be in order before a launch. `m20_fleet::a_list_that_cannot_be_used_starts_nothing_and_ends_nothing`, `fleet::tests::a_start_needs_a_list_that_can_be_used`.
 - **I3** kept: a longer list never allows more (property test `policy::fleet::tests::a_longer_list_stops_no_less`).
 - **I5** kept: the file is outside every writable mount and its owner and mode are checked (`fleet::tests::only_a_list_its_owner_alone_can_write_is_read`).
-- **I9** kept: an edition is on record before it is in force, and its removal before it is lifted. The one exception is that of ADR-077 (`agreement_tests::fleet::a_list_that_cannot_be_recorded_stops_what_runs`).
+- **I9** kept: an edition is on record before it is in force, and its removal before it is lifted. The one exception is that of ADR-077 (`agreement_tests::fleet::a_list_that_cannot_be_recorded_stops_what_runs`, `a_list_that_cannot_be_recorded_stops_again_when_it_is_back`).
 
 ## Tests
 
-- `m20_fleet` (5, end to end), `server::agreement_tests::fleet` (4), `brokerd::fleet::tests`, `policy::fleet::tests`, and in `m11_governance` that no approval is granted while the list cannot be used.
+- `m20_fleet` (5, end to end), `server::agreement_tests::fleet` (7), `brokerd::fleet::tests`, `policy::fleet::tests`, and in `m11_governance` that no approval is granted while the list cannot be used.
 - The fuzz target `fleet_revocations`.
 
 ## Build log

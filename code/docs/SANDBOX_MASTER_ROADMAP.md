@@ -33,6 +33,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 17 | Continuous adversarial assurance, the part needing no new compute: fuzzing hours attributed per commit and fingerprint; Chronos lease counterexamples mapped to host regressions | ADR-073 | built (merged, PR 20); 24 h campaigns count for 2 of 36 targets since PR 23 changed code the others reach; a campaign on the other 34 started on 2026-12-23; CodeProof regression evidence not started | [eval/campaigns](../eval/campaigns/README.md) "Which hours count" |
 | 18 | Hard isolation, research prototype: gVisor as a launcher backend behind an off-by-default build feature, and Firecracker as a stand-alone program, both on `broker.exec/v1`; one tier per build, no fallback | ADR-074 | built as a prototype (merged, PR 21); accepted by the owner (2026-12-23); external review pending; **neither tier ships**; no claim of multi-tenant isolation | `eval/isolation/`; `isolation-bench` job `tiers` |
 | 18b | The microvm tier as a backend: Firecracker under its jailer, behind brokerd, on a copied workspace that `broker.exec/v1` names; crash cleanup, session limits, no stand-in when KVM is missing. gVisor stays an experimental alternative for CPU-bound workloads | ADR-075 | built as a prototype (merged, PR 23); accepted by the owner (2026-12-23); external review pending; **not in any release** |
+| 19 | Tenants on one host: the host's policy lists them and what each may name; a request outside its tenant is refused, and no session sees another tenant's directory. One user and one kernel, so not a boundary for hostile code | ADR-085 | built (merged, PR 29) | `m19_tenants`; [execution-v1](contracts/execution-v1/README.md) |
 
 ## Roadmap deliverables
 
@@ -65,7 +66,6 @@ These are proposals. None is approved for release, and each states what it depen
 | 16 | Cross-authority policy conformance: synthetic fixtures for deny precedence, obligations and unavailable authorities. Real transformation enforcement stays gated. | P0 | AegisQ, IntelligenceOS and CodeProof joint review |
 | 17 | Continuous adversarial assurance: 24 h fuzzing, Chronos counterexamples, and CodeProof regression evidence. | P0 | Owner-authorized isolated compute |
 | 18 | Hard isolation backend: a research prototype comparing an established microVM with gVisor, behind `broker.exec/v1`, with no silent downgrade. | P0 | Linux KVM hosts |
-| 19 | Tenant and workload isolation. Built, waiting for the owner's merge ([ADR-085](../../95-decisions/ADR-085%20Tenants%20on%20One%20Host.md)). | P1 | NeuralSurgeon |
 | 20 | Fleet governance and revocation. Revocation and rollback protection built, waiting for the owner's merge ([ADR-086](../../95-decisions/ADR-086%20Fleet%20Revocation%20and%20Editions%20of%20Managed%20Files.md)). Approval by several people is not built. | P1 | Authenticated remote principals, for that last part |
 | 21 | Authenticated execution evidence. | P1 | G-CRYPTO |
 | 22 | Accelerator isolation (research only). | P2 | Constellation; physical validation; independent review |
