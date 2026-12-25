@@ -61,7 +61,7 @@ Everything else in I9 stands. In particular, revocations that are recorded still
 ## Limits
 
 - A revocation that fails for another reason (an invalid scope, or a revocation file that cannot be read) stops nothing. While that file cannot be read, no attempt can start or succeed.
-- A log that is only locked makes the command wait up to its 5 s limit before it stops anything.
+- A log that is only locked makes the command wait before it stops anything. SQLite waits up to 5 s for the lock, but that is no limit for the command: it also waits its turn behind other rows, each of which may wait as long. In the Chronos session's runs `broker revoke` took 7.2 and 9.5 s.
 - Only this host's sessions are stopped, as with every revocation.
 
 ## Invariants affected

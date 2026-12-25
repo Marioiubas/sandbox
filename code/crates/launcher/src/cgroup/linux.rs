@@ -1,14 +1,13 @@
 //! Linux cgroup v2: taking over brokerd's delegated cgroup and making one
 //! cgroup per session (see the module docs).
 
-use super::{Aggregate, Support, Usage, cpu_max, keyed, own_path};
+use super::session::{SessionCgroup, read, write};
+use super::{Aggregate, Support, cpu_max, own_path};
 use std::fs;
-use std::io::{ErrorKind, Write};
-use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 
 const ROOT: &str = "/sys/fs/cgroup";
 const CGROUP2_SUPER_MAGIC: i64 = 0x6367_7270;
@@ -49,14 +48,6 @@ pub fn support() -> Support {
         Some(Err(e)) => Support { detail: e.clone(), ..Default::default() },
         None => Support { detail: "cgroup delegation not initialised".into(), ..Default::default() },
     }
-}
-
-fn read(p: &Path) -> Result<String, String> {
-    fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
-}
-
-fn write(p: &Path, v: &str) -> std::io::Result<()> {
-    fs::OpenOptions::new().write(true).open(p)?.write_all(v.as_bytes())
 }
 
 fn take_over() -> Result<Delegation, String> {
@@ -134,12 +125,6 @@ fn page_size() -> u64 {
     if p > 0 { p as u64 } else { 4096 }
 }
 
-/// One session's cgroup. Dropping it kills what is left and removes it.
-pub struct SessionCgroup {
-    dir: PathBuf,
-    procs: fs::File,
-}
-
 impl SessionCgroup {
     /// Make `s-<name>` with every limit of `a` written and read back.
     pub fn create(name: &str, a: &Aggregate) -> anyhow::Result<Self> {
@@ -156,15 +141,13 @@ impl SessionCgroup {
         }
         let dir = d.root.join(format!("s-{name}"));
         fs::create_dir(&dir).map_err(|e| anyhow::anyhow!("{}: {e}", dir.display()))?;
-        let procs =
-            match fs::OpenOptions::new().write(true).custom_flags(libc::O_CLOEXEC).open(dir.join("cgroup.procs")) {
-                Ok(f) => f,
-                Err(e) => {
-                    let _ = fs::remove_dir(&dir);
-                    anyhow::bail!("{}: {e}", dir.display());
-                }
-            };
-        let cg = SessionCgroup { dir, procs };
+        let cg = match SessionCgroup::at(&dir) {
+            Ok(cg) => cg,
+            Err(e) => {
+                let _ = fs::remove_dir(&dir);
+                anyhow::bail!("{}: {e}", dir.display());
+            }
+        };
         if let Some(m) = a.memory_bytes {
             // The kernel keeps whole pages; ask for what it will keep.
             let m = m / page_size() * page_size();
@@ -182,68 +165,12 @@ impl SessionCgroup {
     }
 
     fn set(&self, file: &str, value: &str) -> anyhow::Result<()> {
-        let p = self.dir.join(file);
+        let p = self.path().join(file);
         write(&p, value).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
         let back = read(&p).map_err(|e| anyhow::anyhow!(e))?;
         if back.trim() != value {
             anyhow::bail!("{}: wrote {value:?}, reads {:?}", p.display(), back.trim());
         }
         Ok(())
-    }
-
-    /// Writing `0` here moves the writer: the forked child does it before
-    /// exec (async-signal-safe `write(2)`).
-    pub fn procs_fd(&self) -> RawFd {
-        self.procs.as_raw_fd()
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.dir
-    }
-
-    fn populated(&self) -> bool {
-        read(&self.dir.join("cgroup.events")).ok().and_then(|t| keyed(&t, "populated")).is_none_or(|n| n != 0)
-    }
-
-    /// SIGKILL every process of the session, wherever it forked to, and
-    /// wait (up to 2 s) until none is left.
-    pub fn kill(&self) {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while self.populated() && Instant::now() < deadline {
-            if write(&self.dir.join("cgroup.kill"), "1").is_err() {
-                // Before Linux 5.14: by pid, repeated until the cgroup is empty.
-                for p in read(&self.dir.join("cgroup.procs")).unwrap_or_default().lines() {
-                    if let Ok(pid) = p.parse::<i32>() {
-                        // SAFETY: plain kill(2).
-                        unsafe { libc::kill(pid, libc::SIGKILL) };
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    pub fn usage(&self) -> Usage {
-        let r = |f: &str| read(&self.dir.join(f)).unwrap_or_default();
-        let cpu = r("cpu.stat");
-        Usage {
-            memory_peak_bytes: r("memory.peak").trim().parse().ok(),
-            oom_kills: keyed(&r("memory.events"), "oom_kill").unwrap_or(0),
-            pids_max_hits: keyed(&r("pids.events"), "max").unwrap_or(0),
-            cpu_usec: keyed(&cpu, "usage_usec"),
-            cpu_throttled_periods: keyed(&cpu, "nr_throttled"),
-        }
-    }
-}
-
-impl Drop for SessionCgroup {
-    fn drop(&mut self) {
-        self.kill();
-        for _ in 0..50 {
-            if fs::remove_dir(&self.dir).is_ok() || !self.dir.exists() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
     }
 }

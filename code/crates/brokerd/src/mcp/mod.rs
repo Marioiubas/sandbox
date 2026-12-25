@@ -32,6 +32,9 @@ use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 /// DNS or the network.
 pub const RESERVED_SUFFIX: &str = ".mcp.broker.internal";
 pub const PORT: u16 = 1;
+/// No more is read from either side while the server has this much left to
+/// read: two frames of the largest size.
+const AHEAD: usize = 2 * mcpguard::frame::MAX_FRAME;
 
 /// Per agent session: the daemon (to start servers) and the user policy
 /// that defines them.
@@ -139,8 +142,7 @@ where
                             serde_json::Value::Null,
                         ),
                     };
-                    let child = p.running.take_child();
-                    server = Some((w, r, d, p.running, child, p.workdir));
+                    server = Some((w, r, d, p.running, p.workdir));
                     (pin, init, sid)
                 }
                 _ => {
@@ -160,26 +162,32 @@ where
     let mut frames = 0u64;
     let mut agent_open = true;
     let mut drain_until = None;
+    // What the server has not read yet. A server that does not read keeps
+    // nothing else waiting: not the end of the agent's side, nor the timer
+    // that starts then (ADR-081).
+    let mut unread: Vec<u8> = Vec::new();
     loop {
-        if !agent_open && relay.pending.is_empty() {
+        if !agent_open && relay.pending.is_empty() && unread.is_empty() {
             break;
         }
+        let room = unread.len() < AHEAD;
+        let (to_server, mut from_server) = match server.as_mut() {
+            Some((w, r, ..)) => (Some(w), Some(r)),
+            None => (None, None),
+        };
         let sleep =
             tokio::time::sleep_until(drain_until.unwrap_or_else(|| tokio::time::Instant::now() + relay::drain()));
         tokio::select! {
-            line = agent_r.next(), if agent_open => match line {
+            line = agent_r.next(), if agent_open && room => match line {
                 Ok(Some(Some(b))) => {
                     frames += 1;
                     let (reply, fwd) = relay.on_agent(&b);
                     if let Some(r) = reply && send(&mut agent_w, &r).await.is_err() { break; }
                     if let Some(f) = fwd {
-                        let sent = match server.as_mut() {
-                            Some((w, ..)) => send(w, &f).await.is_ok(),
-                            None => false,
-                        };
-                        if !sent {
+                        if server.is_none() {
                             break;
                         }
+                        unread.extend(relay::line(&f));
                     }
                 }
                 Ok(Some(None)) => {
@@ -191,16 +199,25 @@ where
                     drain_until = Some(tokio::time::Instant::now() + relay::drain());
                 }
             },
-            line = async {
-                match server.as_mut() {
-                    Some((_, r, ..)) => r.next().await,
+            n = async {
+                match to_server {
+                    Some(w) => tokio::io::AsyncWriteExt::write(w, &unread).await,
                     None => std::future::pending().await,
                 }
-            } => match line {
+            }, if !unread.is_empty() => match n {
+                Ok(n) if n > 0 => { unread.drain(..n); }
+                _ => break,
+            },
+            line = async {
+                match from_server.as_mut() {
+                    Some(r) => r.next().await,
+                    None => std::future::pending().await,
+                }
+            }, if room => match line {
                 Ok(Some(Some(b))) => {
                     let (to_agent, to_server) = relay.on_server(&b);
                     if let Some(a) = to_agent && send(&mut agent_w, &a).await.is_err() { break; }
-                    if let (Some(s), Some((w, ..))) = (to_server, server.as_mut()) && send(w, &s).await.is_err() { break; }
+                    unread.extend(to_server.iter().flat_map(relay::line));
                 }
                 Ok(Some(None)) => {}
                 Ok(None) | Err(_) => break,
@@ -210,15 +227,12 @@ where
     }
     use tokio::io::AsyncWriteExt;
     let _ = agent_w.shutdown().await;
-    if let Some((w, r, d, running, child, workdir)) = server {
+    if let Some((w, r, d, running, workdir)) = server {
         drop((w, r));
         // Its own terms or its agent session's ended it: it was killed, and
         // that ended the loop above.
         let why = running.guard.cause().map(|c| c.why());
         crate::aside::slowly(|| running.end(&d, &Exited { code: None, signal: Some(9) }, why));
-        if let Some(mut c) = child {
-            let _ = tokio::task::spawn_blocking(move || c.wait()).await;
-        }
         let _ = std::fs::remove_dir_all(workdir);
     }
     Outcome::Terminated { request_id: rid, requests: frames }

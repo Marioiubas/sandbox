@@ -104,17 +104,28 @@ impl Daemon {
     }
 
     /// Kill the processes of every running session; each session's own
-    /// task then tears it down and writes `session.stop`.
+    /// task then tears it down and writes `session.stop`. The table is held
+    /// meanwhile: a session leaves it before its process is waited for, so
+    /// every number in it is still that session's (ADR-081).
     pub fn kill_all_sessions(&self) {
-        let running: Vec<(u32, std::path::PathBuf)> =
-            self.sessions.lock().map(|s| s.values().cloned().collect()).unwrap_or_default();
-        for (pid, dir) in running {
-            launcher::reap::kill_session(pid, Some(&dir));
+        let running = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        for (pid, dir) in running.values() {
+            launcher::reap::kill_session(*pid, Some(dir));
         }
+    }
+
+    /// The daemon ends: nothing more is read for anybody (ADR-082).
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
     }
 }
 
-/// Kill every process of the session whose sandbox root is `pid`.
+/// Kill every process of the session whose sandbox root is `pid`, which was
+/// not waited for yet. Waits for nothing: the enforcing thread calls it.
 pub(super) fn kill(pid: u32, session_dir: &std::path::Path, cgroup: Option<&launcher::cgroup::SessionCgroup>) {
     launcher::reap::kill_session(pid, Some(session_dir));
     // Everything in the session's cgroup, wherever it forked to.
@@ -147,6 +158,16 @@ impl Running {
         kill(self.pid, &self.session_dir, self.cgroup.as_deref());
     }
 
+    /// The same, and wait until none is left, as far as that can be known and
+    /// for a few seconds at most (ADR-049).
+    pub fn kill_and_wait(&self) {
+        self.kill_all();
+        launcher::reap::wait_session(&self.session_dir);
+        if self.cgroup.as_ref().is_some_and(|c| !c.kill_and_wait()) {
+            eprintln!("brokerd: session {}: a killed process is still there", self.id.as_str());
+        }
+    }
+
     /// What went into its workspace copy, and where its outputs are.
     pub fn copy(&self) -> Option<(execspec::workspace_copy::CopyReport, std::path::PathBuf)> {
         self.copied.map(|c| (c, self.session_dir.clone()))
@@ -169,6 +190,12 @@ impl Running {
         self.child.take()
     }
 
+    /// The number to wait for its process by, which stays here until the end
+    /// of its teardown (ADR-081).
+    pub fn child_pid(&self) -> u32 {
+        self.child.as_ref().map_or(self.pid, |c| c.id())
+    }
+
     /// End a session that is not a `broker exec` attempt.
     pub fn teardown(self, daemon: &Daemon, exited: &Exited) {
         self.end(daemon, exited, None);
@@ -181,7 +208,8 @@ impl Running {
 
     /// Kill everything left in the session, remove its directories, and
     /// write `session.stop`. `how` gives the row what it says of the end,
-    /// right before it is written, and what to hold meanwhile (ADR-076). Returns whether the row is on record, and that.
+    /// right before it is written, and what to hold meanwhile (ADR-076). Returns
+    /// whether the row is on record, and that.
     pub fn finish<G>(
         mut self,
         daemon: &Daemon,
@@ -192,7 +220,7 @@ impl Running {
         // The group the sandbox leads, and on macOS every process that left
         // it (setsid) yet runs under this session's profile or descends
         // from a member: stopped first, then killed.
-        self.kill_all();
+        self.kill_and_wait();
         for p in &self.placeholders {
             launcher::placeholders::release(p);
         }
@@ -209,6 +237,8 @@ impl Running {
         if let Ok(mut s) = daemon.sessions.lock() {
             s.remove(self.id.as_str());
         }
+        // Nobody sends it a signal after this (ADR-081).
+        self.guard.disarm();
         daemon.approvals.unregister(self.id.as_str());
         if let Some(c) = self.collector.take() {
             c.stop();
@@ -235,6 +265,10 @@ impl Running {
                 "brokerd: session {} ended, and its session.stop row could not be written: {e:#}",
                 self.id.as_str()
             );
+        }
+        // Only now may its process's number become another one's.
+        if let Some(mut c) = self.child.take() {
+            let _ = c.wait();
         }
         (row.is_ok(), held)
     }

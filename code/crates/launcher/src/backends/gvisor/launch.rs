@@ -106,24 +106,14 @@ pub fn signal(session_dir: &Path, sig: i32) {
 /// own, and one whose parent dies before it has armed its own parent-death
 /// signal is left behind (runsc's `boot.go` says so). Returns the pids.
 pub fn sweep(session_dir: &Path) -> Vec<i32> {
-    let (root, me) = (session_dir.join("gvisor/state"), unsafe { libc::getuid() });
     let mut killed = Vec::new();
     // A process found may be forking: look again until a pass finds none.
     for _ in 0..32 {
-        let found: Vec<i32> = std::fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.metadata().is_ok_and(|m| m.uid() == me))
-            .filter(|e| std::fs::read(e.path().join("cmdline")).is_ok_and(|c| names_root(&c, &root)))
-            .filter_map(|e| e.file_name().to_str()?.parse().ok())
-            .collect();
+        let found = kill(session_dir);
         if found.is_empty() {
             break;
         }
         for p in found {
-            // SAFETY: plain kill(2) of a process just seen to be the session's.
-            unsafe { libc::kill(p, libc::SIGKILL) };
             if !killed.contains(&p) {
                 killed.push(p);
             }
@@ -131,6 +121,24 @@ pub fn sweep(session_dir: &Path) -> Vec<i32> {
         std::thread::sleep(Duration::from_millis(5));
     }
     killed
+}
+
+/// One pass of [`sweep`]. It waits for none of them (ADR-081).
+pub fn kill(session_dir: &Path) -> Vec<i32> {
+    let (root, me) = (session_dir.join("gvisor/state"), unsafe { libc::getuid() });
+    let found: Vec<i32> = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.metadata().is_ok_and(|m| m.uid() == me))
+        .filter(|e| std::fs::read(e.path().join("cmdline")).is_ok_and(|c| names_root(&c, &root)))
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect();
+    for p in &found {
+        // SAFETY: plain kill(2) of a process just seen to be the session's.
+        unsafe { libc::kill(*p, libc::SIGKILL) };
+    }
+    found
 }
 
 /// Whether a command line is `runsc` with exactly this `--root`. Rootless

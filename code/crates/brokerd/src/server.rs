@@ -2,7 +2,6 @@
 
 use crate::proto::{self, Request, StartParams, codes};
 use crate::session::Daemon;
-use crate::session_util::exited_from;
 use serde_json::{Value, json};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::Arc;
@@ -255,12 +254,11 @@ impl Server {
         // there like any other: supervised, and on the record.
         let _ = wr.write_all(&proto::to_line(&proto::ok(id, &running.result))).await;
 
-        let mut child = running.take_child().expect("child present after start");
-        let waiter = running.guard.session();
+        // Its process is waited for at the end of its teardown (ADR-081).
+        let (waiter, pid) = (running.guard.session(), running.child_pid());
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         tokio::task::spawn_blocking(move || {
-            let st = waiter.wait(&mut child);
-            let _ = tx.send(exited_from(st));
+            let _ = tx.send(waiter.wait(pid));
         });
         let mut input = BufReader::new(tokio::io::AsyncReadExt::chain(std::io::Cursor::new(rest), rd));
         let mut partial = Vec::new();
@@ -368,7 +366,7 @@ impl Server {
             Some(Cause::Stopped) => (ended_by, stopped) = (Some(execspec::State::Cancelled), true),
             Some(Cause::LeaseLapsed) => (ended_by, lapsed) = (Some(execspec::State::Expired), true),
             Some(Cause::Deadline(state)) => ended_by = Some(state),
-            Some(Cause::Caller) | None => {}
+            Some(Cause::Caller | Cause::Served) | None => {}
         }
         // A revocation on record before the result is decides it, even when
         // the workload exited first or its exit won the race above (`select!`

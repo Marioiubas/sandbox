@@ -24,14 +24,14 @@ result goes to `--result` (or stderr).
 | `env` | Non-secret variables. A secret-looking name refuses the request. |
 | `workspace` | Absolute path: the working directory and the only writable root (with the session's own `TMPDIR`). It must be yours, not group- or world-writable, and not inside a repository. |
 | `inputs` | `{path, sha256}` relative to the workspace, checked before launch. |
-| `outputs` | `{path}` relative to the workspace, digested after the session ends. |
+| `outputs` | `{path}` relative to the workspace, digested after the session ends. They are read only while the attempt can still succeed: a revocation, the end of a lease, `not_after`, `wall_secs` or a stopping broker ends that, and the result has no outputs (ADR-082). |
 | `network` | Ids of `[[egress]]` entries in the host's `broker.toml`. Only these apply. |
 | `credentials` | Names of the credentials those entries use. Each one used must be named, and each one named must be used. |
 | `mcp_servers` | Names of pinned MCP servers in the host's policy. |
 | `limits` | `wall_secs` (whole session); `cpu_secs`, `file_size_bytes`, `open_files`, `memory_bytes` (per process; `memory_bytes` on Linux only); `processes`, `gpus` (never enforced, so refused). |
 | `isolation` | A tier listed in `capabilities.isolation` (today only `"broker"`). The request runs in exactly that tier or is refused `isolation_unavailable`: a tier is never downgraded, never upgraded, and `"native"` is never run. A host without a supported backend lists no tier. |
 | `policy_digest` | `sha256:<hex>` of the host's `broker.toml` bytes, as `broker capabilities` reports it. |
-| `not_after` | Unix seconds. The request is not started after it, and a running workload ends at it. |
+| `not_after` | Unix seconds. The request is not started after it, and a running workload ends at it. An attempt whose outputs are still being read then has not succeeded (`expired`). |
 | `cancellation.grace_secs` | After SIGTERM to `broker exec`: how long the workload gets before every process of the session is killed (default 5, at most 300). |
 
 | `restrictions_digest` | Optional. The restriction overlay you planned against: `sha256:<hex>` of its bytes (`broker capabilities` reports it), or `"none"`. Any other overlay refuses the request (`restrictions_mismatch`). |
@@ -58,7 +58,7 @@ credentials stay in the broker and reach the workload as sentinels.
 | `cancelled` | Ended on your request. |
 | `timed_out` | Ended at `wall_secs`. |
 | `expired` | Ended at `not_after`, or when its lease lapsed (reason `lease_expired`). |
-| `error` | The broker could not run or finish it. |
+| `error` | The broker could not run or finish it. That includes a broker that stopped before it had read the outputs (reason `broker_unavailable`): the command ended, and its outputs are unknown. |
 
 `failure.reason` is a stable code: `unsupported_version`, `invalid_request`,
 `expired`, `policy_mismatch`, `isolation_unavailable`,

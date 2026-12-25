@@ -298,7 +298,7 @@ impl Daemon {
             // From here on it ends on time, whatever happens next: this
             // thread waits for nobody, and not for the row below.
             let (pid, group) = (h.pid, cgroup.clone());
-            guard.arm(move || super::running::kill(pid, &dir, group.as_deref()));
+            guard.arm(pid, move || super::running::kill(pid, &dir, group.as_deref()));
             Ok((h, cgroup, guard))
         })
         .await;

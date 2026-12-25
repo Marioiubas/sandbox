@@ -8,18 +8,12 @@
 //! The hash is taken before the start: a file the workload may write (in
 //! its workspace) can change after that, which the result cannot show.
 
-use super::Refusal;
+use super::{Ask, Refusal, read_under};
 use crate::session_util::resolve_command;
 use execspec::FailureReason;
 use execspec::evidence::{Executable, HashedFile};
 use std::io::Read;
 use std::path::Path;
-
-fn hash(p: &Path) -> Result<String, Refusal> {
-    super::sha256_file(p)
-        .map(|(d, _)| d)
-        .map_err(|e| Refusal::new(FailureReason::ExecutableMissing, format!("hashing {}: {e}", p.display())))
-}
 
 /// The absolute interpreter a `#!` line names, if any.
 fn shebang(p: &Path) -> Option<String> {
@@ -31,7 +25,10 @@ fn shebang(p: &Path) -> Option<String> {
     interp.starts_with('/').then(|| interp.to_string())
 }
 
-pub fn executable(argv0: &str, path: Option<&str>, cwd: &Path) -> Result<Executable, Refusal> {
+/// The program may be the workload's own file, of any size: `ask` is asked
+/// while it is read.
+pub fn executable(argv0: &str, path: Option<&str>, cwd: &Path, ask: Ask) -> Result<Executable, Refusal> {
+    let hash = |p: &Path| read_under(ask, p, FailureReason::ExecutableMissing);
     let missing = || {
         Refusal::new(
             FailureReason::ExecutableMissing,
@@ -63,7 +60,7 @@ mod tests {
         let script = ws.join("check.sh");
         std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let e = executable("./check.sh", None, &ws).unwrap();
+        let e = executable("./check.sh", None, &ws, &|| Ok(())).unwrap();
         assert_eq!(e.path, script.display().to_string());
         assert!(
             e.sha256.len() == 64 && e.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -71,13 +68,13 @@ mod tests {
         );
         let i = e.interpreter.expect("the #! interpreter");
         assert_eq!(i.path, Path::new("/bin/sh").canonicalize().unwrap().display().to_string());
-        let sh = executable("sh", Some("/usr/bin:/bin"), &ws).unwrap();
+        let sh = executable("sh", Some("/usr/bin:/bin"), &ws, &|| Ok(())).unwrap();
         assert!(sh.interpreter.is_none());
         for (a, p) in [("nosuch-command-xyz", Some("/usr/bin:/bin")), ("./missing.sh", None)] {
-            assert_eq!(executable(a, p, &ws).unwrap_err().reason, FailureReason::ExecutableMissing, "{a}");
+            assert_eq!(executable(a, p, &ws, &|| Ok(())).unwrap_err().reason, FailureReason::ExecutableMissing, "{a}");
         }
         std::fs::write(ws.join("bad.sh"), "#!/nonexistent/interp\n").unwrap();
         std::fs::set_permissions(ws.join("bad.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(executable("./bad.sh", None, &ws).unwrap_err().reason, FailureReason::ExecutableMissing);
+        assert_eq!(executable("./bad.sh", None, &ws, &|| Ok(())).unwrap_err().reason, FailureReason::ExecutableMissing);
     }
 }

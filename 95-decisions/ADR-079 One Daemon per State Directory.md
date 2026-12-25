@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/audit, topic/lifecycle, invariant/i9]
 status: proposal
 confidence: medium
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "A daemon that ends gives up its socket first and then ends its sessions, so the next daemon could start beside it. Two writers of one audit log do not break the chain, but the first one's appends fail from then on, so its last sessions have no stop row. brokerd now holds a lock on its state directory for its whole life, and the next one waits up to 15 s for it."
 related: ["[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-078 Ends Do Not Wait for Other Work]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Broker CLI and Daemon]]", "[[MOC Decisions]]"]
 sources: []
@@ -44,7 +44,7 @@ The review of PR 26 suspected this from reading the code. It is real. A `brokerd
 
 ## Limits
 
-- An ending daemon that needs more than 15 s, for example because it hashes very large outputs, makes the next start fail. Run the command again.
+- An ending daemon that needs more than 15 s makes the next start fail. Running the command again helps only if the daemon does end. Large outputs no longer keep it: it stops reading them ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]). What still can is a disk or a network file system that does not answer. Then the old daemon has to be found and killed by hand (`brokerd.pid`), and the last sessions have no stop row.
 - `flock` on a network file system may not exclude another host. A state directory belongs to one host.
 
 ## Invariants affected
@@ -59,6 +59,7 @@ None is weakened. [[I9 Hash-Chained Audit Outside the Sandbox]] is stricter.
 ## Relationships
 
 - extends:: [[ADR-076 The Audit Record Decides What Is Revoked]]
+- extended by:: [[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]
 
 ## Build log
 

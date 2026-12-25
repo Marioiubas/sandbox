@@ -5704,5 +5704,58 @@
       "MCP drain window"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-081 Killing Waits for Nothing and Reaping Comes Last.md",
+    "title": "ADR-081 Killing Waits for Nothing and Reaping Comes Last",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "The thread that ends sessions on time waited up to 2 s for each killed session's cgroup to be empty, so one slow kill made other leases end late. It now only sends signals; whoever tears a session down waits. A session's process is waited for as the very last step of its teardown, so no signal can reach a stranger that got its number. The same thread ends an MCP server 20 s after its attempt's normal end, whatever the server does.",
+    "links_to": [
+      "ADR-078 Ends Do Not Wait for Other Work",
+      "ADR-080 What Is Left of an Attempt That Is Over",
+      "ADR-082 Files Are Read Only While the Attempt Can Still Succeed",
+      "ADR-049 Teardown Finds Session Processes by Seatbelt Profile",
+      "ADR-056 Aggregate Session Limits via Delegated cgroup v2",
+      "ADR-071 Expiring Leases for Cross-Host Fencing",
+      "ADR-074 Hard Isolation Prototypes for gVisor and Firecracker",
+      "MCP Guard",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-081",
+      "T12",
+      "T14",
+      "T15",
+      "reap last"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-082 Files Are Read Only While the Attempt Can Still Succeed.md",
+    "title": "ADR-082 Files Are Read Only While the Attempt Can Still Succeed",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A declared output of 8 TB takes no disk space and hours to hash, and neither a revocation nor a stopping daemon ended that, so one attempt could keep the next daemon from starting. Reading outputs, inputs and the program now stops within about a megabyte once the attempt has lost its authority, passed its deadline or the daemon stops, and the result does not say succeeded.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-060 Execution Evidence and Training Workloads",
+      "ADR-071 Expiring Leases for Cross-Host Fencing",
+      "ADR-075 Jailed Firecracker on a Copied Workspace",
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-078 Ends Do Not Wait for Other Work",
+      "ADR-079 One Daemon per State Directory",
+      "ADR-081 Killing Waits for Nothing and Reaping Comes Last",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-082",
+      "T13",
+      "sparse outputs",
+      "interruptible hashing"
+    ],
+    "sources": []
   }
 ]

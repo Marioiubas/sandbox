@@ -152,8 +152,7 @@ impl Lab {
 }
 
 fn result((mut cli, rs): (Child, PathBuf)) -> ExecutionResult {
-    // A debug build on a busy machine takes its time to hash inputs.
-    within(300, "the attempt ends", || cli.try_wait().unwrap().is_some());
+    within(120, "the attempt ends", || cli.try_wait().unwrap().is_some());
     serde_json::from_slice(&std::fs::read(rs).unwrap()).unwrap()
 }
 
@@ -257,6 +256,33 @@ fn after_a_normal_end_a_call_goes_on_until_the_attempt_loses_its_authority() {
     lab.silent_after("the lease", end);
 }
 
+/// The 20 s after a normal end are over when they are over, also when the
+/// server does not read what was sent to it and so keeps the relay waiting.
+#[test]
+fn a_server_that_reads_nothing_gets_no_more_than_the_time_after_a_normal_end() {
+    let lab = Lab::new(&[]).with_server();
+    // While it works on the first call it reads nothing, and this one is more
+    // than a pipe holds.
+    let big = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "work", "arguments": {"x": "x".repeat(300_000)}}});
+    let first = std::fs::read_to_string(lab.ws.join("call.jsonl")).unwrap();
+    std::fs::write(lab.ws.join("call.jsonl"), format!("{first}{big}\n")).unwrap();
+    let run = lab.working("a1", json!({}));
+    std::thread::sleep(Duration::from_secs(1));
+    std::fs::write(lab.ws.join("done"), "").unwrap();
+    assert_eq!(result(run).state, State::Succeeded);
+    let ended = now();
+    wait_until(ended + 15.0);
+    assert!(lab.beat() > ended + 14.0, "the call was cut short");
+    lab.silent_after("the time after a normal end", ended + 20.0);
+    // On record too, and nothing of the server is left.
+    until("its row", || {
+        let rows = lab.h.events();
+        let of = |k| rows.iter().filter(|e| e.kind == k).count();
+        of(EventKind::SessionStart) == of(EventKind::SessionStop)
+    });
+}
+
 const BEAT: &str = "while :; do echo > beat.t && mv beat.t beat; sleep 0.1; done";
 
 /// An attempt's own refused connections, and the rows they need, do not
@@ -285,25 +311,25 @@ fn refused_connections_and_a_locked_log_extend_no_lease() {
 #[test]
 fn hashing_the_inputs_of_other_requests_extends_no_lease() {
     let lab = Lab::new(&[("TOKIO_WORKER_THREADS", "2")]);
-    std::fs::File::create(lab.ws.join("in")).unwrap().set_len(200 << 20).unwrap();
+    // More than any build hashes meanwhile. It takes no disk space, and it is
+    // read only as long as the requests may still run (ADR-082).
+    std::fs::File::create(lab.ws.join("in")).unwrap().set_len(1 << 40).unwrap();
     let with = leased(1, 12);
     let end = with["lease_expires_at"].as_f64().unwrap();
     let mut run = lab.start("a1", BEAT, with);
     lab.runs(&mut run, &["beat"]);
     wait_until(end - 1.0);
     let input = json!([{"path": "in", "sha256": "0".repeat(64)}]);
-    let mut others: Vec<_> = (0..3)
-        .map(|i| lab.start(&format!("o{i}"), "true", json!({"workload_id": format!("o{i}"), "inputs": input})))
-        .collect();
+    let with = |i| json!({"workload_id": format!("o{i}"), "inputs": input, "not_after": end as i64 + 5});
+    let mut others: Vec<_> = (0..3).map(|i| lab.start(&format!("o{i}"), "true", with(i))).collect();
     wait_until(end + 1.0);
     let hashing = others.iter_mut().all(|(c, _)| c.try_wait().unwrap().is_none());
     wait_until(end + 2.5);
     let late = secs(std::fs::metadata(lab.ws.join("beat")).unwrap().modified().unwrap()) - end;
     for o in others {
-        assert_eq!(result(o).failure.map(|f| f.reason), Some(FailureReason::InputMismatch));
+        assert_eq!(result(o).failure.map(|f| f.reason), Some(FailureReason::Expired));
     }
     assert!(late < 1.0, "it ran {late:.1} s past its lease (or longer)");
-    // An optimised build may be done before the lease ends.
-    assert!(hashing || !cfg!(debug_assertions), "the inputs were hashed too fast for this to show anything");
+    assert!(hashing, "the inputs were not being hashed when the lease ended, so this showed nothing");
     result(run);
 }

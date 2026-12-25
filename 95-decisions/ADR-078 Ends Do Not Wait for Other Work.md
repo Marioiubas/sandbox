@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/lifecycle, topic/fencing, invariant/i2
 status: proposal
 confidence: medium
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "A lease, a deadline or a revocation on record could end its attempt seconds late, because the check ran on the same few threads that hash outputs and wait for the audit log. The ends are now enforced by a thread of their own that reads memory only, starting on the thread that launched the process. Control connections also have a thread each. ADR-071's promise stays as it was written."
 related: ["[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-077 Revoking Stops Work the Log Cannot Record]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[I2 Fail-Closed Launch]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[MOC Decisions]]"]
 sources: []
@@ -43,13 +43,13 @@ All cases reproduce on `5b294e4`, also for `not_after` and for a revocation on r
 
 ## Decision
 
-1. **One thread ends sessions** (`enforcer.rs`). Every 250 ms, and at once after a revocation, it looks at every running session: is it revoked or stopped, has a newer attempt taken its fence, has its lease lapsed, has its deadline or time limit passed? If so, it kills the session's processes, and again on every look until they are gone.
+1. **One thread ends sessions** (`enforcer.rs`). Every 250 ms, and at once after a revocation, it looks at every running session: is it revoked or stopped, has a newer attempt taken its fence, has its lease lapsed, has its deadline or time limit passed? If so, it kills the session's processes, and again on every look until they are gone. It sends the signals and does not wait for their effect ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]; at first it waited up to 2 s for a session with aggregate limits).
 2. **It reads memory only.** It never waits for the audit log, a state file, the gate of ADR-076 or the daemon's session table. The locks it does take are never held while something is written.
 3. **It starts on the launching thread**, as soon as the process exists and before the `session.ready` row. It knows of every revocation since before admission.
 4. **No thread, no launch.** If the thread cannot be started, the launch is refused ([[I2 Fail-Closed Launch]]).
 5. **The verdict stays where it was.** The connection still decides, records and answers how the attempt ended (ADR-076). Only the kill is early. The answer may come later, for example while its row waits for the log.
-6. **A process id is not reused under it.** The process that ended is waited for only after the rest of its session was killed and the thread has let go of it.
-7. **Slow work leaves the shared threads.** Each control connection has a thread of its own, which carries its start, its hashing, its teardown and its rows. There is no pool that enough of them could fill. The rows of the proxy and the MCP relay are written with `block_in_place`, which hands the worker's other work to another thread. So a locked log or somebody's hashing no longer holds up other sessions' traffic or `daemon.status`.
+6. **A process id is not reused under it.** The process that ended is waited for only after the rest of its session was killed and the thread has let go of it. This was true for this thread only: the teardown and a stopping daemon could still signal a number that had been given back. [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]] repairs that.
+7. **Slow work leaves the shared threads.** Each control connection has a thread of its own, which carries its start, its hashing, its teardown and its rows. There is no pool that enough of them could fill. The rows of the proxy and the MCP relay are written with `block_in_place`, which hands the worker's other work to another thread. So a locked log or somebody's hashing no longer holds up other sessions' traffic or `daemon.status`, within the limit of 512 such threads (Limits).
 8. **Sessions of pinned MCP servers are covered too.** Revoking one by its id now ends it. Before, it was recorded and had no effect.
 9. **A daemon that stops** first finishes the rows of sessions that have ended ([[I9 Hash-Chained Audit Outside the Sandbox]]).
 
@@ -70,6 +70,8 @@ ADR-071's promise is not changed.
 - **During the launch itself** nothing is enforced until the launcher has returned the process. An attempt whose lease lapses in that time is killed as soon as it returns.
 - **A revocation counts once its row is written.** Its request may still wait up to 5 s for a locked log, and for the rows of attempts that are ending (ADR-076, Limits).
 - **A stopped or starved `brokerd`** enforces nothing: a machine with no processor time left, a suspended host, or a killed daemon (ADR-071 and ADR-063 state these).
+- **At most 512 rows of the proxy and the relay can wait at once.** `block_in_place` takes its threads from a pool of tokio's that holds 512. With a locked log and about 600 refused connections at once, `daemon.status` took 8 to 9 s; with 450 it took 0.01 s (Chronos, Linux). Leases still end on time, because the enforcing thread is not one of them.
+- **The list of revocations and fences in memory grows** with every revocation and every fenced start (`revocation/watch.rs`). An entry is dropped once every session that was open when it was made has ended. So one session that stays open for weeks keeps all entries of those weeks; each is a few short strings.
 - **One thread per open control connection.** Only the user who runs `brokerd` can open one.
 - **Small files** (approvals, policies) are still read and written on whatever thread needs them.
 
@@ -95,7 +97,7 @@ Elsewhere:
 - `aside::tests::rows_that_wait_for_the_log_hold_up_nothing_else`
 - `m15_leases::a_lease_ends_on_time_while_large_outputs_are_hashed`: the real binaries and sandbox, three attempts with 400 MB each and two workers.
 - `m17_over::refused_connections_and_a_locked_log_extend_no_lease`: the attempt keeps opening refused connections while the log is locked.
-- `m17_over::hashing_the_inputs_of_other_requests_extends_no_lease`: three requests with 300 MB of inputs each, two workers.
+- `m17_over::hashing_the_inputs_of_other_requests_extends_no_lease`: three requests with 1 TB of inputs each (sparse), two workers.
 - `m3_mcp::a_revoked_server_session_ends_and_its_agent_goes_on`
 
 **Negative controls.** On `5b294e4` the tests for the lease, the deadline and the revocation fail, late by 2.3 s or more (the tests stop watching about 3 s after the end). The time limit test passes there. On the new code, each of these deliberate breaks is noticed: the thread kills nothing; it skips the lease, the deadlines or the revocations; the guard is set only after the ready row; connections run on the shared threads; rows are written on them directly; a stopping daemon does not wait for rows.
@@ -105,6 +107,7 @@ Elsewhere:
 - extends:: [[ADR-071 Expiring Leases for Cross-Host Fencing]]
 - extends:: [[ADR-076 The Audit Record Decides What Is Revoked]]
 - extended by:: [[ADR-080 What Is Left of an Attempt That Is Over]]
+- extended by:: [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]
 
 ## Build log
 
@@ -113,3 +116,4 @@ Elsewhere:
 - Not run: Linux, KVM, cvc5, CI.
 - One deliberate break went unnoticed at first (the guard set after the ready row): on a busy machine the test chose a lease longer than the time the log was locked. The test now accepts only a lease that ends in that time.
 - Latency (`m4_latency`, debug build, three runs each in turns with `5b294e4`, on a machine that was also fuzzing): no difference beyond the spread between runs. First byte through the broker, median of the p50: 24.7 → 23.1 ms (splice), 29.9 → 32.2 ms (terminated), 30.0 → 29.5 ms (Nagle upstream). This shows only that nothing got much slower.
+- 2026-12-25: the Chronos session tested `0c6b0cf` on Linux. All cases of T7 hold. It found T12 to T15; the repairs are in [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]] and [[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]. Decisions 1, 6 and 7 and the Limits are corrected here.

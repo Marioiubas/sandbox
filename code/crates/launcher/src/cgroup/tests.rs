@@ -37,3 +37,35 @@ fn support_refuses_what_is_not_delegated() {
     assert_eq!(Support::default().covers(&Aggregate::default()), Ok(()));
     assert!(Aggregate::default().is_empty());
 }
+
+/// ADR-081: a killed process that waits for its disk keeps its cgroup
+/// populated. Killing it does not wait for that; a teardown does, for as long
+/// as it lasts and 2 s at most. A directory with a cgroup's files stands in.
+#[test]
+fn only_a_teardown_waits_for_what_was_killed() {
+    use std::time::{Duration, Instant};
+    let d = tempfile::tempdir().unwrap();
+    let file = |n: &str| d.path().join(n);
+    for (n, text) in [("cgroup.procs", ""), ("cgroup.kill", ""), ("cgroup.events", "populated 1\nfrozen 0\n")] {
+        std::fs::write(file(n), text).unwrap();
+    }
+    let cg = std::mem::ManuallyDrop::new(SessionCgroup::at(d.path()).unwrap());
+    let took = |f: &dyn Fn()| {
+        let t = Instant::now();
+        f();
+        t.elapsed()
+    };
+    assert!(took(&|| cg.kill()) < Duration::from_millis(500));
+    assert_eq!(std::fs::read_to_string(file("cgroup.kill")).unwrap(), "1");
+    let t = took(&|| assert!(!cg.kill_and_wait(), "it is still there"));
+    assert!(t >= Duration::from_secs(2) && t < Duration::from_secs(8), "{t:?}");
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            std::fs::write(file("e"), "populated 0\nfrozen 0\n").unwrap();
+            std::fs::rename(file("e"), file("cgroup.events")).unwrap();
+        });
+        let t = took(&|| assert!(cg.kill_and_wait(), "it is gone"));
+        assert!(t >= Duration::from_millis(250), "it did not wait: {t:?}");
+    });
+}

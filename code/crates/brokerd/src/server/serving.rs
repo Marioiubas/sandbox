@@ -45,6 +45,7 @@ impl Server {
     /// none is left or `grace` has passed; each session's task writes its
     /// `session.stop` as it tears down.
     pub(super) async fn end_sessions(&self, grace: Duration) {
+        self.daemon.stop();
         let deadline = Instant::now() + grace;
         while self.daemon.busy_sessions() > 0 && Instant::now() < deadline {
             self.daemon.kill_all_sessions();

@@ -1,7 +1,7 @@
 //! The audit record and what the broker does agree (ADR-076), end to end
 //! with the real `broker`, `brokerd` and sandbox. brokerd's own tests
-//! (`server::agreement_tests`) force each order of events; these two run
-//! the reported cases as a user would.
+//! (`server::agreement_tests`) force each order of events; these run the
+//! reported cases as a user would.
 
 use audit::EventKind;
 use conformance::Harness;
@@ -139,4 +139,26 @@ fn a_daemon_does_not_start_beside_one_that_is_ending() {
     assert!(!lab.h.audit_db().exists(), "a second writer opened the audit log");
     drop(ending);
     assert_eq!(result(run).state, State::Succeeded, "it starts when the other is gone");
+}
+
+/// An output of 8 TB takes no disk space and hours to read. A daemon told to
+/// stop does not read on, so the next one starts (ADR-082).
+#[test]
+fn a_daemon_told_to_stop_leaves_an_endless_output_and_the_next_one_starts() {
+    let lab = Lab::new();
+    std::fs::File::create(lab.ws.join("out")).unwrap().set_len(8 << 40).unwrap();
+    let run = lab.start("a1", ": > ended");
+    until("the command ends", || lab.ws.join("ended").exists());
+    std::thread::sleep(Duration::from_secs(1));
+    let pid = std::fs::read_to_string(lab.h.home.path().join("run/brokerd.pid")).unwrap();
+    // SAFETY: plain kill(2) of this test's own daemon.
+    unsafe { libc::kill(pid.trim().parse().unwrap(), libc::SIGTERM) };
+    let told = Instant::now();
+    let res = result(run);
+    assert_eq!(res.state, State::Error, "{res:?}");
+    assert_eq!(res.failure.map(|f| f.reason), Some(FailureReason::BrokerUnavailable));
+    std::fs::remove_file(lab.ws.join("out")).unwrap();
+    assert_eq!(result(lab.start("a2", "echo done > out")).state, State::Succeeded);
+    assert!(told.elapsed() < Duration::from_secs(30), "{:?}", told.elapsed());
+    lab.h.verify_audit().unwrap();
 }

@@ -10,18 +10,25 @@
 //!
 //! Nothing here may wait for what is held across a write: not the audit log,
 //! not the gate of [`crate::revocation`], not a state file, not the
-//! daemon's session table.
+//! daemon's session table. Nor for a killed process to be gone: one that
+//! waits for its disk is gone when that answers. Whoever tears the session
+//! down waits for that, and holds nothing of what is here (ADR-081).
 
 use crate::lease::Leases;
+use crate::proto::Exited;
 use crate::revocation::{Subject, Watch};
 use execspec::{ExecutionRequest, State};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 /// How often every session is looked at (ADR-071's kill latency).
 pub const TICK: Duration = Duration::from_millis(250);
+
+/// How long what works for a session (a pinned MCP server) may finish after
+/// the session's own process has ended by itself (ADR-038, ADR-080).
+pub const AFTER_END: Duration = Duration::from_secs(20);
 
 /// Why a session is over, unless its process just ended by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +43,8 @@ pub enum Cause {
     Deadline(State),
     /// By its caller: cancelled, or gone.
     Caller,
+    /// It worked for a session that ended [`AFTER_END`] ago.
+    Served,
 }
 
 impl Cause {
@@ -48,6 +57,7 @@ impl Cause {
             Cause::LeaseLapsed => "its lease lapsed",
             Cause::Deadline(_) => "its deadline passed",
             Cause::Caller => "cancelled by its caller, or its caller is gone",
+            Cause::Served => "the session it worked for has ended",
         }
     }
 }
@@ -87,9 +97,14 @@ impl Terms {
         Terms { serves: Some(session), ..self }
     }
 
+    /// These terms, under a capability and that one's ancestors.
+    pub fn under(self, held: Vec<String>) -> Terms {
+        Terms { held, ..self }
+    }
+
     /// Why nothing may go on under these terms, whether or not its process
     /// has ended.
-    fn over(&self) -> Option<Cause> {
+    pub fn over(&self) -> Option<Cause> {
         let r = self.exec.as_ref();
         let ids = r.map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str()));
         let subject = Subject { session_id: &self.session_id, exec: ids };
@@ -101,6 +116,10 @@ impl Terms {
         }
         if let Some(c) = self.serves.as_ref().and_then(|s| s.over()) {
             return Some(c);
+        }
+        // Whatever its relay is waiting for.
+        if self.serves.as_ref().and_then(|s| s.ended.get()).is_some_and(|t| t.elapsed() >= AFTER_END) {
+            return Some(Cause::Served);
         }
         let (r, now) = (r?, crate::exec::now());
         let (ws, wl) = (&r.workspace_id, &r.workload_id);
@@ -143,7 +162,7 @@ type Kill = Box<dyn Fn() + Send>;
 enum Process {
     None,
     /// Not waited for yet, so its pid is nobody else's.
-    Running(Instant, Kill),
+    Running(Instant, u32, Kill),
 }
 
 /// A session as the enforcer knows it.
@@ -152,6 +171,8 @@ pub struct Session {
     process: Mutex<Process>,
     /// By the wall clock.
     started_at: OnceLock<i64>,
+    /// When its process had ended.
+    ended: OnceLock<Instant>,
     cause: OnceLock<Cause>,
 }
 
@@ -169,35 +190,76 @@ impl Session {
         self.cause.get().copied().or_else(|| self.terms.over())
     }
 
+    /// Why its result cannot be that it succeeded, if that is so: nothing
+    /// may go on for it, or its deadline passed while its outputs were read.
+    pub fn spent(&self) -> Option<Cause> {
+        match self.over() {
+            None | Some(Cause::Deadline(_)) => {
+                let (at, state) = crate::exec::deadline(self.exec()?, self.started_at());
+                (crate::exec::now() >= at).then_some(Cause::Deadline(state))
+            }
+            c => c,
+        }
+    }
+
     /// The workload and attempt it runs.
     pub fn exec(&self) -> Option<&ExecutionRequest> {
         self.terms.exec.as_ref()
     }
 
-    /// Wait for its process. Once that has ended, what is left of the
-    /// session is killed and let go of; only then is its pid given back.
-    pub fn wait(&self, child: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
-        ended(child.id());
+    /// Wait for its process, `pid`. Once that has ended, what is left of the
+    /// session is killed. The process itself stays to be waited for: until
+    /// teardown does that, its number is nobody else's (ADR-081).
+    pub fn wait(&self, pid: u32) -> Exited {
+        let how = ended(pid);
         self.let_go();
-        child.wait()
+        how
     }
 
     /// Kill what is left of it and forget its pid.
     fn let_go(&self) {
-        let mut p = self.process();
-        if let Process::Running(_, kill) = &*p {
-            kill();
-        }
-        *p = Process::None;
+        let _ = self.ended.set(Instant::now());
+        let was = {
+            let mut p = self.process();
+            if let Process::Running(_, _, kill) = &*p {
+                kill();
+            }
+            std::mem::replace(&mut *p, Process::None)
+        };
+        // What it held may have to be waited for: not under the lock.
+        drop(was);
     }
 
-    /// Kills it if it has to end, again on every look until it is gone: a
-    /// process forked while the first kill was under way is found then.
-    fn look(&self) {
-        if let Process::Running(started, kill) = &*self.process()
+    /// Its process, unless another thread has it: that one is starting it,
+    /// and wakes the enforcer then, or is killing what is left of it.
+    fn try_process(&self) -> Option<MutexGuard<'_, Process>> {
+        match self.process.try_lock() {
+            Ok(p) => Some(p),
+            Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
+    /// Halts it if it has to end, and says whether [`kill`](Self::kill) has
+    /// to follow.
+    fn look(&self) -> bool {
+        if let Some(p) = self.try_process()
+            && let Process::Running(started, pid, _) = &*p
             && let Some(c) = self.cause.get().copied().or_else(|| self.terms.broken(*started, self.started_at()))
         {
             let _ = self.cause.set(c);
+            launcher::reap::halt(*pid);
+            return true;
+        }
+        false
+    }
+
+    /// Again after every look until it is gone: a process forked while the
+    /// first kill was under way is found then.
+    fn kill(&self) {
+        if let Some(p) = self.try_process()
+            && let Process::Running(_, _, kill) = &*p
+        {
             kill();
         }
     }
@@ -226,7 +288,8 @@ impl Enforcer {
     /// end it on time, so an error refuses the launch (I2).
     pub fn guard(self: &Arc<Self>, terms: Terms) -> std::io::Result<Guard> {
         let process = Mutex::new(Process::None);
-        let s = Arc::new(Session { terms, process, started_at: OnceLock::new(), cause: OnceLock::new() });
+        let (started_at, ended, cause) = Default::default();
+        let s = Arc::new(Session { terms, process, started_at, ended, cause });
         let mut w = self.watched();
         if !w.running {
             let me = self.clone();
@@ -256,13 +319,27 @@ impl Enforcer {
                 w.running = false;
                 return;
             }
-            let all = w.sessions.clone();
             w.look = false;
             drop(w);
-            for s in all {
-                if catch_unwind(AssertUnwindSafe(|| s.look())).is_err() {
+            let tried = |s: &Session, what: &dyn Fn() -> bool| {
+                catch_unwind(AssertUnwindSafe(what)).unwrap_or_else(|_| {
                     eprintln!("brokerd: checking session {} panicked", s.terms.session_id);
-                }
+                    false
+                })
+            };
+            // Finding all of a session's processes may take a while, so all
+            // that have to end are halted before the first is killed, and
+            // again between two kills: more may have to end by then.
+            let mut killed: Vec<Arc<Session>> = Vec::new();
+            loop {
+                let mut due = self.watched().sessions.clone();
+                due.retain(|s| tried(s, &|| s.look()));
+                let Some(s) = due.into_iter().find(|s| !killed.iter().any(|k| Arc::ptr_eq(k, s))) else { break };
+                tried(&s, &|| {
+                    s.kill();
+                    true
+                });
+                killed.push(s);
             }
             w = self.watched();
             w = self.wake.wait_timeout_while(w, TICK, |w| !w.look).unwrap_or_else(|p| p.into_inner()).0;
@@ -277,11 +354,12 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// Its process runs from now on, and `kill` ends all of it. Called where
-    /// it was launched, without waiting for anything first.
-    pub fn arm(&self, kill: impl Fn() + Send + 'static) {
+    /// Its process `pid`, which leads its group, runs from now on, and `kill`
+    /// ends all of it. Called where it was launched, without waiting for
+    /// anything first.
+    pub fn arm(&self, pid: u32, kill: impl Fn() + Send + 'static) {
         let _ = self.session.started_at.set(crate::exec::now());
-        *self.session.process() = Process::Running(Instant::now(), Box::new(kill));
+        *self.session.process() = Process::Running(Instant::now(), pid, Box::new(kill));
         self.enforcer.wake();
     }
 
@@ -322,16 +400,23 @@ impl Drop for Guard {
     }
 }
 
-/// Returns when child `pid` has ended, and leaves it to be waited for.
-fn ended(pid: u32) {
+/// How child `pid` ended, once it has. It is left to be waited for.
+fn ended(pid: u32) -> Exited {
     loop {
         // SAFETY: waitid(2) writes one siginfo_t, for which zero is valid.
-        let r = unsafe {
+        let (r, code, status) = unsafe {
             let mut i: libc::siginfo_t = std::mem::zeroed();
-            libc::waitid(libc::P_PID, pid as libc::id_t, &mut i, libc::WEXITED | libc::WNOWAIT)
+            let r = libc::waitid(libc::P_PID, pid as libc::id_t, &mut i, libc::WEXITED | libc::WNOWAIT);
+            (r, i.si_code, i.si_status())
         };
-        if r == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-            return;
+        match r {
+            0 if code == libc::CLD_EXITED => return Exited { code: Some(status), signal: None },
+            0 => return Exited { code: None, signal: Some(status) },
+            _ if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted => return Exited::default(),
+            _ => {}
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

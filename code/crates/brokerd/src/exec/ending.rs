@@ -2,6 +2,7 @@
 //! (ADR-050, ADR-063, ADR-068).
 
 use super::*;
+use crate::enforcer::Cause;
 
 /// How a `broker exec` session ended, once its loop is done (ADR-063): a
 /// revocation on record when the result is written decides it, even when the
@@ -24,8 +25,21 @@ pub struct Looks<'a> {
 }
 
 impl Ending {
+    /// Ended by the broker, for this cause.
+    pub fn by(&mut self, c: Cause) {
+        self.ended_by = Some(match c {
+            Cause::Deadline(state) => state,
+            Cause::LeaseLapsed => State::Expired,
+            _ => State::Cancelled,
+        });
+        self.revoked |= matches!(c, Cause::Revoked | Cause::Superseded);
+        self.superseded |= c == Cause::Superseded;
+        self.stopped |= c == Cause::Stopped;
+        self.lease_lapsed |= c == Cause::LeaseLapsed;
+    }
+
     /// Look once more. Returns whether that changed how the attempt ended.
-    fn look(&mut self, l: &Looks) -> bool {
+    fn look(&mut self, req: &ExecutionRequest, l: &Looks) -> bool {
         let before = (self.ended_by, self.revoked);
         (self.ended_by, self.revoked) = settle(self.ended_by, self.revoked, l.revoked);
         self.superseded = self.revoked && (self.superseded || (l.superseded)());
@@ -36,16 +50,23 @@ impl Ending {
         if self.ended_by.is_none() && (l.lapsed)() {
             (self.ended_by, self.lease_lapsed) = (Some(State::Expired), true);
         }
+        // Nor succeeded past its deadline (ADR-082).
+        let (at, state) = deadline(req, self.started_at);
+        if self.ended_by.is_none() && self.code == Some(0) && now() >= at {
+            self.ended_by = Some(state);
+        }
         before != (self.ended_by, self.revoked)
     }
 }
 
 /// End a `broker exec` session and `answer` its caller with what its
 /// `session.stop` row says (ADR-076). Nothing of the session runs any more
-/// (ADR-049) when its outputs are read. That may take long, so the last look
-/// for a revocation comes after it; as far as revocations are concerned it
-/// is one step with the row and the answer: whichever is on record first
-/// decides, and `answer` must not wait for the caller.
+/// (ADR-049) when its outputs are read. That may take long, so it goes on
+/// only while the attempt could still succeed and the daemon is not stopping
+/// (ADR-082), and the last look for a revocation comes after it; as far as
+/// revocations are concerned it is one step with the row and the answer:
+/// whichever is on record first decides, and `answer` must not wait for the
+/// caller.
 pub fn conclude(
     req: &ExecutionRequest,
     mut end: Ending,
@@ -55,17 +76,29 @@ pub fn conclude(
     exited: &crate::proto::Exited,
     answer: impl FnOnce(&ExecutionResult),
 ) {
-    running.kill_all();
+    running.kill_and_wait();
     (end.code, end.signal, end.usage) = running.ending(exited);
     end.copy = running.copy();
-    end.look(looks);
+    end.look(req, looks);
+    let session = running.guard.session();
+    let go_on = || session.spent().is_none() && !daemon.stopping();
     let (effective, executable) = (running.effective.clone(), running.executable.clone());
-    let judge = |end: &Ending| judge(req, end, effective.as_ref(), executable.as_ref());
-    let (mut res, mut staged) = judge(&end);
+    let judge = |end: &mut Ending| {
+        // Not read to the end: nor does it succeed, and nothing is read then.
+        let read = judge(req, end, effective.as_ref(), executable.as_ref(), &go_on);
+        read.unwrap_or_else(|| {
+            match session.spent() {
+                Some(c) => end.by(c),
+                None => end.unread = true,
+            }
+            judge(req, end, effective.as_ref(), executable.as_ref(), &|| true).expect("nothing stops it")
+        })
+    };
+    let (mut res, mut staged) = judge(&mut end);
     let (recorded, _one_step) = running.finish(daemon, exited, || {
         let one_step = crate::revocation::deciding();
-        if end.look(looks) {
-            (res, staged) = judge(&end);
+        if end.look(req, looks) {
+            (res, staged) = judge(&mut end);
         }
         publish(req, &mut res, staged.take());
         let row = serde_json::json!({
@@ -114,6 +147,8 @@ pub struct Ending {
     pub stopped: bool,
     /// Its scheduler's lease lapsed without renewal (ADR-071).
     pub lease_lapsed: bool,
+    /// The daemon stopped before it had read the outputs (ADR-082).
+    pub unread: bool,
     /// What its cgroup recorded, when it had aggregate limits (ADR-056).
     pub usage: Option<launcher::cgroup::Usage>,
     /// It ran on a copy of the workspace: what went in, and the session
@@ -139,7 +174,7 @@ pub fn result(
     effective: Option<&EffectivePolicy>,
     executable: Option<&execspec::evidence::Executable>,
 ) -> ExecutionResult {
-    let (mut res, staged) = judge(req, end, effective, executable);
+    let (mut res, staged) = judge(req, end, effective, executable, &|| true).expect("nothing stops it");
     publish(req, &mut res, staged);
     res
 }
@@ -147,12 +182,14 @@ pub fn result(
 /// The result: state from how it ended, and the declared outputs' digests
 /// (a missing, linked or non-regular output fails a run that exited 0). A
 /// succeeded run's outputs from a copy are staged, and not yet in place.
+/// `None` if `go_on` said no before they were read.
 fn judge(
     req: &ExecutionRequest,
     end: &Ending,
     effective: Option<&EffectivePolicy>,
     executable: Option<&execspec::evidence::Executable>,
-) -> (ExecutionResult, Option<launcher::guest::Staged>) {
+    go_on: &dyn Fn() -> bool,
+) -> Option<(ExecutionResult, Option<launcher::guest::Staged>)> {
     let failure = |reason, message: String| Some(Failure { reason, message });
     let (mut state, mut fail) = match end.ended_by {
         Some(State::Cancelled) if end.revoked && end.superseded => (
@@ -174,6 +211,10 @@ fn judge(
         Some(s @ (State::TimedOut | State::Expired)) => {
             (s, failure(FailureReason::Deadline, "the deadline passed".into()))
         }
+        _ if end.unread => (
+            State::Error,
+            failure(FailureReason::BrokerUnavailable, "brokerd stopped before it had read the outputs".into()),
+        ),
         _ => match (end.code, end.signal) {
             (Some(0), _) => (State::Succeeded, None),
             (Some(c), _) => (State::Failed, failure(FailureReason::NonzeroExit, format!("exited {c}"))),
@@ -192,14 +233,14 @@ fn judge(
         let all = match &end.copy {
             Some((_, dir)) => {
                 let paths: Vec<String> = req.outputs.iter().map(|o| o.path.clone()).collect();
-                launcher::guest::stage(dir, &ws, &paths).and_then(|s| {
-                    let digests = s.returned.iter().map(|p| sha256_file(p).map_err(|e| e.to_string())).collect();
+                launcher::guest::stage(dir, &ws, &paths, go_on).and_then(|s| {
+                    let digests = s.returned.iter().map(|p| sha256_file(p, go_on).map_err(|e| e.to_string())).collect();
                     staged = Some(s);
                     digests
                 })
             }
             None => (req.outputs.iter())
-                .map(|o| regular_file_in(&ws, &o.path).and_then(|p| sha256_file(&p).map_err(|e| e.to_string())))
+                .map(|o| regular_file_in(&ws, &o.path).and_then(|p| sha256_file(&p, go_on).map_err(|e| e.to_string())))
                 .collect::<Result<Vec<_>, String>>(),
         };
         match all {
@@ -211,6 +252,7 @@ fn judge(
                 };
                 outputs = req.outputs.iter().zip(digests).map(of).collect();
             }
+            Err(_) if !go_on() => return None,
             Err(e) => {
                 (state, staged) = (State::Failed, None);
                 fail = failure(FailureReason::OutputInvalid, e);
@@ -245,5 +287,37 @@ fn judge(
     };
     // Bound to what ran (ADR-060); on the stop row too.
     res.evidence_digest = Some(execspec::evidence::digest(req, &res));
-    (res, staged)
+    Some((res, staged))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ADR-082: a deadline counts until the result is on record, for an
+    /// attempt that would otherwise have succeeded.
+    #[test]
+    fn nothing_succeeds_past_its_deadline() {
+        let looked = |not_after: i64, wall: Option<u64>, code: i32| {
+            let mut req: ExecutionRequest = serde_json::from_value(serde_json::json!({
+                "version": "broker.exec/v1", "workspace_id": "ws", "workload_id": "wl", "attempt_id": "a1",
+                "argv": ["true"], "workspace": "/", "isolation": "broker", "outputs": [],
+                "policy_digest": execspec::policy_digest(b""), "not_after": not_after,
+            }))
+            .unwrap();
+            req.limits.wall_secs = wall;
+            let mut end = Ending { started_at: now() - 10, code: Some(code), ..Default::default() };
+            let no = || false;
+            let looks = Looks { revoked: &no, superseded: &no, stopped: &no, lapsed: &no };
+            let changed = end.look(&req, &looks);
+            assert_eq!(changed, end.ended_by.is_some());
+            end.ended_by
+        };
+        let later = now() + 600;
+        assert_eq!(looked(later, None, 0), None);
+        assert_eq!(looked(later, Some(300), 0), None);
+        assert_eq!(looked(now() - 1, None, 0), Some(State::Expired));
+        assert_eq!(looked(later, Some(5), 0), Some(State::TimedOut));
+        assert_eq!(looked(now() - 1, Some(5), 7), None, "it failed by itself");
+    }
 }

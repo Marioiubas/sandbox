@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/lifecycle, topic/fencing, topic/mcp, t
 status: proposal
 confidence: medium
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "A revocation, the end of a lease, a higher fence, a deadline or a cancelled caller now ends the pinned MCP servers that work for an attempt at once; only a normal end leaves a running call its 20 s, and no longer than the attempt's own authority. The next attempt of the workload starts only when they are gone. An attempt that is revoked, superseded, past its lease or past its deadline is granted no approval."
 related: ["[[ADR-038 MCP Server Sessions Share Agent Labels]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-078 Ends Do Not Wait for Other Work]]", "[[ADR-068 Attempt Fencing for Scheduled Workloads]]", "[[ADR-037 Step-Up Approvals as Built]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[MCP Guard]]", "[[MOC Decisions]]"]
 sources: []
@@ -35,7 +35,7 @@ The Chronos session found three things that outlived an attempt. All reproduce o
 
 1. **What ends an attempt ends its MCP servers.** A server's session is tied to the agent session it serves. The thread of [[ADR-078 Ends Do Not Wait for Other Work]] kills the server in the same look in which it kills the agent, for a revocation, a stop that could not be recorded, the end of the lease and a higher fence.
 2. **So do a deadline, a time limit, a cancellation and a caller that is gone.** The owner's rule is that only a normal end keeps the window, and these are not normal ends.
-3. **A normal end keeps the 20 s, and no more authority than the attempt had.** A call may finish after the agent's process has ended by itself. A revocation, the time the lease would have lapsed, a higher fence or `not_after` still ends it in that window. A lease that was given back counts until the time it was last extended to.
+3. **A normal end keeps the 20 s, and no more authority than the attempt had.** A call may finish after the agent's process has ended by itself. A revocation, the time the lease would have lapsed, a higher fence or `not_after` still ends it in that window. A lease that was given back counts until the time it was last extended to. The window ends after 20 s whatever the server does ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]; until then a server that did not read its input could prolong it).
 4. **The next attempt waits for the servers too.** A server holds its workload's slot (ADR-068) from before it starts until it is torn down. An attempt with a higher fence launches only when the older attempt and its servers are gone. A server is not started for an attempt that is already over.
 5. **An attempt that is over is granted no approval.** `broker approve` asks the enforcement thread's own question: was the attempt revoked since before its admission, stopped, superseded, or is it past its lease or its deadline? This also decides the open question for superseded attempts and lapsed leases: **refused**. A grant could only widen what an attempt may do that must do nothing any more. The same holds for a call held in the session of an MCP server that works for such an attempt.
 6. **The server's `session.stop` row says why** it was ended (`ended`), when it was ended this way.
@@ -87,6 +87,7 @@ None is weakened. [[ADR-038 MCP Server Sessions Share Agent Labels]] point 7 is 
 - extends:: [[ADR-071 Expiring Leases for Cross-Host Fencing]]
 - extends:: [[ADR-076 The Audit Record Decides What Is Revoked]]
 - extends:: [[ADR-078 Ends Do Not Wait for Other Work]]
+- extended by:: [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]
 
 ## Build log
 

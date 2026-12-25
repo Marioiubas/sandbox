@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -979,4 +979,17 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Also repaired:** two daemons could overlap on one state directory ([[ADR-079 One Daemon per State Directory]]); revoking the session of an MCP server by its id had no effect.
 - **Checked** on macOS only: 73 test binaries, 717 passed, 1 failed, 2 ignored. The failure was a limit in a new test on an overloaded machine; corrected, and its binary passes 7 of 7. Three clippy builds and fmt are clean. Seventeen deliberate breaks, all noticed; two only after their tests were strengthened. No latency change beyond the noise. Linux, KVM, cvc5 and CI have not run. No person has reviewed it.
 - **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
+- **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.
+
+### 2026-12-25: Killing waits for nothing, and nothing is read for an attempt that is over (ADR-081, ADR-082)
+
+- **Report.** The Chronos session tested `0c6b0cf` on Linux: T1 to T11 hold. It found T12 to T15, all four of which reproduce here on `0c6b0cf`.
+- **T12.** The thread that ends sessions on time waited for each killed session's cgroup to be empty. It now only sends signals, and the teardown waits ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]). On macOS the search for a session's processes had a similar, smaller effect on a busy machine; every session that has to end is now halted before the first search.
+- **T13.** Outputs, inputs and programs are read only while the attempt can still succeed and the daemon is not stopping ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]). A deadline now counts until the result is on record.
+- **T14.** A session's process is waited for as the last step of its teardown, so no signal reaches a stranger that got its number.
+- **T15.** The 20 s after a normal end are over after 20 s, whatever the MCP server does.
+- **Words corrected** in ADR-077, ADR-078, ADR-079 and ADR-080: the wait of `broker revoke`, the limit of 512 waiting threads, the list of revocations in memory, and what to do when an ending daemon does not end. The check in `m17_over` that inputs are still being hashed now holds in every build.
+- **Checked** on macOS only: 73 test binaries, 738 passed, 0 failed, 2 ignored; three clippy builds and fmt clean; fourteen deliberate breaks, all noticed, two only after their tests were strengthened. The Linux code was type-checked and not run. KVM, cvc5 and CI have not run. No person has reviewed it.
+- **Found on the way, not repaired:** nothing compares the `argv` that runs with the one the evidence names ([[Open Questions and Unverified Claims]]).
+- **Fuzzing hours.** `brokerd`, `launcher` and `microvm` changed, so the hours of the targets that reach them restart once this is merged. The running campaign was not touched.
 - **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.

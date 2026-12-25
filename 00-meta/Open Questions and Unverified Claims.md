@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, evidence/unverified]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "Every gap, source conflict and unverified claim from the report and research notes, each linked to the note that must carry the caveat."
 related: ["[[Landlock]]", "[[Filesystem Control and Rollback]]", "[[Audit Recorder and Event Schema]]", "[[EchoLeak M365 Copilot Exfiltration]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[Mythos Preview Evaluation Escape]]", "[[Broker Cedar Schema]]", "[[Tech Stack]]", "[[Netguard Ingress]]", "[[Measurement Gaps]]", "[[Macaroons and Biscuit]]", "[[July 2026 Artifactory Egress Incident]]", "[[ADR-041 Kernel Denials on the Audit Record]]"]
 sources: []
@@ -86,6 +86,9 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [x] Does `broker revoke --session` end the session of a pinned MCP server? **Resolved 2026-12-24:** it did not; it does now ([[ADR-078 Ends Do Not Wait for Other Work]]).
 - [x] Can two daemons overlap at shutdown? **Resolved 2026-12-24:** yes, and the old one's appends then failed. A lock now prevents it ([[ADR-079 One Daemon per State Directory]]).
 - [x] May an attempt that is superseded or past its lease still be granted an approval? **Resolved 2026-12-24:** no; it could, until now ([[ADR-080 What Is Left of an Attempt That Is Over]]).
+- [ ] Should the size of declared outputs be limited? An attempt with a distant deadline and no lease may still have its outputs read for as long as that lasts ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]], Limits).
+- [ ] The list of revocations and fences in memory grows for as long as the oldest open session lasts ([[ADR-078 Ends Do Not Wait for Other Work]], Limits). Whether that matters for a session of weeks has not been measured.
+- [ ] `broker exec` checks and records the executable of `execution.argv`, and `brokerd` runs the `argv` of the start request. The CLI sends the same in both; nothing compares them. Not repaired, reported to the owner on 2026-12-25 ([[ADR-060 Execution Evidence and Training Workloads]]).
 - [x] `broker doctor` did not count a revocation that is only in the daemon's memory. **Resolved 2026-12-24** ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
 
 ## Source conflicts

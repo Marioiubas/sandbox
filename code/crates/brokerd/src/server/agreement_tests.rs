@@ -132,6 +132,7 @@ impl Lab {
         let env = json!({"PATH": "/usr/bin:/bin"});
         let mut start = json!({"argv": ["sh", "-c", SCRIPT], "cwd": self.ws, "env": env});
         if let Some(r) = req {
+            start["argv"] = r["argv"].clone(); // as the CLI does
             start["execution"] = r;
         }
         let (client, conn) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -488,5 +489,8 @@ async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
 
 mod on_time;
 mod over;
+mod reaped;
+mod slow_kills;
 mod starts;
+mod unread;
 mod unrecorded;

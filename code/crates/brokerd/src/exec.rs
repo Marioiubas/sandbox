@@ -15,7 +15,6 @@ use execspec::{
 };
 use launcher::shim::{Rlimit, RlimitResource};
 use policy::PolicyFile;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// Why a request was not run.
@@ -28,6 +27,22 @@ pub struct Refusal {
 impl Refusal {
     pub fn new(reason: FailureReason, message: impl Into<String>) -> Self {
         Refusal { reason, message: message.into() }
+    }
+
+    /// An attempt that is over before it started.
+    pub fn of(c: crate::enforcer::Cause) -> Self {
+        use crate::enforcer::Cause;
+        let reason = match c {
+            Cause::Revoked => FailureReason::Revoked,
+            Cause::Superseded => FailureReason::Superseded,
+            Cause::LeaseLapsed => FailureReason::LeaseExpired,
+            Cause::Deadline(_) => FailureReason::Expired,
+            Cause::Stopped | Cause::Caller | Cause::Served => FailureReason::Cancelled,
+        };
+        match c {
+            Cause::LeaseLapsed => Refusal::new(reason, "the scheduler's lease lapsed before the launch"),
+            c => Refusal::new(reason, format!("over before it started: {}", c.why())),
+        }
     }
 }
 
@@ -98,27 +113,6 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
     }
 }
 
-fn sha256_file(p: &Path) -> std::io::Result<(String, u64)> {
-    let mut f = std::fs::File::open(p)?;
-    let mut h = Sha256::new();
-    let n = std::io::copy(&mut f, &mut h)?;
-    Ok((hex::encode(h.finalize()), n))
-}
-
-/// A regular file at `rel` below `ws`, reached without a symbolic link.
-fn regular_file_in(ws: &Path, rel: &str) -> Result<PathBuf, String> {
-    let p = ws.join(rel);
-    let real = p.canonicalize().map_err(|e| format!("{rel}: {e}"))?;
-    if !real.starts_with(ws) || real != p {
-        return Err(format!("{rel}: reached through a symbolic link"));
-    }
-    let m = std::fs::symlink_metadata(&real).map_err(|e| format!("{rel}: {e}"))?;
-    if !m.file_type().is_file() {
-        return Err(format!("{rel}: not a regular file"));
-    }
-    Ok(real)
-}
-
 /// Admit `req` to run in `cwd` (already canonical) at time `now`.
 /// The host policy's bytes and parsed form (an absent file is version 1
 /// with nothing granted).
@@ -172,6 +166,18 @@ pub fn admit_on(
     cwd: &Path,
     now: i64,
     tier: Option<Isolation>,
+) -> Result<Admitted, Refusal> {
+    admit_while(dirs, req, cwd, now, tier, &|| Ok(()))
+}
+
+/// The same, for as long as `ask` does not refuse it.
+pub fn admit_while(
+    dirs: &BrokerDirs,
+    req: &ExecutionRequest,
+    cwd: &Path,
+    now: i64,
+    tier: Option<Isolation>,
+    ask: Ask,
 ) -> Result<Admitted, Refusal> {
     execspec::validate(req, now).map_err(|e| Refusal::new(e.reason, e.message))?;
     not_revoked(dirs, req, now)?;
@@ -244,7 +250,7 @@ pub fn admit_on(
     }
     for a in &req.inputs {
         let p = regular_file_in(&ws, &a.path).map_err(|e| Refusal::new(FailureReason::InputMissing, e))?;
-        let (sha, _) = sha256_file(&p).map_err(|e| Refusal::new(FailureReason::InputMissing, e.to_string()))?;
+        let sha = read_under(ask, &p, FailureReason::InputMissing)?;
         if sha != a.sha256 {
             return Err(Refusal::new(FailureReason::InputMismatch, format!("{}: digest {sha}", a.path)));
         }
@@ -355,10 +361,14 @@ pub fn admit_on(
 /// `broker exec --plan` (ADR-055): admit `req` as a launch would, in its
 /// own workspace, and report the identity; nothing runs.
 pub fn plan(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64, tier: Option<Isolation>) -> execspec::ExecutionPlan {
+    let ask = || match self::now() < req.not_after {
+        true => Ok(()),
+        false => Err(Refusal::of(crate::enforcer::Cause::Deadline(State::Expired))),
+    };
     let admitted = Path::new(&req.workspace)
         .canonicalize()
         .map_err(|e| Refusal::new(FailureReason::WorkspaceInvalid, format!("workspace: {e}")))
-        .and_then(|cwd| admit_on(dirs, req, &cwd, now, tier));
+        .and_then(|cwd| admit_while(dirs, req, &cwd, now, tier, &ask));
     let (ok, failure, effective) = match admitted {
         Ok(a) => (true, None, Some(a.effective)),
         Err(r) => (false, Some(Failure { reason: r.reason, message: r.message }), None),
@@ -448,6 +458,9 @@ mod ending;
 pub use ending::{Ending, Looks, conclude, result, settle};
 
 pub mod identity;
+mod reading;
+pub use reading::Ask;
+use reading::{read_under, regular_file_in, sha256_file};
 pub mod tiers;
 
 #[cfg(test)]

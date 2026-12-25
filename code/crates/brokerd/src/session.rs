@@ -57,6 +57,7 @@ pub struct Daemon {
     pub workloads: Arc<crate::fence::slots::Slots>,
     /// Leases of running fenced attempts (ADR-071).
     pub leases: Arc<crate::lease::Leases>,
+    stopping: std::sync::atomic::AtomicBool,
     /// Ends sessions on time, whatever else the daemon does (ADR-078).
     pub enforcer: Arc<crate::enforcer::Enforcer>,
 }
@@ -77,6 +78,7 @@ impl Daemon {
             shim,
             sessions: Mutex::new(HashMap::new()),
             starting: Default::default(),
+            stopping: Default::default(),
             hash_cache: Mutex::new(HashMap::new()),
             jwks: Default::default(),
             logins: Default::default(),
@@ -233,13 +235,26 @@ impl Daemon {
         // session then enforces the narrowed copy of those bytes (ADR-050).
         let mut executable = None;
         let mut workload_slot = None;
+        // What ends the attempt also ends the reading that admits it.
+        let claimed = params.execution.as_ref().and_then(|r| r.capability.as_deref());
+        let chain = claimed.and_then(|c| crate::delegation::lookup(&self.dirs, c, crate::exec::now()).ok());
+        let held = chain.map(|c| c.chain.into_iter().chain([c.id]).collect()).unwrap_or_default();
+        let terms =
+            crate::enforcer::Terms::new(watch, id.as_str(), params.execution.clone(), held, self.leases.clone());
+        let ask = || match terms.over() {
+            Some(c) => Err(crate::exec::Refusal::of(c)),
+            None if self.stopping() => {
+                Err(crate::exec::Refusal::new(execspec::FailureReason::BrokerUnavailable, "brokerd is stopping"))
+            }
+            None => Ok(()),
+        };
         let (user_policy, narrowed) = match &params.execution {
             Some(req) => {
                 if params.profile.as_deref().is_some_and(|p| p != "default") || params.mode.is_some() {
                     return Err("broker exec runs in the default profile, in enforce mode".into());
                 }
                 let tier = crate::exec::tier_of(self.backend.as_ref());
-                let a = crate::exec::admit_on(&self.dirs, req, &cwd, crate::exec::now(), tier)?;
+                let a = crate::exec::admit_while(&self.dirs, req, &cwd, crate::exec::now(), tier, &ask)?;
                 // Consumed now (ADR-068); attempts it supersedes end, and
                 // this one launches only once they are torn down.
                 let slot = self.workloads.enter(&req.workspace_id, &req.workload_id, id.as_str());
@@ -258,7 +273,7 @@ impl Daemon {
                 if crate::exec::copy_in(req).is_none() {
                     let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
                     let path = params.env.get("PATH").map(String::as_str);
-                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd)?);
+                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd, &ask)?);
                 }
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }
@@ -308,8 +323,7 @@ impl Daemon {
         let lease = crate::lease::Held::of(self.clone(), params.execution.as_ref(), id.as_str());
         // Under a capability (ADR-057): it and its ancestors.
         let held = cap.map(|c| c.chain.iter().cloned().chain([c.id.clone()]).collect()).unwrap_or_default();
-        let terms =
-            crate::enforcer::Terms::new(watch, id.as_str(), params.execution.clone(), held, self.leases.clone());
+        let terms = terms.under(held);
         let started = match self.assemble_policy(id, &params, &cwd, &user.name, identity, narrowed) {
             // Approvals are bound to the governance the session enforces.
             Ok(a) if a.governance_digest != bound_governance => {
