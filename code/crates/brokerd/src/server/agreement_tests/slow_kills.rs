@@ -7,7 +7,7 @@ use super::*;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const BUSY: &str = "while [ ! -e over ]; do sleep 0.1; done";
+const BUSY: &str = "while [ ! -e over ] && [ -e ../ws ]; do sleep 0.1; done";
 
 /// Gives an attempt with a CPU time limit a cgroup that never gets empty.
 #[derive(Default)]

@@ -79,3 +79,35 @@ async fn a_daemon_that_does_not_serve_still_sweeps() {
     assert!(!left.exists(), "the leftover session was not swept");
     assert!(!lab.dirs.ctl_sock().exists());
 }
+
+/// The evidence names the request's command and environment, so a start that
+/// carries others runs nothing and spends no fence (ADR-083).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_runs_is_what_the_request_names() {
+    let lab = Lab::new();
+    let start = |argv: Value, env: Value| {
+        let mut req = lab.request("a1");
+        (req["env"], req["fence"]) = (json!({"SEED": "1"}), json!(9));
+        let params = json!({"argv": argv, "cwd": lab.ws, "env": env, "execution": req});
+        let null = || std::fs::File::options().read(true).write(true).open("/dev/null").unwrap().into();
+        lab.server.daemon.start(serde_json::from_value(params).unwrap(), vec![null(), null(), null()])
+    };
+    let argv = json!(["sh", "-c", SCRIPT]);
+    let path = "/usr/bin:/bin";
+    for (argv, env, says) in [
+        (json!(["sh", "-c", "exit 0"]), json!({"SEED": "1"}), "command"),
+        (json!(["bash", "-c", SCRIPT]), json!({"SEED": "1"}), "command"),
+        (argv.clone(), json!({"SEED": "2", "PATH": path}), "SEED"),
+        (argv.clone(), json!({"PATH": path}), "SEED"),
+        (argv.clone(), json!({"SEED": "1", "LANG": "C"}), "LANG"),
+    ] {
+        let Err(f) = start(argv, env).await else { panic!("it ran, and the evidence would name another ({says})") };
+        assert_eq!(f.exec_reason, Some(execspec::FailureReason::InvalidRequest));
+        assert!(f.message.contains(says), "{}", f.message);
+    }
+    assert!(lab.rows(&[EventKind::SessionStart]).is_empty(), "nothing ran");
+    // The fence is still free, and the same pair as the CLI sends it runs.
+    let ran = start(argv, json!({"SEED": "1", "PATH": path})).await;
+    assert!(ran.is_ok(), "{:?}", ran.err().map(|f| f.message));
+    assert_eq!(lab.rows(&[EventKind::SessionStart]).len(), 1);
+}

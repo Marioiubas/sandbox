@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/audit, invariant/i9, milestone/m4]
 status: built
 confidence: medium
 created: 2026-09-30
-updated: 2026-10-01
+updated: 2026-12-25
 summary: "On macOS every Seatbelt deny rule carries the tag `broker:<session>`; brokerd streams the kernel's own reports (pid 0, Sandbox.kext) from the unified log and writes one attributed `kernel.denied` row (reason `sandbox_denied`) per process, operation and target, capped at 500 per session; the shim's launch checks are recorded and flagged. A record, not a control. Linux Landlock denials remain unrecorded (residual); Linux seccomp denials are recorded since ADR-043."
 related: ["[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Sandbox Launcher]]", "[[Audit Recorder and Event Schema]]", "[[Conformance Probe Matrix]]", "[[ADR-028 M2 Plan Items Built Differently or Deferred]]", "[[ADR-023 OCSF and OTLP Export as Built]]", "[[ADR-043 Seccomp Denials Recorded via User Notification]]", "[[MOC Decisions]]"]
 sources: []
@@ -33,6 +33,7 @@ built (2026-09-30, M4), macOS only.
 2. At launch brokerd starts `/usr/bin/log stream --style ndjson` with a predicate for `processID == 0`, `processImagePath == "/kernel"`, `senderImagePath` = the Sandbox.kext binary and the session tag, and checks the same fields again per line. **Found while building:** a user process whose binary is named `Sandbox` logs with `sender == "Sandbox"`, so the first predicate accepted forged reports; the kernel-only check rejects them (unit test `only_the_kernels_reports_are_taken`).
 3. Each new (process name, operation, target) becomes one `kernel.denied` row, reason `sandbox_denied`, attributed like every row (session, end user, groups, agent, sandbox); at most 500 per session, then one `suppressed` row. The shim's launch checks are recorded too and flagged `launch_check` (advisory: a process can take any name), deduplicated per pid so they never hide the agent's own attempt.
 4. Rows are after the fact, not write-ahead: the kernel already refused. The launch waits (at most 2 s, about 10 ms measured) for `log stream` to print its header, so the agent's first denials are not lost to a stream that is not yet live; the test requires the shim's checks, the first thing a session does, to be on the record. A collector that cannot start records nothing and never fails a launch; the collector stops 2 s after teardown.
+5. **It ends with brokerd (2026-12-25).** macOS has no parent-death signal, and `log stream` would notice a closed pipe only at its next report, which for a session that is over never comes. So a shell holds it and waits on a pipe that only brokerd has the other end of. However brokerd goes, SIGKILL included, the kernel closes the pipe and the shell ends `log stream`.
 
 ## Alternatives considered
 
@@ -68,3 +69,4 @@ Strengthens I9. Weakens none.
 
 - 2026-10-01: `broker doctor` says what is recorded on this host: on macOS kernel denials are recorded on each session's audit log (best effort, capped); on Linux they are enforced but not recorded on the broker's log, and from Landlock ABI 7 reach the host's audit log when the host has audit enabled (`m4_doctor`).
 - 2026-10-01: the Linux seccomp part of the residual is closed by [[ADR-043 Seccomp Denials Recorded via User Notification]]: the deny filter returns `USER_NOTIF`, brokerd answers EPERM and writes `kernel.denied` rows with layer `seccomp` through the same 500-row cap and attribution (`code/crates/brokerd/src/kernel_denials/seccomp.rs`, `Collector::attach_seccomp`); Landlock and mount denials on Linux remain unrecorded on the broker's chain. `broker doctor` now says so on Linux.
+- 2026-12-25: `log stream` no longer outlives a `brokerd` that is killed (Decision 5). Before, one was left for each session, and hundreds had gathered on a machine that runs the tests; they held no secret and enforced nothing. Test: `m4_kernel_denials::nothing_goes_on_reading_the_log_for_a_session_that_is_over`, for a session that ends and for a SIGKILL; with the shell not waiting for brokerd it fails.

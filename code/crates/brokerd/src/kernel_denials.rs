@@ -141,6 +141,13 @@ impl Recording {
     }
 }
 
+/// Runs `log stream` with the arguments it is given for as long as somebody
+/// holds the other end of its stdin. The kernel closes that when brokerd is
+/// gone, however it went: macOS has no parent-death signal, and `log` itself
+/// would only notice at the next report, which for a session that is over
+/// never comes (ADR-041).
+const WHILE_BROKERD_LIVES: &str = "/usr/bin/log stream \"$@\" & read -r _; kill $!; wait";
+
 /// The unified-log stream for one session (macOS), or the session's
 /// seccomp listener (Linux, ADR-043), stopped at teardown.
 pub struct Collector {
@@ -162,12 +169,15 @@ impl Collector {
         }
         let Some(mut rec) = Recording::new(base) else { return inert };
         let predicate = predicate(rec.tag());
-        let spawned = tokio::process::Command::new("/usr/bin/log")
-            .args(["stream", "--style", "ndjson", "--level", "default", "--predicate", &predicate])
-            .stdin(std::process::Stdio::null())
+        // Not killed on drop: that would end the shell alone. Dropping the
+        // child closes its stdin, which ends both.
+        let spawned = tokio::process::Command::new("/bin/sh")
+            .args(["-c", WHILE_BROKERD_LIVES, "sh"])
+            .args(["--style", "ndjson", "--level", "default", "--predicate", &predicate])
+            .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
-            .kill_on_drop(true)
+            .process_group(0)
             .spawn();
         let Ok(mut child) = spawned else { return inert };
         let Some(out) = child.stdout.take() else { return inert };
@@ -212,7 +222,12 @@ impl Collector {
         let (Some(mut child), Some(reader)) = (self.child.take(), self.reader.take()) else { return };
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let _ = child.kill().await;
+            if let Some(group) = child.id() {
+                // SAFETY: plain killpg(2) of the group this child leads; it
+                // was not waited for, so its number is still its own.
+                unsafe { libc::killpg(group as i32, libc::SIGKILL) };
+            }
+            let _ = child.wait().await;
             reader.abort();
         });
     }

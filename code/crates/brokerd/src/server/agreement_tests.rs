@@ -16,7 +16,7 @@ use execspec::{ExecutionResult, FailureReason, State};
 use std::path::PathBuf;
 use std::process::Command;
 
-const SCRIPT: &str = "while [ ! -e go ]; do sleep 0.02; done; echo done > out";
+const SCRIPT: &str = "while [ ! -e go ] && [ -e ../ws ]; do sleep 0.02; done; echo done > out";
 
 /// Runs the command as it is: these tests are about the daemon's record.
 struct Unconfined;

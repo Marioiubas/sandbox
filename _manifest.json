@@ -3901,7 +3901,8 @@
       "ADR-077 Revoking Stops Work the Log Cannot Record",
       "ADR-078 Ends Do Not Wait for Other Work",
       "ADR-079 One Daemon per State Directory",
-      "ADR-080 What Is Left of an Attempt That Is Over"
+      "ADR-080 What Is Left of an Attempt That Is Over",
+      "ADR-083 What Runs Is What the Request Names"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5091,7 +5092,8 @@
       "ADR-058 Restrictive Policy Composition",
       "I2 Fail-Closed Launch",
       "I9 Hash-Chained Audit Outside the Sandbox",
-      "MOC Decisions"
+      "MOC Decisions",
+      "ADR-083 What Runs Is What the Request Names"
     ],
     "source_hints": "Noetform Boundary roadmap Phase 5 (owner-authorized 2026-12-20); tests listed in the ADR.",
     "aliases": [
@@ -5755,6 +5757,26 @@
       "T13",
       "sparse outputs",
       "interruptible hashing"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-083 What Runs Is What the Request Names.md",
+    "title": "ADR-083 What Runs Is What the Request Names",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A start of `broker exec` carries a command and an environment beside its request. brokerd ran the first and hashed, recorded and attested the second, and compared nothing. A start whose command or environment is not the one its request names is now refused with `invalid_request`; only `PATH` may be added.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-060 Execution Evidence and Training Workloads",
+      "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-083",
+      "argv agreement"
     ],
     "sources": []
   }

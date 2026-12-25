@@ -471,6 +471,7 @@ pub use ending::{Ending, Looks, conclude, result, settle};
 
 pub mod identity;
 mod reading;
+pub mod same;
 pub use reading::Ask;
 use reading::{read_under, regular_file_in, sha256_file};
 pub mod tiers;
