@@ -1061,3 +1061,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Measured:** a running session ended 0.5 s and 1.0 s after the file changed (two measurements, a debug build).
 - **Fuzzing hours.** `policy` and `brokerd` changed, so the hours of the targets that reach them restart once this is merged. There is one more target, 37 in all. The running campaign was not touched.
 - **Next.** A draft pull request and its CI. The owner decides about the merge.
+
+### 2026-12-25: Phase 21, a witness that knows whose log it is
+
+- **Built** ([[ADR-087 A Witness Knows Whose Log It Is]]). `broker witness` runs on another machine and follows the audit logs of the hosts its operator enrols. A log that was replaced, shortened or rewritten contradicts what was witnessed. That is remembered for good, and receipts from that host are then refused. `broker receipt verify --witnessed DIR --host NAME` says whose log has a receipt, and by when.
+- **Not built:** signatures. G-CRYPTO is not decided. The ADR writes down what a signature would have to cover and proposes that the witness signs tree heads, and that no host has a key.
+- **The owner decided** that approval by several people is not built now ([[ADR-086 Fleet Revocation and Editions of Managed Files]]).
+- **An AI review** found nine faults: one high, three medium and five low. Eight are repaired; the ninth is only suspected and is written down as a limit. The worst: `receipt verify` dropped the witness without a word when `--audit` was given too. Every combination of these options is now either checked as asked or refused.
+- **Checked** on macOS 26.5.2: 80 test binaries, 822 passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean. 21 deliberate breaks of the new code, all noticed; one of them first showed a missing test, which was added. The fuzz target `witness_log` ran for 60 s without a crash. The Linux code was type-checked and not run here; gVisor, KVM and cvc5 were not run. No person has reviewed it.
+- **Fuzzing hours.** `execspec` changed, so the hours of the targets that reach it restart once this is merged. There is one more target, 38 in all. The running campaign was not touched.
+- **Next.** A draft pull request and its CI. The owner decides about the merge.

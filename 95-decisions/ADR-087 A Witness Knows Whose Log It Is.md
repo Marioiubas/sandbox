@@ -82,9 +82,11 @@ For the owner and AegisQ, before G-CRYPTO is decided. Nothing of this is built.
 
 ## Tests
 
-- `m21_witness` (2, end to end), `execspec::witness::tests` (7, with a property test: every rewrite of a witnessed row is noticed), `broker-cli` `cmd::witness::tests` (4).
+- `m21_witness` (3, end to end), `execspec::witness::tests` (9, with a property test: every rewrite of a witnessed row is noticed), `broker-cli` `cmd::witness::tests` (5) and `cmd::receipt::tests` (1).
 - The fuzz target `witness_log`.
 
 ## Build log
 
 - 2026-12-25: built on branch `phase21-witness`.
+- 2026-12-25: an AI review found nine faults; eight are repaired and the ninth, which is only suspected, is a limit above (loss of power on macOS). The worst: `receipt verify --witnessed D --host H --audit L` dropped the first two options without a word and checked only the log it was given, because clap waives a required option that conflicts with one that is present.
+- 2026-12-25: checked on macOS 26.5.2 at `afa917e`: 80 test binaries, 822 passed, 0 failed, 2 ignored; `witness_log` ran 2,744,878 times in 60 s without a crash; 21 deliberate breaks, all noticed. One of them showed first that no test failed when lines were allowed after a contradiction; that test was added. The Linux code was type-checked and not run here.
