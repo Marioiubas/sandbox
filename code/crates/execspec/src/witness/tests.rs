@@ -111,11 +111,26 @@ fn a_file_nobody_could_have_written_is_refused() {
         a.replace("witness/v1", "witness/v2") + "\n",
         a.replace("\"size\":3", "\"size\":0") + "\n",
     ];
-    bad.push(format!("{}\n{b}\n", b.replace("\"at\":20", "\"at\":20,\"contradiction\":\"rewritten\"")));
+    // The end, and then a line that would extend it.
+    let end = b.replace(
+        &format!("{}\"}}", w.known().root),
+        &format!("{}\",\"contradiction\":\"rewritten\"}}", w.known().root),
+    );
+    Witnessed::parse(format!("{a}\n{end}\n").as_bytes()).unwrap();
+    bad.push(format!("{a}\n{end}\n{b}\n"));
     for x in bad {
         assert!(Witnessed::parse(x.as_bytes()).is_err(), "{x}");
     }
     assert_eq!(Witnessed::parse(good.as_bytes()).unwrap(), w);
+}
+
+#[test]
+fn the_documented_example_is_a_witness_file() {
+    let doc = include_bytes!("../../../../docs/contracts/witness-v1/build-1.witness");
+    let w = Witnessed::parse(doc).unwrap();
+    assert_eq!((w.host(), w.known().size), ("build-1", 164));
+    assert_eq!(w.contradiction().unwrap().0, Contradiction::RolledBack);
+    assert_eq!(w.to_bytes(), doc);
 }
 
 #[test]

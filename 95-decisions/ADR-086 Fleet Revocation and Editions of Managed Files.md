@@ -55,14 +55,14 @@ The roadmap says that this phase depends on authenticated remote principals. Rev
 
 - **Administrators of the machine** can replace the list, remove it, or remove the audit log. Governance with `require.revocations` turns a missing list into a refusal, but governance itself can be removed by the same people.
 - **Not signed.** A host cannot tell who wrote the file, only that root installed it (G-CRYPTO).
-- **The memory of editions is the user's audit log.** The user who owns it can delete it. Then an older list is accepted again, if someone with root installs one.
+- **The memory of editions is the user's audit log.** The user who owns it can delete it. Then an older list is accepted again, if someone with root installs one. A witness notices the deletion ([[ADR-087 A Witness Knows Whose Log It Is]]).
 - **A new issuer** starts its serials afresh.
 - **Not at the same moment everywhere.** Device management decides when a host gets the file. After that it takes about a second, and the time to end the processes.
 - **The clock of the host** decides about `valid_until`. When that time passes, nothing new starts; what runs is not ended.
 - **An entry works while it is listed.** Take it out in the next edition, and that workload may start again. A session that ran while it was listed ends in any case.
 - **A misspelt id or subject matches nothing**, and nothing warns about it.
 - **`principal` needs a verified identity.** A session of a user who is only logged in to the machine has none, so it is not matched. Require a login if that matters.
-- **Approval by several people is not part of this**, and neither is approval from another machine. The control socket knows one party, the host's user. One way would be that `brokerd` itself asks each approver to sign in at the identity provider, for that one approval. The owner has to decide whether to build that.
+- **Approval by several people is not part of this**, and neither is approval from another machine. The control socket knows one party, the host's user. One way would be that `brokerd` itself asks each approver to sign in at the identity provider, for that one approval. The owner decided on 2026-12-25 not to build it now.
 - **Misuse of authority held** is not prevented, only ended when someone lists it ([[Threat Model Non-Goals]]).
 
 ## Invariants

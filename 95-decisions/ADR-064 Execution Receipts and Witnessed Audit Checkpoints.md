@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/audit, topic/evidence, invariant/i9, m
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-25
 summary: "Roadmap Phase 9. A request may carry a verifier's challenge (feature exec_receipt/v1), chained on its session.start row. broker exec --receipt writes a broker.receipt/v1 that binds the result, the challenge and the session's chained session.stop row (noetform.digest/v1, domain exec-receipt). broker receipt verify checks every chained field against the log. broker audit checkpoint prints the chain head as a broker.checkpoint/v1 line for a witness to keep off the host, and audit verify --witness detects a rewritten-and-rechained or rolled-back log that plain verification passes. Nothing is signed: authentication is a deferred slot until G-CRYPTO, and a receipt claiming a signature is refused. Sustained fuzzing and conformance campaigns run on ComputeMesh and produce evidence records, not verdicts. No external review exists; a scope and package are prepared."
 related: ["[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-053 Evidence Export for Product Consoles]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Audit Recorder and Event Schema]]", "[[M4 Release-Gate Evidence Matrix]]", "[[External Security Review Package]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
 sources: []
@@ -136,3 +136,4 @@ No invariant is weakened.
   - **Docs:** `code/docs/contracts/receipt-v1/README.md` (including the owner questions for AegisQ, CodeProof and IntelligenceOS), the "Evidence and its limits" section of `code/docs/threat-model.md`, and `code/eval/campaigns/README.md`.
 - 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.
 - 2026-12-21: the limit "verifying an anchor needs the log" is addressed by [[ADR-067 Merkle Proofs over the Audit Log]]: tree heads, inclusion proofs (`broker receipt prove`, `receipt verify --proof --tree-heads`) and consistency proofs. Checkpoints are unchanged.
+- 2026-12-25: a program keeps the witness's record and says which host a receipt belongs to ([[ADR-087 A Witness Knows Whose Log It Is]]). Receipts themselves are unchanged and still unsigned.

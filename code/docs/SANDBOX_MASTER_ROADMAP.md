@@ -66,8 +66,8 @@ These are proposals. None is approved for release, and each states what it depen
 | 16 | Cross-authority policy conformance: synthetic fixtures for deny precedence, obligations and unavailable authorities. Real transformation enforcement stays gated. | P0 | AegisQ, IntelligenceOS and CodeProof joint review |
 | 17 | Continuous adversarial assurance: 24 h fuzzing, Chronos counterexamples, and CodeProof regression evidence. | P0 | Owner-authorized isolated compute |
 | 18 | Hard isolation backend: a research prototype comparing an established microVM with gVisor, behind `broker.exec/v1`, with no silent downgrade. | P0 | Linux KVM hosts |
-| 20 | Fleet governance and revocation. Revocation and rollback protection built, waiting for the owner's merge ([ADR-086](../../95-decisions/ADR-086%20Fleet%20Revocation%20and%20Editions%20of%20Managed%20Files.md)). Approval by several people is not built. | P1 | Authenticated remote principals, for that last part |
-| 21 | Authenticated execution evidence. | P1 | G-CRYPTO |
+| 20 | Fleet governance and revocation. Revocation and rollback protection built, waiting for the owner's merge ([ADR-086](../../95-decisions/ADR-086%20Fleet%20Revocation%20and%20Editions%20of%20Managed%20Files.md)). Approval by several people is not built, by the owner's decision (2026-12-25). | P1 | Authenticated remote principals, for that last part |
+| 21 | Authenticated execution evidence. The part that needs no signature is built, waiting for the owner's merge: a witness that knows which host a receipt belongs to ([ADR-087](../../95-decisions/ADR-087%20A%20Witness%20Knows%20Whose%20Log%20It%20Is.md)). Signing is not built; the ADR says what it would have to cover. | P1 | G-CRYPTO, for signing |
 | 22 | Accelerator isolation (research only). | P2 | Constellation; physical validation; independent review |
 | 23 | Enterprise release qualification. | P1 | The external review, signing and the owner |
 
