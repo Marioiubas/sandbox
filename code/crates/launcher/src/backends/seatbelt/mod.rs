@@ -1,5 +1,6 @@
 //! `macos-seatbelt`: generated SBPL applied with `/usr/bin/sandbox-exec`.
 
+pub mod kernel_values;
 pub mod sbpl;
 
 use crate::backends::spawn::spawn_with_status;
