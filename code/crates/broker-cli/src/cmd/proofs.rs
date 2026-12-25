@@ -220,14 +220,23 @@ fn event(p: &Proved) -> anyhow::Result<AuditEvent> {
     Ok(serde_json::from_value(v)?)
 }
 
-/// `broker receipt verify FILE --proof P --tree-heads W`: without the log.
-/// Returns the receipt and the witnessed head it was checked against.
+/// Whether the witness file has the head `p` proves its rows against.
+pub fn in_heads(file: &Path, p: &Inclusion) -> anyhow::Result<()> {
+    if !heads(file)?.iter().any(|h| h.same(&p.genesis, p.size, &p.root)) {
+        anyhow::bail!("the proof's tree head (size {}) is not in the witness file", p.size);
+    }
+    Ok(())
+}
+
+/// `broker receipt verify FILE --proof P`: without the log. `witnessed` says
+/// whether the proof's tree head was. Returns the receipt and that head's
+/// size.
 pub fn verify_offline(
     file: &Path,
     challenge: Option<&str>,
     proof: &Path,
-    file_heads: &Path,
-) -> anyhow::Result<(Receipt, TreeHead)> {
+    witnessed: impl FnOnce(&Inclusion) -> anyhow::Result<()>,
+) -> anyhow::Result<(Receipt, u64)> {
     let r = Receipt::parse(&std::fs::read(file)?).map_err(invalid)?;
     if let Some(c) = challenge
         && r.challenge.as_deref() != Some(c)
@@ -238,9 +247,7 @@ pub fn verify_offline(
     if p.genesis != r.anchor.genesis {
         anyhow::bail!("the proof is for another audit log");
     }
-    let Some(head) = heads(file_heads)?.into_iter().find(|h| h.same(&p.genesis, p.size, &p.root)) else {
-        anyhow::bail!("the proof's tree head (size {}) is not in the witness file", p.size);
-    };
+    witnessed(&p)?;
     let rows = p.verify().map_err(invalid)?;
     let sid = r.result.session_id.as_deref().unwrap_or_default();
     let anchor = u64::try_from(r.anchor.seq)?;
@@ -261,5 +268,5 @@ pub fn verify_offline(
     }
     let start_ev = start_ev.ok_or_else(|| anyhow::anyhow!("the proof does not carry session {sid}'s start row"))?;
     compare(&r, &start_ev, &stop_ev)?;
-    Ok((r, head))
+    Ok((r, p.size))
 }

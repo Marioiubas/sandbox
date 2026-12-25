@@ -23,6 +23,7 @@ pub mod shadow;
 pub mod suggest;
 pub mod term;
 pub mod why;
+pub mod witness;
 
 /// Exit code when the broker itself refuses or fails (not the agent's code).
 pub const EXIT_BROKER: i32 = 125;

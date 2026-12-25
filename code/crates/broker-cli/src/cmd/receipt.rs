@@ -34,11 +34,17 @@ pub enum ReceiptCmd {
         #[arg(long)]
         audit: Option<PathBuf>,
         /// Check without the log: a `broker receipt prove` file (ADR-067).
-        #[arg(long, requires = "tree_heads", conflicts_with_all = ["witness", "audit"])]
+        #[arg(long, requires = "heads", conflicts_with_all = ["witness", "audit"])]
         proof: Option<PathBuf>,
         /// Tree heads kept off the host (`broker audit tree-head` lines).
-        #[arg(long, requires = "proof")]
+        #[arg(long, requires = "proof", group = "heads")]
         tree_heads: Option<PathBuf>,
+        /// What this machine witnessed (the `--dir` of `broker witness`,
+        /// ADR-087); then `--host` says whose log it must be in.
+        #[arg(long, requires_all = ["proof", "host"], group = "heads")]
+        witnessed: Option<PathBuf>,
+        #[arg(long, requires = "witnessed")]
+        host: Option<String>,
     },
     /// Prove a receipt's session rows against a tree head (ADR-067), for a
     /// verifier who holds the head but not the log.
@@ -52,8 +58,8 @@ pub enum ReceiptCmd {
 
 pub fn run(cmd: ReceiptCmd) -> i32 {
     match cmd {
-        ReceiptCmd::Verify { file, challenge, proof: Some(p), tree_heads: Some(t), .. } => {
-            verify_proved(file, challenge, p, t)
+        ReceiptCmd::Verify { file, challenge, proof: Some(p), tree_heads, witnessed, host, .. } => {
+            verify_proved(&file, challenge.as_deref(), &p, tree_heads, witnessed.zip(host))
         }
         ReceiptCmd::Verify { file, challenge, witness, audit, .. } => verify(file, challenge, witness, audit),
         ReceiptCmd::Prove { file, size } => super::proofs::prove(file, size, None),
@@ -242,12 +248,52 @@ fn summary(r: &Receipt) {
     );
 }
 
-/// `broker receipt verify --proof --tree-heads`: without the log.
-fn verify_proved(file: PathBuf, challenge: Option<String>, proof: PathBuf, heads: PathBuf) -> i32 {
-    match super::proofs::verify_offline(&file, challenge.as_deref(), &proof, &heads) {
-        Ok((r, head)) => {
+/// In the log this machine knows as `host`'s, and that log never
+/// contradicted itself: when the anchor was seen there, in words.
+fn seen_on(dir: &Path, host: &str, file: &Path, challenge: Option<&str>, proof: &Path) -> anyhow::Result<Seen> {
+    use super::witness::{load, when};
+    let w = load(dir, host)?;
+    if let Some((c, at)) = w.contradiction() {
+        anyhow::bail!("{host} contradicted what was witnessed: {} (seen {})", c.says(), when(at));
+    }
+    let (r, size) = super::proofs::verify_offline(file, challenge, proof, |p| {
+        anyhow::ensure!(w.has(&p.genesis, p.size, &p.root), "no tree head of size {} was witnessed on {host}", p.size);
+        Ok(())
+    })?;
+    let seen = w.window(u64::try_from(r.anchor.seq)?).ok_or_else(|| anyhow::anyhow!("nobody saw the anchor"))?;
+    let before = seen.not_shown_at.map(|t| format!(", and not yet at {}", when(t))).unwrap_or_default();
+    Ok((
+        r,
+        size,
+        format!("recorded by {host}: its log had the anchor at {}{before} (this machine's clock)", when(seen.shown_at)),
+    ))
+}
+
+type Seen = (Receipt, u64, String);
+
+/// `broker receipt verify --proof`: without the log.
+fn verify_proved(
+    file: &Path,
+    challenge: Option<&str>,
+    proof: &Path,
+    heads: Option<PathBuf>,
+    witnessed: Option<(PathBuf, String)>,
+) -> i32 {
+    let checked = match (heads, witnessed) {
+        (None, Some((dir, host))) => seen_on(&dir, &host, file, challenge, proof),
+        (Some(heads), None) => {
+            super::proofs::verify_offline(file, challenge, proof, |p| super::proofs::in_heads(&heads, p))
+                .map(|(r, size)| (r, size, String::new()))
+        }
+        _ => Err(anyhow::anyhow!("a proof needs either --tree-heads or --witnessed with --host")),
+    };
+    match checked {
+        Ok((r, size, seen)) => {
             summary(&r);
-            println!("witnessed: the anchor is in the witnessed tree of size {} (checked without the log)", head.size);
+            println!("witnessed: the anchor is in the witnessed tree of size {size} (checked without the log)");
+            if !seen.is_empty() {
+                println!("{seen}");
+            }
             if r.challenge.is_none() {
                 println!("no challenge: this receipt is not bound to any one verifier's request");
             }
