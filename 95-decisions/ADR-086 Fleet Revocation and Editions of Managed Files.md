@@ -4,7 +4,7 @@ aliases: ["ADR-086", "Phase 20 fleet governance", "fleet revocation", "broker.re
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/policy, topic/audit, topic/identity, invariant/i2, invariant/i3, invariant/i5, invariant/i9]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-25
 updated: 2026-12-25
@@ -21,7 +21,7 @@ code: ["code/crates/policy/src/fleet.rs", "code/crates/brokerd/src/fleet.rs", "c
 
 ## Status
 
-Built on branch `phase20-fleet` (roadmap Phase 20). Reviewed by an AI agent. No person has reviewed it.
+Built (roadmap Phase 20); merged with PR 30 (`b986a7a`, 2026-12-25) on the owner's word. AI agents wrote and reviewed it. No person has reviewed it.
 
 ## Context
 
@@ -81,3 +81,4 @@ The roadmap says that this phase depends on authenticated remote principals. Rev
 
 - 2026-12-25: built on branch `phase20-fleet`. On macOS 26.5.2 a running session ended 0.5 s and 1.0 s after the file changed (two measurements, a debug build).
 - 2026-12-25: an AI agent reviewed the first version and found ten faults, all repaired. The two that mattered most: a start that governance or a missing list refuses had already taken its workload's fence and so ended the running attempt; and a new list past its `valid_until` ended what it named. Each has a test now. A second round found the repairs good and six small points. Five are repaired; the sixth concerned audit rows of an earlier, unpublished version of this branch.
+- 2026-12-25: merged (PR 30, `b986a7a`) on the owner's word, with CI green on macOS and Linux at `00c5bc8`.

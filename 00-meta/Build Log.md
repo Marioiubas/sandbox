@@ -1064,6 +1064,7 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 
 ### 2026-12-25: Phase 21, a witness that knows whose log it is
 
+- **Merged.** [PR 30](https://github.com/Marioiubas/sandbox/pull/30) as `b986a7a`, on the owner's word and with CI green at `00c5bc8`. [[ADR-086 Fleet Revocation and Editions of Managed Files]] is built.
 - **Built** ([[ADR-087 A Witness Knows Whose Log It Is]]). `broker witness` runs on another machine and follows the audit logs of the hosts its operator enrols. A log that was replaced, shortened or rewritten contradicts what was witnessed. That is remembered for good, and receipts from that host are then refused. `broker receipt verify --witnessed DIR --host NAME` says whose log has a receipt, and by when.
 - **Not built:** signatures. G-CRYPTO is not decided. The ADR writes down what a signature would have to cover and proposes that the witness signs tree heads, and that no host has a key.
 - **The owner decided** that approval by several people is not built now ([[ADR-086 Fleet Revocation and Editions of Managed Files]]).
