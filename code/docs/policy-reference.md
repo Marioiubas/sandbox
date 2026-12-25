@@ -28,7 +28,8 @@ allow_addr_classes = ["private"]  # needed to reach a non-public address
 
 [filesystem]
 write = ["~/scratch"]          # extra writable roots (never $HOME itself)
-deny_read = ["~/secrets"]      # added to the built-in secret list
+deny_read = ["~/secrets"]      # added to the built-in secret list; inside the
+                               # workspace it cannot be written or moved either
 ```
 
 ## Host patterns
@@ -444,6 +445,32 @@ Rule of Two like the agent's, even for a tool missing from `tools.write`.
 for what the broker cannot see from the server's traffic. In the audit
 log, a label raised by a server is on the agent's session and names the
 server's session (`raised_in_session`) and the request that raised it.
+
+## Tenants (ADR-085)
+
+`[tenant.<name>]` separates the `broker exec` workloads of several
+customers or projects on one host.
+
+| Field | Meaning |
+|---|---|
+| `workspaces` | The `workspace_id`s that are this tenant's: exact, or the start of one and a final `*`. |
+| `root` | The directory all of its workspaces lie in. It must exist, be yours and not be writable by group or others. |
+| `network` | Ids of `[[egress]]` entries it may name. Absent: none. |
+| `credentials` | Credentials it may name. Absent: none. |
+| `mcp_servers` | Pinned MCP servers it may name. Absent: none. |
+| `min_isolation` | `broker`, `container` or `microvm`: the weakest tier it may use. |
+
+- With one tenant in the file, a request that belongs to none is refused.
+- No session sees a tenant's `root`, except a workload its own workspace.
+- `broker run` does not start inside a `root`.
+- Two tenants may not share an id, a `root`, or an MCP server with
+  `writable` directories. Those lie in the tenant's own `root`. A file where
+  this does not hold is invalid.
+- `[filesystem] write` may not reach into a `root`.
+- A repository's policy cannot define tenants.
+
+The contract, with an example, is in
+[`contracts/execution-v1`](contracts/execution-v1/README.md).
 
 ## Managed governance (ADR-066)
 

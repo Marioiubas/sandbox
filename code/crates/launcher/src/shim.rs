@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::io::Write;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const SHIM_EXIT_REFUSED: i32 = 125;
 /// The status pipe's fd number inside the sandbox.
@@ -37,6 +37,12 @@ pub struct Verify {
     pub deny_create_in: Vec<PathBuf>,
     /// Addresses a TCP connect to must be refused by the sandbox (not by the peer).
     pub forbidden_connect: Vec<SocketAddr>,
+    /// Directories that must be unreadable, or empty but for the way to
+    /// `shown` (ADR-085).
+    #[serde(default)]
+    pub hidden: Vec<PathBuf>,
+    #[serde(default)]
+    pub shown: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -224,6 +230,7 @@ pub fn main_with_args(args: Vec<OsString>) -> ! {
         "landlock_fs",
         "seccomp",
         "verify_deny_read",
+        "verify_hidden",
         "verify_deny_write",
         "verify_egress",
     ] {
@@ -309,6 +316,17 @@ pub fn verify(v: &Verify, layers: &mut Vec<LayerStatus>) -> anyhow::Result<()> {
         }
     }
     layers.push(layer("verify_deny_read", true, true, format!("{} paths", v.deny_read.len())));
+    for h in &v.hidden {
+        let leads = |p: &Path| v.shown.iter().any(|s| s.starts_with(p));
+        let other = std::fs::read_dir(h).ok().and_then(|mut rd| rd.find_map(|e| e.ok().filter(|e| !leads(&e.path()))));
+        if other.is_some() {
+            layers.push(layer("verify_hidden", true, false, h.display().to_string()));
+            anyhow::bail!("could list hidden directory {}", h.display());
+        }
+    }
+    if !v.hidden.is_empty() {
+        layers.push(layer("verify_hidden", true, true, format!("{} directories", v.hidden.len())));
+    }
     for d in &v.deny_create_in {
         let probe = d.join(format!(".broker-verify-{}", std::process::id()));
         let r = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe);
@@ -372,6 +390,24 @@ mod tests {
         let v = Verify { deny_create_in: vec![d.path().to_path_buf()], ..Default::default() };
         assert!(verify(&v, &mut layers).is_err());
         assert!(std::fs::read_dir(d.path()).unwrap().count() == 1, "probe file removed");
+    }
+
+    #[test]
+    fn verify_detects_a_hidden_directory_that_shows_anything() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("x/ws1")).unwrap();
+        let v = |shown: &str| Verify {
+            hidden: vec![d.path().into(), d.path().join("missing")],
+            shown: vec![d.path().join(shown)],
+            ..Default::default()
+        };
+        let mut layers = vec![];
+        let _ = verify(&v("x/ws1"), &mut layers);
+        assert!(layers.iter().any(|l| l.name == "verify_hidden" && l.ok), "only the way to the workspace");
+        std::fs::create_dir(d.path().join("ws2")).unwrap();
+        let e = verify(&v("x/ws1"), &mut vec![]).unwrap_err().to_string();
+        assert!(e.contains("could list hidden directory"), "{e}");
+        assert!(verify(&v("other"), &mut vec![]).is_err());
     }
 
     #[test]

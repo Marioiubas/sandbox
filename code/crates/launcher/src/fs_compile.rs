@@ -38,6 +38,9 @@ pub struct FsInputs {
     /// (canary homes in the conformance suite; see
     /// `launcher::test_protected_homes`). Only ever adds rules.
     pub extra_homes: Vec<PathBuf>,
+    /// Directories that are somebody else's (ADR-085): neither read nor
+    /// listed, except this session's writable roots inside them.
+    pub hidden: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +82,10 @@ pub struct CompiledFsPolicy {
     /// `FsInputs::create_only`).
     #[serde(default)]
     pub create_only: Vec<PathBuf>,
+    /// Somebody else's directories (ADR-085): neither read nor listed,
+    /// except the writable roots inside them.
+    #[serde(default)]
+    pub hidden: Vec<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -95,6 +102,8 @@ pub enum FsError {
     InstallDirWritable(PathBuf),
     #[error("writable root does not exist: {0}")]
     MissingWritable(PathBuf),
+    #[error("refusing to make {writable} writable: it holds a tenant's directory {hidden}")]
+    HoldsHidden { writable: PathBuf, hidden: PathBuf },
 }
 
 /// Home-relative credential stores denied by default (I1).
@@ -198,6 +207,9 @@ pub fn placeholder_file(p: &Path) -> Option<&'static str> {
 /// Returns the paths quarantined.
 pub fn quarantine_new_nested_git(root: &Path, at_launch: &[PathBuf], tag: &str) -> Vec<PathBuf> {
     let mut moved = Vec::new();
+    if !is_itself(root) {
+        return moved; // It leads elsewhere now: that is not the session's.
+    }
     for g in nested_git(root).into_iter().filter(|g| !at_launch.contains(g)) {
         let to = g.with_file_name(format!(".git.broker-quarantine-{tag}"));
         if std::fs::symlink_metadata(&to).is_err() && std::fs::rename(&g, &to).is_ok() {
@@ -319,6 +331,7 @@ pub fn compile(i: &FsInputs) -> Result<CompiledFsPolicy, FsError> {
         }
         broker.insert(b);
     }
+    let hidden = hidden::compile(i, &writable)?;
     if let Some(inst) = &i.install_dir {
         let inst = resolve(inst)?;
         if writable.iter().any(|w| within(&inst, w)) {
@@ -432,6 +445,7 @@ pub fn compile(i: &FsInputs) -> Result<CompiledFsPolicy, FsError> {
         nested_git: vec![repo],
         scratch_git,
         create_only: i.create_only.iter().filter_map(|p| resolve(p).ok()).collect(),
+        hidden,
     })
 }
 
@@ -479,5 +493,8 @@ pub fn text_prefix(p: &Path, prefix: &Path) -> bool {
     p.as_os_str().as_encoded_bytes().starts_with(prefix.as_os_str().as_encoded_bytes())
 }
 
+mod hidden;
+mod pinned;
+pub use pinned::is_itself;
 #[cfg(test)]
 mod tests;

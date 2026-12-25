@@ -79,3 +79,34 @@ fn a_copy_is_made_for_the_microvm_tier_only() {
     r.mcp_servers = vec!["gh".into()];
     assert_eq!(on(&r).err().unwrap().reason, FailureReason::LaunchRefused);
 }
+
+/// ADR-085: a workspace that was replaced while the attempt ran gives no
+/// output, also when the file is there to read.
+#[test]
+fn a_replaced_workspace_gives_no_output() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let (ws, other) = (root.join("ws"), root.join("other"));
+    for p in [&ws, &other] {
+        std::fs::create_dir(p).unwrap();
+        std::fs::write(p.join("out"), p.display().to_string()).unwrap();
+    }
+    let req: ExecutionRequest = serde_json::from_value(serde_json::json!({
+        "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "w", "attempt_id": "t", "argv": ["true"],
+        "workspace": ws, "isolation": "broker", "policy_digest": "sha256:0", "not_after": 1,
+        "outputs": [{"path": "out"}]
+    }))
+    .unwrap();
+    let end = Ending { code: Some(0), workspace: Some(ws.clone()), ..Default::default() };
+    let r = result(&req, &end, None, None);
+    assert_eq!((r.state, r.outputs.len()), (State::Succeeded, 1));
+    std::fs::rename(&ws, root.join("away")).unwrap();
+    std::os::unix::fs::symlink(&other, &ws).unwrap();
+    let r = result(&req, &end, None, None);
+    assert_eq!(r.failure.map(|f| f.reason), Some(FailureReason::OutputInvalid));
+    assert!(r.state == State::Failed && r.outputs.is_empty());
+    // Nor is anything renamed where it leads now.
+    std::fs::create_dir_all(other.join("sub/.git")).unwrap();
+    assert!(launcher::fs_compile::quarantine_new_nested_git(&ws, &[], "t").is_empty());
+    assert_eq!(launcher::fs_compile::quarantine_new_nested_git(&other, &[], "t").len(), 1);
+}

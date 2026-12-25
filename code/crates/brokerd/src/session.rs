@@ -21,6 +21,8 @@ use std::time::Duration;
 mod assemble;
 mod launch;
 mod mcp_launch;
+#[cfg(test)]
+mod replaced_tests;
 mod running;
 
 pub use mcp_launch::{McpProcess, McpStartError, Serves};
@@ -274,11 +276,12 @@ impl Daemon {
                 if crate::exec::copy_in(req).is_none() {
                     let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
                     let path = params.env.get("PATH").map(String::as_str);
-                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd, &ask)?);
+                    let may = |p: &Path| crate::tenants::check_program(&a.full_policy, p, &cwd);
+                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd, &may, &ask)?);
                 }
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }
-            None => (load_user_policy(&self.dirs)?, None),
+            None => (crate::tenants::local(load_user_policy(&self.dirs)?, &cwd)?, None),
         };
         let roots = crate::identity::roots(&self.dirs, &user_policy)?;
         let identity = match params.identity_token.as_ref().filter(|t| !t.0.is_empty()) {
@@ -387,12 +390,8 @@ impl Daemon {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new().mode(0o700).create(&session_dir)?;
         }
-        #[cfg(target_os = "macos")]
-        let platform_tmp = darwin_user_temp_dir();
-        #[cfg(not(target_os = "macos"))]
-        let platform_tmp: Option<PathBuf> = None;
-        let tmp_base = platform_tmp.clone().unwrap_or_else(std::env::temp_dir);
-        let session_tmp = tmp_base.join(format!("broker-{}", id.as_str()));
+        let platform_tmp = platform_tmp();
+        let session_tmp = scratch_base().join(format!("broker-{}", id.as_str()));
         {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new().mode(0o700).create(&session_tmp)?;

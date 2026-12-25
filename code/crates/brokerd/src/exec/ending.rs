@@ -79,6 +79,7 @@ pub fn conclude(
     running.kill_and_wait();
     (end.code, end.signal, end.usage) = running.ending(exited);
     end.copy = running.copy();
+    end.workspace = Some(running.root().to_path_buf());
     let session = running.guard.session();
     end.look(looks, session.late(Instant::now()));
     let go_on = || session.spent().is_none() && !daemon.stopping();
@@ -158,6 +159,9 @@ pub struct Ending {
     /// It ran on a copy of the workspace: what went in, and the session
     /// directory its outputs are in (ADR-075).
     pub copy: Option<(execspec::workspace_copy::CopyReport, PathBuf)>,
+    /// The workspace that was admitted. No output is read or written where
+    /// the request's path leads now, if that is another one (ADR-085).
+    pub workspace: Option<PathBuf>,
 }
 
 /// From the copy into the workspace, once the run has succeeded and only
@@ -234,11 +238,20 @@ fn judge(
     let mut staged = None;
     if state == State::Succeeded {
         let ws = Path::new(&req.workspace).canonicalize().unwrap_or_else(|_| PathBuf::from(&req.workspace));
+        let replaced = end.workspace.as_ref().is_some_and(|w| *w != ws);
         let all = match &end.copy {
+            _ if replaced => Err("the workspace is no longer the directory that was admitted".to_string()),
             Some((_, dir)) => {
                 let paths: Vec<String> = req.outputs.iter().map(|o| o.path.clone()).collect();
                 launcher::guest::stage(dir, &ws, &paths, go_on).and_then(|s| {
-                    let digests = s.returned.iter().map(|p| sha256_file(p, go_on).map_err(|e| e.to_string())).collect();
+                    let digests = s
+                        .returned
+                        .iter()
+                        .map(|p| {
+                            sha256_file(&p.canonicalize().unwrap_or_else(|_| p.clone()), go_on)
+                                .map_err(|e| e.to_string())
+                        })
+                        .collect();
                     staged = Some(s);
                     digests
                 })

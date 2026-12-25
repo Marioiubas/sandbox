@@ -65,7 +65,7 @@ These are proposals. None is approved for release, and each states what it depen
 | 16 | Cross-authority policy conformance: synthetic fixtures for deny precedence, obligations and unavailable authorities. Real transformation enforcement stays gated. | P0 | AegisQ, IntelligenceOS and CodeProof joint review |
 | 17 | Continuous adversarial assurance: 24 h fuzzing, Chronos counterexamples, and CodeProof regression evidence. | P0 | Owner-authorized isolated compute |
 | 18 | Hard isolation backend: a research prototype comparing an established microVM with gVisor, behind `broker.exec/v1`, with no silent downgrade. | P0 | Linux KVM hosts |
-| 19 | Tenant and workload isolation. | P1 | NeuralSurgeon |
+| 19 | Tenant and workload isolation. Built, waiting for the owner's merge ([ADR-085](../../95-decisions/ADR-085%20Tenants%20on%20One%20Host.md)). | P1 | NeuralSurgeon |
 | 20 | Fleet governance and revocation. | P1 | Authenticated remote principals |
 | 21 | Authenticated execution evidence. | P1 | G-CRYPTO |
 | 22 | Accelerator isolation (research only). | P2 | Constellation; physical validation; independent review |

@@ -63,7 +63,7 @@ impl Daemon {
         };
         let (user_policy, effective) = match narrowed {
             Some((p, e)) => (p, Some(e)),
-            None => (load_user_policy(&self.dirs)?, None),
+            None => (crate::tenants::local(load_user_policy(&self.dirs)?, cwd)?, None),
         };
         let mut a = self.assemble_layers(
             id,

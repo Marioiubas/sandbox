@@ -56,14 +56,16 @@ pub struct Composition {
     pub min_isolation: Option<String>,
 }
 
+/// `tier` is `min` or stronger; an unknown name never is.
+pub(crate) fn at_least(tier: &str, min: &str) -> bool {
+    let rank = |t: &str| TIERS.iter().position(|x| *x == t);
+    matches!((rank(tier), rank(min)), (Some(have), Some(need)) if have >= need)
+}
+
 impl Composition {
     /// Whether a workload at `tier` (an isolation name) meets the minimum.
     pub fn admits_tier(&self, tier: &str) -> bool {
-        let rank = |t: &str| TIERS.iter().position(|x| *x == t);
-        match &self.min_isolation {
-            None => true,
-            Some(min) => matches!((rank(tier), rank(min)), (Some(have), Some(need)) if have >= need),
-        }
+        self.min_isolation.as_deref().is_none_or(|min| at_least(tier, min))
     }
 }
 

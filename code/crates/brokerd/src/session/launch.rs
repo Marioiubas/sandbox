@@ -50,6 +50,12 @@ impl Daemon {
         for w in profile.filesystem.write.iter().chain(&user_policy.filesystem.write) {
             extra_write.push(expand_home(w, home));
         }
+        // What is a tenant's, and not this session's (ADR-085).
+        let shared_tmp = session_tmp.parent().unwrap_or(session_tmp);
+        let server = profile.name.strip_prefix("mcp:");
+        let closed = crate::tenants::closed(user_policy, params.execution.is_some(), server);
+        let hidden = crate::tenants::hidden(user_policy, closed, server, &extra_write, shared_tmp)?;
+        let platform_tmp = platform_tmp.filter(|_| !closed);
         let path_var = params.env.get("PATH").cloned();
         let nested_git = (repo_root(cwd), launcher::fs_compile::nested_git(&repo_root(cwd)));
         let fs = launcher::fs_compile::compile(&FsInputs {
@@ -71,7 +77,12 @@ impl Daemon {
             install_dir: self.shim.parent().map(Path::to_path_buf),
             extra_homes: launcher::test_protected_homes(),
             create_only,
+            hidden,
         })?;
+        // The directory that was admitted, not one it was replaced with.
+        if !launcher::fs_compile::is_itself(cwd) || !fs.writable.contains(&nested_git.0) {
+            return Err(format!("{} was replaced while the session started", cwd.display()).into());
+        }
 
         let faults = launcher::injected_faults();
         if faults.iter().any(|f| f == "proxy") {
@@ -269,6 +280,7 @@ impl Daemon {
                 "execution",
                 serde_json::json!({
                     "version": r.version, "workspace_id": r.workspace_id, "workload_id": r.workload_id,
+                    "tenant": policy::tenants::of(user_policy, &r.workspace_id).map(|(n, _)| n),
                     "attempt_id": r.attempt_id, "policy_digest": r.policy_digest, "isolation": r.isolation,
                     "network": r.network, "mcp_servers": r.mcp_servers, "credentials": r.credentials,
                     "limits": r.limits, "not_after": r.not_after, "challenge": r.challenge, "fence": r.fence,

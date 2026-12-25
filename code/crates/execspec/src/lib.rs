@@ -265,6 +265,9 @@ pub enum FailureReason {
     WorkspaceCopyUnsupported,
     /// The workspace is over `workspace_copy.max_bytes`.
     WorkspaceTooLarge,
+    /// The host serves tenants, and the request is none of theirs or names
+    /// what its tenant may not use (ADR-085).
+    TenantDenied,
     InputMissing,
     InputMismatch,
     OutputInvalid,

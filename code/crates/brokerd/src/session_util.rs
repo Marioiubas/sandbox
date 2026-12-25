@@ -94,6 +94,20 @@ pub fn resolve_command(argv0: &str, path: Option<&str>, cwd: &Path) -> Option<Pa
     None
 }
 
+/// The temporary directory the user's programs share on macOS.
+pub fn platform_tmp() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return darwin_user_temp_dir();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// Where every session's own directories are made, a pinned server's too:
+/// one place, which is what other sessions are kept out of.
+pub fn scratch_base() -> PathBuf {
+    platform_tmp().unwrap_or_else(std::env::temp_dir)
+}
+
 #[cfg(target_os = "macos")]
 pub fn darwin_user_temp_dir() -> Option<PathBuf> {
     let mut buf = vec![0u8; 1024];

@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/integration, invariant/i1, invariant/i
 status: built
 confidence: medium
 created: 2026-12-14
-updated: 2026-12-21
+updated: 2026-12-25
 summary: "Schedulers (ComputeMesh, IntelligenceOS) run workloads through `broker exec --request`, a versioned, strictly parsed contract (`broker.exec/v1`). A request names a policy digest and selects egress entries, credentials and MCP servers the user policy already holds. It can only narrow that policy, never carries a secret, writes only its workspace, and gets a deadline, cancellation and per-process limits that are enforced or refused. `broker capabilities` reports what a host can run."
 related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[I1 No Secrets in the Sandbox]]", "[[I4 Repo Policy Only Narrows]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]"]
 sources: []
@@ -141,3 +141,4 @@ Upholds I1 (names, not secrets; sentinels only), I4 (a request only narrows), I8
 - 2026-12-20: ADR-063: a revocation on record when the result is written decides it (`cancelled`/`revoked`, never `succeeded`); `broker_unavailable` is written only after the CLI has stopped what the session left; Sandbox does not fence attempts (the scheduler must).
 - 2026-12-20: Phase 9: optional `challenge` request field and `broker exec --receipt` (feature `exec_receipt/v1`); see [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]].
 - 2026-12-21: optional `fence` field and failure reason `superseded` (feature `fencing/v1`): [[ADR-068 Attempt Fencing for Scheduled Workloads]].
+- 2026-12-25: [[ADR-085 Tenants on One Host]]: on a host whose policy lists tenants, `workspace_id` decides what a request may name and where its workspace lies. Until then it was only written down.

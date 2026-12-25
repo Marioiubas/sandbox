@@ -317,6 +317,9 @@ pub struct PolicyFile {
     /// User scope only: data-policy decisions on `broker exec` requests.
     #[serde(default)]
     pub data_policy: DataPolicySection,
+    /// User scope only: whose workspaces this host runs (ADR-085).
+    #[serde(default)]
+    pub tenant: BTreeMap<String, crate::tenants::Tenant>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -378,6 +381,7 @@ pub fn parse_policy_str(text: &str) -> anyhow::Result<PolicyFile> {
     let p: PolicyFile = toml::from_str(text)?;
     check_version(p.version)?;
     crate::mcp::validate(&p.mcp).map_err(|e| anyhow::anyhow!(e))?;
+    crate::tenants::validate(&p).map_err(|e| anyhow::anyhow!(e))?;
     p.identity.validate()?;
     Ok(p)
 }

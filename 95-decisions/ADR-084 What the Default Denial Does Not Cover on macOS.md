@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/backends/seatbelt/kernel_values.rs", "code/crat
 
 ## Status
 
-Built. No person has reviewed it.
+Built; merged with PR 28 (`af65c4d`, 2026-12-25) on the owner's word. AI agents wrote and reviewed it. No person has reviewed it.
 
 ## Context
 

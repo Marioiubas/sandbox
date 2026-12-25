@@ -186,12 +186,14 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
                 SocketAddr::from(([1, 1, 1, 1], 443)),
                 SocketAddr::from(([169, 254, 169, 254], 80)),
             ],
+            hidden: spec.fs.hidden.clone(),
+            shown: spec.fs.shown(),
         },
         linux: Some(LinuxShim {
             bridge_port: *bridge_port,
             data_sock: data_sock.clone(),
             writable: spec.fs.writable.clone(),
-            deny_read: spec.fs.deny_read.clone(),
+            deny_read: spec.fs.unreadable(),
             seccomp_notify: true,
             #[cfg(feature = "prototype-gvisor")]
             host_kernel: None,

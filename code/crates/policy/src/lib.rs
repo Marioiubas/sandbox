@@ -24,6 +24,7 @@ pub mod mcp;
 pub mod repo;
 pub mod restrictions;
 pub mod s3;
+pub mod tenants;
 
 pub use config::{AgentSection, FsSection, PolicyFile, ProfileFile, load_policy_file, load_profile_str};
 pub use egress::{Admission, EgressPolicy, Grant, PathChoice};

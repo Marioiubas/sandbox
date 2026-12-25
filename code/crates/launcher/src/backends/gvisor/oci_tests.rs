@@ -179,3 +179,32 @@ fn a_path_or_argument_that_is_not_utf8_is_refused() {
     assert!(mk(&["sh".into(), bad.clone()], Path::new(WS)).is_err());
     assert!(mk(&["sh".into()], Path::new(&bad)).is_err());
 }
+
+/// ADR-085: somebody else's directory below a shown one is covered, and the
+/// workspace inside it is bound back in after that.
+#[test]
+fn a_hidden_directory_is_covered_before_the_workspace_in_it() {
+    let fs = CompiledFsPolicy {
+        writable: vec!["/usr/t/a/ws".into()],
+        hidden: vec!["/usr/t/a".into(), "/usr/t/b".into(), "/srv/c".into()],
+        ..Default::default()
+    };
+    let v = config(&OciInputs {
+        fs: &fs,
+        cwd: Path::new("/usr/t/a/ws"),
+        env: &BTreeMap::new(),
+        data_sock: Path::new("/s/data.sock"),
+        shim: Path::new("/usr/lib/broker/broker-sandbox-shim"),
+        shim_spec: "SPEC",
+        argv: &["true".into()],
+        rootfs: Path::new("/s/rootfs"),
+        mask: Path::new("/s/mask"),
+        exists: &|p| p.starts_with("/usr").then_some(true),
+    })
+    .unwrap();
+    let t = table(&v);
+    let at = |d: &str| t.iter().position(|m| m.0 == d);
+    assert!(at("/usr") < at("/usr/t/a") && at("/usr/t/a") < at("/usr/t/a/ws") && at("/usr/t/b").is_some(), "{t:?}");
+    assert_eq!(t[at("/usr/t/b").unwrap()].1, "tmpfs");
+    assert_eq!(at("/srv/c"), None, "nothing shows it");
+}

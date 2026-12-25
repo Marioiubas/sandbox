@@ -135,6 +135,11 @@ pub(super) fn kill(pid: u32, session_dir: &std::path::Path, cgroup: Option<&laun
 }
 
 impl Running {
+    /// The repository root or workspace the session was started for.
+    pub fn root(&self) -> &std::path::Path {
+        &self.nested_git.0
+    }
+
     /// Forward a signal to the agent. Only a small set is accepted.
     pub fn signal(&self, name: &str) {
         let sig = match name {

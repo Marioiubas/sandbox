@@ -185,6 +185,8 @@ impl SandboxBackend for SeatbeltBackend {
                 SocketAddr::from(([169, 254, 169, 254], 80)),
                 SocketAddr::from(([127, 0, 0, 1], other_port)),
             ],
+            hidden: spec.fs.hidden.clone(),
+            shown: spec.fs.shown(),
         };
         let shim_spec =
             ShimSpec { v: 1, verify, linux: None, faults: crate::injected_faults(), rlimits: spec.rlimits.clone() };
