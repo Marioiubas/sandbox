@@ -111,3 +111,16 @@ async fn what_runs_is_what_the_request_names() {
     assert!(ran.is_ok(), "{:?}", ran.err().map(|f| f.message));
     assert_eq!(lab.rows(&[EventKind::SessionStart]).len(), 1);
 }
+
+impl Lab {
+    /// Listen as the next daemon does. A process that another test is just
+    /// starting holds a copy of the last daemon's socket until it executes its
+    /// program, so this waits for that, with a limit.
+    pub(super) fn bind(&self) -> anyhow::Result<tokio::net::UnixListener> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::os::unix::net::UnixStream::connect(self.dirs.ctl_sock()).is_ok() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.server.bind()
+    }
+}
