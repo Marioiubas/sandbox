@@ -12,8 +12,10 @@ name = "conformance-probe"
 path = "src/bin/conformance-probe.rs"
 
 [dependencies]
+anyhow.workspace = true
 audit.workspace = true
 base64.workspace = true
+brokerd = { path = "../../crates/brokerd" }
 bytes.workspace = true
 creds.workspace = true
 execspec.workspace = true

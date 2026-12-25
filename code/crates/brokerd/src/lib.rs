@@ -25,6 +25,7 @@ pub mod leftovers;
 pub mod login;
 pub mod mcp;
 pub mod pipeline;
+pub mod process;
 pub mod profiles;
 pub mod proto;
 pub mod repo_policy;

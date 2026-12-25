@@ -68,6 +68,10 @@ impl BrokerDirs {
     pub fn ctl_sock(&self) -> PathBuf {
         self.run_dir.join("ctl.sock")
     }
+    /// The daemon's number, for as long as it is there (ADR-079).
+    pub fn pid_file(&self) -> PathBuf {
+        self.run_dir.join("brokerd.pid")
+    }
     pub fn log_file(&self) -> PathBuf {
         self.state_dir.join("brokerd.log")
     }

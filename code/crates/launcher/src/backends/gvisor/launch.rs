@@ -44,7 +44,9 @@ fn version(runsc: &Path) -> Result<String, String> {
 /// Start a guest as a session would, so `doctor` reports what a launch hits
 /// (for example a user namespace the host forbids). Success is remembered
 /// for this daemon's life: a launch checks itself again from inside. One at a
-/// time: launches that come together wait for the first one's answer.
+/// time: launches that come together wait for the first one, and need no try
+/// of their own if it succeeded. If it failed each of them tries again, one
+/// after the other, and a try that never returns keeps them all (ADR-074).
 fn guest_starts(runsc: &Path) -> Result<(), String> {
     static OK: Mutex<bool> = Mutex::new(false);
     let mut ok = OK.lock().unwrap_or_else(|p| p.into_inner());

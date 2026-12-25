@@ -47,7 +47,7 @@ impl Server {
         }
         let l = UnixListener::bind(&sock)?;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
-        std::fs::write(self.daemon.dirs.run_dir.join("brokerd.pid"), std::process::id().to_string())?;
+        std::fs::write(self.daemon.dirs.pid_file(), std::process::id().to_string())?;
         if let Err(e) = self.take_over() {
             // Nobody will answer here.
             let _ = std::fs::remove_file(&sock);
@@ -100,12 +100,6 @@ impl Server {
         // Sessions end with the daemon, on the record: never a sandbox left
         // running without its proxy and without `session.stop`.
         self.end_sessions(Duration::from_secs(10)).await;
-        // Until here, for who has to find a daemon that does not end, and
-        // longer if a session is left: it may keep this one. The next one has
-        // not written its own yet: it waits for this one (ADR-079).
-        if self.daemon.busy_sessions() == 0 {
-            let _ = std::fs::remove_file(self.daemon.dirs.run_dir.join("brokerd.pid"));
-        }
         let _ = tokio::task::spawn_blocking(launcher::placeholders::retry_kept).await;
         Ok(())
     }

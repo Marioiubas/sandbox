@@ -207,35 +207,3 @@ async fn a_revocation_does_not_wait_for_another_attempts_processes() {
     let late = late(pid, asked.1);
     assert!(took < Duration::from_secs(1) && late < 1.5, "it took {took:.1?}, and the attempt ran on for {late:.1} s");
 }
-
-/// ADR-079: who has to find a daemon that does not end finds it by its pid
-/// file, for as long as it is there.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_daemon_that_is_ending_can_be_found() {
-    let t = Slowed::new();
-    let listener = t.lab.server.bind().unwrap();
-    let file = t.lab.dirs.run_dir.join("brokerd.pid");
-    let daemon = tokio::spawn(t.lab.server.clone().run(listener));
-    let (_c, _) = t.start("slow1", BUSY, true, None).await;
-    t.lab.server.shutdown.notify_one();
-    while !t.lab.server.daemon.stopping() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    assert_eq!(std::fs::read_to_string(&file).ok(), Some(std::process::id().to_string()));
-    daemon.await.unwrap().unwrap();
-    assert!(!file.exists());
-}
-
-/// The same for one that gives up on a session, and may stay because of it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_daemon_that_leaves_a_session_behind_can_still_be_found() {
-    let lab = Lab::new();
-    let listener = lab.server.bind().unwrap();
-    // Stands for a session whose killed process does not go: it is counted
-    // and never gets as far as being concluded.
-    lab.server.daemon.starting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    lab.server.shutdown.notify_one();
-    lab.server.clone().run(listener).await.unwrap();
-    let file = std::fs::read_to_string(lab.dirs.run_dir.join("brokerd.pid"));
-    assert_eq!(file.ok(), Some(std::process::id().to_string()));
-}

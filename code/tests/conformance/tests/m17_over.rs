@@ -91,7 +91,8 @@ impl Lab {
             if Instant::now() >= deadline {
                 // Without its caller the session is ended.
                 cli.kill().unwrap();
-                panic!("no end within 90 s: {script}");
+                let out = [so_far(cli.stdout.take().unwrap()), so_far(cli.stderr.take().unwrap())];
+                panic!("no end within 90 s: {script}\nstdout and stderr until then: {out:?}");
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -166,6 +167,19 @@ impl Lab {
         let r = self.h.broker(&["revoke", "--workspace", "ws", "--workload", "wl", "--attempt", attempt]);
         assert_eq!(r.code, 0, "{r:?}");
     }
+}
+
+/// What is in the pipe by now. Its end may never come: whoever is stuck may
+/// hold the other side.
+fn so_far(pipe: impl Into<std::os::fd::OwnedFd>) -> String {
+    use std::os::fd::AsRawFd;
+    let mut pipe = std::fs::File::from(pipe.into());
+    // SAFETY: sets a flag of a descriptor that is ours.
+    unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+    let mut out = Vec::new();
+    // What it read before the pipe was empty stays in `out`.
+    let _ = std::io::Read::read_to_end(&mut pipe, &mut out);
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn result((mut cli, rs): (Child, PathBuf)) -> ExecutionResult {

@@ -12,7 +12,7 @@ summary: "A daemon that ends gives up its socket first and then ends its session
 related: ["[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-078 Ends Do Not Wait for Other Work]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Broker CLI and Daemon]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
-code: ["code/crates/brokerd/src/single.rs", "code/crates/brokerd/src/main.rs", "code/crates/broker-cli/src/cmd/ctl.rs", "code/crates/audit/src/store/tests.rs", "code/tests/conformance/tests/m16_agreement.rs"]
+code: ["code/crates/brokerd/src/single.rs", "code/crates/brokerd/src/main.rs", "code/crates/brokerd/src/process.rs", "code/crates/broker-cli/src/cmd/ctl.rs", "code/crates/audit/src/store/tests.rs", "code/tests/conformance/tests/m16_agreement.rs", "code/tests/conformance/tests/m17_ending.rs"]
 ---
 
 # ADR-079 One Daemon per State Directory
@@ -44,7 +44,7 @@ The review of PR 26 suspected this from reading the code. It is real. A `brokerd
 
 ## Limits
 
-- An ending daemon that needs more than 15 s makes the next start fail. Running the command again helps only if the daemon does end. Large outputs no longer keep it: it stops reading them ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]). What still can is a disk or a network file system that does not answer. Then the old daemon has to be found and killed by hand, and the last sessions have no stop row. Its number is in `brokerd.pid` in its run directory. The file stays until the daemon's sessions have ended (until 2026-12-25 it was removed before that), and the next daemon writes its own only once it has the lock. A daemon gives its sessions 10 s. If one is left after that, because its killed process does not go, the file stays, whether the daemon then ends or not. After that, and after a crash, the file may be left behind and its number may be another program's, so check that it is a `brokerd` first.
+- An ending daemon that needs more than 15 s makes the next start fail. Running the command again helps only if the daemon does end. Large outputs no longer keep it: it stops reading them ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]). What still can is a killed process that does not go, a disk or a network file system that does not answer, and the hashing of an MCP server's program, which is not interrupted. Unless it ends after all, the old daemon has to be found and killed by hand, and the last sessions have no stop row. Its number is in `brokerd.pid` in its run directory. The file is there for as long as the daemon: it is removed as the last thing before the process exits, whatever kept it, a session or an MCP server. The next daemon writes its own only once it has the lock. After a crash or a SIGKILL the file is left behind and its number may be another program's, so check that it is a `brokerd` first.
 - `flock` on a network file system may not exclude another host. A state directory belongs to one host.
 
 ## Invariants affected
@@ -55,7 +55,7 @@ None is weakened. [[I9 Hash-Chained Audit Outside the Sandbox]] is stricter.
 
 - `audit::store::tests::a_second_writer_ends_the_first_ones_appends_and_breaks_no_chain` shows the reason.
 - `brokerd::single::tests` (three), and `m16_agreement::a_daemon_does_not_start_beside_one_that_is_ending`. Without the lock the last one fails.
-- `agreement_tests::slow_kills::a_daemon_that_is_ending_can_be_found` and `a_daemon_that_leaves_a_session_behind_can_still_be_found`
+- `m17_ending` (three): `brokerd.pid` is there while a daemon is ending, while it stays because of a session it gave up on, and while it stays because of an MCP server; and it is gone when the daemon is. The first runs `brokerd` itself. The others run the same code and the real sandbox in `brokerd-held`, a test program in which the process the daemon waits for does not go when it is killed.
 
 ## Relationships
 
@@ -67,3 +67,4 @@ None is weakened. [[I9 Hash-Chained Audit Outside the Sandbox]] is stricter.
 - 2026-12-24: built with the tests above, on macOS. The checks of the whole change are in [[ADR-078 Ends Do Not Wait for Other Work]].
 - 2026-12-25: `brokerd.pid` is kept until the sessions have ended. The text named it as the way to find a daemon that does not end, and it was already gone by then (found by the Chronos session).
 - 2026-12-25: it is also kept when a session is left after the 10 s. Chronos froze a `bwrap` child: the file was gone after 10.0 s, and the daemon was still there after 32 s and kept the next one from starting.
+- 2026-12-25: it is there for exactly as long as the daemon, not only for its sessions. An MCP server's session leaves the daemon's table before its process is waited for, so nothing counted it: with a frozen `bwrap` of a server Chronos saw the file go after 0.02 s and the daemon stay for more than 32 s, and the same while a server's program was hashed. `brokerd` now waits for its threads first and removes the file then (`brokerd::process::run`). The two tests that looked for this inside the server moved to the real process. Four deliberate breaks are noticed, the state before this change among them.
