@@ -254,7 +254,7 @@ fn a_workspace_cannot_be_replaced() {
 #[test]
 fn a_tenants_server_sees_its_own_files_only() {
     let host = Host::new();
-    let (runs, script) = (host.p("a/runs"), host.p("server.sh"));
+    let runs = host.p("a/runs");
     std::fs::create_dir(&runs).unwrap();
     std::fs::write(runs.join("secret"), SECRET).unwrap();
     let targets = [("ws1", "a/ws1"), ("roota", "a"), ("wsb", "b/ws"), ("rootb", "b")];
@@ -262,8 +262,9 @@ fn a_tenants_server_sees_its_own_files_only() {
     let bin = conformance::bins().broker.with_file_name("fake-mcp-server");
     let (r, bin) = (runs.display(), bin.display());
     let body = format!("(cp '{r}/secret' .; {}cp found '{r}/found')\nexec '{bin}'\n", look(&targets, "runs"));
-    std::fs::write(&script, body).unwrap();
-    let server = format!("[mcp.runs]\ncommand = [\"/bin/sh\", \"{}\"]\nwritable = [\"{r}\"]\n", script.display());
+    // Not in a file of its own, which the gVisor prototype would not show.
+    let command = json!(["/bin/sh", "-c", body]);
+    let server = format!("[mcp.runs]\ncommand = {command}\nwritable = [\"{r}\"]\n");
     let config = host.config().replace("network = [\"api\"]", "mcp_servers = [\"runs\"]") + &server;
     let h = Harness::new(&config);
     let init =
