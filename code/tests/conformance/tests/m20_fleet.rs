@@ -179,9 +179,9 @@ fn a_list_that_cannot_be_used_starts_nothing_and_ends_nothing() {
         assert!(r.code == 125 && r.stderr.contains(says), "{what}: {r:?}");
         std::thread::sleep(Duration::from_millis(1200)); // read while it runs
         assert!(runs.try_wait().unwrap().is_none(), "{what} ended a session");
+        let r = show(&h);
+        assert!(r.code == 1 && r.stdout.contains("UNUSABLE") && r.stdout.contains(says), "{what}: {r:?}");
     }
-    let r = show(&h);
-    assert!(r.code == 1 && r.stdout.contains("UNUSABLE"), "{r:?}");
     let file = m.0.path().join("revocations.json");
     std::fs::write(&file, list(5, json!([])).to_string()).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).unwrap();

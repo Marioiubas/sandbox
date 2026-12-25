@@ -7,7 +7,11 @@
 
 pub fn show(json_out: bool) -> i32 {
     let mut v = brokerd::governance::show_json();
-    let list = brokerd::fleet::show_json();
+    // A running brokerd knows which editions this host has had.
+    let asked = brokerd::dirs::BrokerDirs::from_env().ok();
+    let asked = asked.and_then(|d| super::ctl::call(&d, "daemon.status", serde_json::Value::Null).ok());
+    let known = asked.and_then(|r| r.result?.get("fleet").cloned());
+    let list = known.unwrap_or_else(brokerd::fleet::show_json);
     let unusable = v["trusted"] == false || list["trusted"] == false;
     if json_out {
         v["revocations"] = list;

@@ -90,3 +90,46 @@ async fn a_list_that_names_everything_ends_an_agent_session() {
     let stop = lab.rows(&[EventKind::SessionStop]).remove(0);
     assert_eq!(stop.detail["ended"], FLEET);
 }
+
+/// Two editions, neither of which can be recorded, and the one in force in
+/// between: what starts there is stopped when the second comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_list_that_cannot_be_recorded_stops_again_when_it_is_back() {
+    let lab = Lab::new();
+    lab.fail_rows(EventKind::FleetEdition);
+    lab.give(list(1, job("a1"))).unwrap_err();
+    let a = lab.start("a1", None).await.expect("no list is there by then");
+    lab.give(list(1, job("a1"))).unwrap_err();
+    assert_eq!(a.result().await.failure.unwrap().reason, FailureReason::Cancelled);
+}
+
+/// A list that was gone and is back ends what started in between.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_list_that_is_back_ends_what_started_without_it() {
+    let lab = Lab::new();
+    lab.give(list(1, job("a1"))).unwrap();
+    let a = lab.start("a1", None).await.expect("the list is gone by then");
+    lab.give(list(1, job("a1"))).unwrap();
+    assert_eq!(a.result().await.failure.unwrap().message, FLEET);
+    let rows = lab.rows(&[EventKind::FleetEdition]);
+    let there: Vec<_> = rows.iter().map(|e| e.detail["installed"].as_bool().unwrap()).collect();
+    assert_eq!(there, [true, false, true]);
+}
+
+/// Who the user is, is known before the fence is taken: an attempt nobody may
+/// start does not end the one that runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_attempt_without_its_user_takes_no_fence() {
+    let lab = Lab::new();
+    let a = lab.start("a1", Some(60)).await.unwrap(); // fence 7
+    let policy =
+        "version = 1\n[identity.login]\nissuer = \"https://idp.example.test\"\nclient_id = \"c\"\nrequired = true\n";
+    std::fs::write(lab.dirs.config_dir.join("broker.toml"), policy).unwrap();
+    let mut next = lab.request("a2");
+    (next["fence"], next["policy_digest"]) = (json!(8), json!(execspec::policy_digest(policy.as_bytes())));
+    lab.start_with(next).await.map(|_| ()).expect_err("nobody is logged in");
+    let refused = lab.rows(&[EventKind::LaunchRefused]).remove(0);
+    assert!(serde_json::to_string(&refused).unwrap().contains("broker login"), "{refused:?}");
+    lab.go();
+    assert_eq!(a.result().await.state, State::Succeeded);
+}

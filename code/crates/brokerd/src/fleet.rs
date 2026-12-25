@@ -198,15 +198,16 @@ fn put_in_force(d: &Daemon, now: &mut InForce, l: Option<List>) -> Result<Option
             let e = Edition { file: LIST, issuer, serial: *serial, digest, valid_until: None, entries: None };
             d.fleet.record(&d.recorder, &e, false)?;
         }
-        now.list = None;
+        (now.list, now.unrecorded) = (None, None);
         return Ok(None);
     };
     let edition = Edition::of(&l);
     let new = known.is_new(&edition)?;
     // One that came too late is like none: it ends nothing.
     current(l.file.valid_until, crate::exec::now())?;
-    if let Some(same) = now.list.as_ref().filter(|k| k.digest == l.digest) {
-        return Ok(Some(same.clone()));
+    if let Some(same) = now.list.clone().filter(|k| k.digest == l.digest) {
+        now.unrecorded = None;
+        return Ok(Some(same));
     }
     let added = l.added(now.list.as_deref());
     let names_more = !added.is_empty();

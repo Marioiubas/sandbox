@@ -280,7 +280,16 @@ impl Daemon {
         if let Some(req) = &params.execution {
             // Before it takes its workload's fence: one that governance or the
             // fleet's list refuses must not end the attempt that runs.
-            crate::fleet::start(self, Some(req), identity.as_ref())?;
+            let held_to = crate::fleet::start(self, Some(req), identity.as_ref())?;
+            // Nor what changed since it was admitted: its user was asked for
+            // in between, which may take a while.
+            let admitted = narrowed.as_ref().and_then(|(_, e)| e.governance_digest.as_ref());
+            if held_to.governance.as_ref().map(|g| &g.digest) != admitted {
+                let m = "the managed governance changed between admission and launch";
+                let reason = execspec::FailureReason::EffectivePolicyMismatch;
+                return Err(crate::exec::Refusal::new(reason, m).into());
+            }
+            ask()?;
             // Consumed now (ADR-068); attempts it supersedes end, and
             // this one launches only once they are torn down.
             let slot = self.workloads.enter(&req.workspace_id, &req.workload_id, id.as_str());

@@ -174,10 +174,12 @@ fn a_list_past_its_time_refuses_starts_and_ends_nothing() {
     assert!(!runs.fleet(&of("a")) && !runs.fleet_stopped(&of("a")) && rows(&d).is_empty());
     assert!(report(&d).is_none() && status_json(&d)["trusted"] == false);
     // In force, and then its time comes.
-    let l = until(2, "b", 1);
+    let l = until(2, "b", 3);
     give(&d, l.clone()).unwrap();
     assert_eq!((report(&d).unwrap().serial, runs.fleet(&of("b"))), (2, true));
-    std::thread::sleep(Duration::from_millis(1100));
+    while crate::exec::now() < l.file.valid_until.unwrap() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert!(give(&d, l).unwrap_err().contains("valid until"));
     assert!(report(&d).is_none() && runs.fleet(&of("b")), "what it revoked stays revoked");
 }

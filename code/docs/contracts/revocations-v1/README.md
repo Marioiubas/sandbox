@@ -37,7 +37,7 @@ An unknown field makes the whole file invalid. The file may have up to 1 MiB.
 
 - **At each start** of `broker run`, `broker exec` or an MCP server it reads
   the list. `broker exec` refuses what is named with `revoked`; `--plan` says so
-  as well.
+  as well, except for a `principal`: a plan does not know the user.
 - **Every second** the daemon reads the list. An attempt that is
   named ends as `cancelled` with `revoked` and without outputs.
 - **If the list cannot be used**, every start is refused (`launch_refused`), and
@@ -58,7 +58,7 @@ workload can no longer be sent.
 `digest` and `valid_until` (feature `fleet_revocations/v1`). Compare the serial
 with the one you published. The field is absent on a host without a list, and on
 one whose list cannot be used. `broker governance show` prints the reason and
-exits with 1. The audit log has a
+exits with 1. It knows of an older edition only while `brokerd` runs. The audit log has a
 `fleet.edition` row for each edition, and one when the list is removed.
 
 ## Limits
