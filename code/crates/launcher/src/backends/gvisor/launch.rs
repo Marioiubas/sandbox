@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The running kernel's release, as `uname(2)` gives it.
@@ -43,10 +43,12 @@ fn version(runsc: &Path) -> Result<String, String> {
 
 /// Start a guest as a session would, so `doctor` reports what a launch hits
 /// (for example a user namespace the host forbids). Success is remembered
-/// for this daemon's life: a launch checks itself again from inside.
+/// for this daemon's life: a launch checks itself again from inside. One at a
+/// time: launches that come together wait for the first one's answer.
 fn guest_starts(runsc: &Path) -> Result<(), String> {
-    static OK: OnceLock<()> = OnceLock::new();
-    if OK.get().is_some() {
+    static OK: Mutex<bool> = Mutex::new(false);
+    let mut ok = OK.lock().unwrap_or_else(|p| p.into_inner());
+    if *ok {
         return Ok(());
     }
     let state = std::env::temp_dir().join(format!("broker-runsc-probe-{}", std::process::id()));
@@ -60,7 +62,7 @@ fn guest_starts(runsc: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&state);
     match out {
         Ok(o) if o.status.success() => {
-            let _ = OK.set(());
+            *ok = true;
             Ok(())
         }
         Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().chars().take(400).collect()),
@@ -297,6 +299,23 @@ mod tests {
         for c in no {
             assert!(!names_root(c, root), "{}", String::from_utf8_lossy(c));
         }
+    }
+
+    /// The first launches of a daemon may come together: none is refused
+    /// because another one is trying whether a guest starts.
+    #[test]
+    fn launches_that_come_together_all_learn_that_a_guest_starts() {
+        let together = std::sync::Barrier::new(8);
+        std::thread::scope(|s| {
+            let try_it = || {
+                together.wait();
+                guest_starts(Path::new("/bin/true"))
+            };
+            let all: Vec<_> = (0..8).map(|_| s.spawn(try_it)).collect();
+            for t in all {
+                assert_eq!(t.join().unwrap(), Ok(()));
+            }
+        });
     }
 
     #[test]

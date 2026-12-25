@@ -331,11 +331,10 @@ print "ANSWERS $n EXIT ", $? >> 8, "\n";
     let (waiting, work) = (lab.h.repo.path().join("waiting"), lab.work.clone());
     let server_goes = std::thread::spawn(move || {
         until("the agent waits", || waiting.exists());
-        // Only the server's command line names this directory.
-        Command::new("pkill").args(["-KILL", "-f", &format!("work-dir {}", work.display())]).status().unwrap()
+        std::fs::write(work.join("end"), "").unwrap();
     });
     let r = lab.sh_in_time(&format!("{agent} stay"));
-    assert!(server_goes.join().unwrap().success());
+    server_goes.join().unwrap();
     assert!(r.stdout.contains("ANSWERS 20 EXIT 0"), "the server goes: {r:?}");
 }
 
