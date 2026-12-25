@@ -1,8 +1,12 @@
-//! What a session may not rename, remove or replace where path rules decide
-//! (Seatbelt): a rule names a path, so moving the directory above it would
-//! take what it protects out of its reach, and a link left in place of the
-//! workspace would lead whoever opens it next somewhere else (ADR-085).
-//! On Linux these are mounts, which cannot be moved.
+//! What a session may not rename, remove or replace (ADR-085). A policy
+//! names a path, so moving the directory above it would take what it
+//! protects out of its reach: at once under Seatbelt, whose rules are paths,
+//! and for the next session on Linux, where a mask follows the directory it
+//! is in. A link left in place of the workspace would lead whoever opens it
+//! next somewhere else.
+//!
+//! Seatbelt denies it by rule. On Linux each is a mount point, which the
+//! kernel does not rename or remove.
 
 use super::CompiledFsPolicy;
 use std::collections::BTreeSet;
@@ -17,6 +21,13 @@ impl CompiledFsPolicy {
     /// Writable directories, which are neither removed nor replaced.
     pub fn pinned_roots(&self) -> Vec<PathBuf> {
         self.writable.iter().filter(|w| !w.is_file()).cloned().collect()
+    }
+
+    /// What may not be read inside a writable root. Under another name it
+    /// could be, so it is not written either.
+    pub fn secrets_inside(&self) -> Vec<PathBuf> {
+        let inside = |p: &&PathBuf| self.writable.iter().any(|w| p.starts_with(w));
+        self.deny_read.iter().filter(inside).cloned().collect()
     }
 
     /// The directories between a writable root and anything a rule names
@@ -45,6 +56,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(f.pinned_roots(), f.writable);
+        assert_eq!(f.secrets_inside(), v(&["/r/conf/keys"]));
         assert_eq!(f.pinned_way(), v(&["/r/conf", "/r/n", "/r/n/m", "/t/x"]));
     }
 }

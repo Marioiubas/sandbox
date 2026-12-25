@@ -206,7 +206,10 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
             path_rules("literal", &i.fs.deny_entry)?
         );
     }
-    let (roots, way) = (i.fs.pinned_roots(), i.fs.pinned_way());
+    let (roots, way, secrets) = (i.fs.pinned_roots(), i.fs.pinned_way(), i.fs.secrets_inside());
+    if !secrets.is_empty() {
+        let _ = writeln!(s, "(deny file-write*{}{wm})", path_rules("subpath", &secrets)?);
+    }
     if !roots.is_empty() {
         let _ = writeln!(
             s,
@@ -284,6 +287,7 @@ mod tests {
             at(r#"(deny file-write-unlink file-write-create (literal "/srv/a/x/ws1") (literal "/T/broker-1"))"#);
         assert!(pinned > p.rfind("(allow file-write*").unwrap(), "{p}");
         at(r#"(deny file-write-unlink (literal "/T/broker-1/x"))"#);
+        at(r#"(deny file-write* (subpath "/srv/a/x/ws1/.ssh") (subpath "/T/broker-1/x/key"))"#);
     }
 
     /// ADR-046: no `.git` may be written below the repository root.

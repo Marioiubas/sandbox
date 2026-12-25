@@ -21,6 +21,8 @@ use std::time::Duration;
 mod assemble;
 mod launch;
 mod mcp_launch;
+#[cfg(test)]
+mod replaced_tests;
 mod running;
 
 pub use mcp_launch::{McpProcess, McpStartError, Serves};
@@ -388,12 +390,8 @@ impl Daemon {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new().mode(0o700).create(&session_dir)?;
         }
-        #[cfg(target_os = "macos")]
-        let platform_tmp = darwin_user_temp_dir();
-        #[cfg(not(target_os = "macos"))]
-        let platform_tmp: Option<PathBuf> = None;
-        let tmp_base = platform_tmp.clone().unwrap_or_else(std::env::temp_dir);
-        let session_tmp = tmp_base.join(format!("broker-{}", id.as_str()));
+        let platform_tmp = platform_tmp();
+        let session_tmp = scratch_base().join(format!("broker-{}", id.as_str()));
         {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new().mode(0o700).create(&session_tmp)?;

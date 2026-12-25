@@ -57,7 +57,9 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
     // Somebody else's directories (ADR-085): empty, but for this session's
     // writable roots, bound back in below.
     for p in &i.fs.hidden {
-        let covered = p.starts_with("/tmp") || i.runtime_dir.is_some_and(|rt| p.starts_with(rt));
+        let covered = p.starts_with("/tmp")
+            || i.runtime_dir.is_some_and(|rt| p.starts_with(rt))
+            || i.fs.deny_read.iter().any(|d| p.starts_with(d));
         if !covered && (i.exists)(p) == Some(true) {
             push(&mut a, &[&"--tmpfs", p]);
             remount.push(p.clone());
@@ -82,6 +84,7 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
             mask(&mut a, &mut remount, p);
         }
     }
+    let way = i.fs.pinned_way();
     // Writable roots, then the protected names inside them read-only again.
     for w in &i.fs.writable {
         push(&mut a, &[&"--bind", w, w]);
@@ -90,6 +93,10 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
             // A mountpoint cannot be renamed or removed: protects the `.git`
             // entry itself while its contents stay writable (deny_entry).
             push(&mut a, &[&"--bind", &dotgit, &dotgit]);
+        }
+        // Nor can what holds a protected name further down (ADR-085).
+        for p in way.iter().filter(|p| p.starts_with(w) && **p != dotgit && (i.exists)(p) == Some(true)) {
+            push(&mut a, &[&"--bind", p, p]);
         }
         for d in i.fs.deny_write.iter().filter(|d| d.starts_with(w) && d.as_path() != w.as_path()) {
             if (i.exists)(d).is_some() || i.fs.missing_protected.contains(d) {
@@ -240,8 +247,8 @@ mod tests {
     fn a_hidden_directory_is_covered_before_the_workspace_in_it_is_bound() {
         let fs = CompiledFsPolicy {
             writable: vec!["/srv/a/ws1".into()],
-            hidden: vec!["/srv/a".into(), "/srv/b".into(), "/srv/later".into(), "/tmp/c".into()],
-            deny_read: vec!["/srv/a/ws1/keys".into(), "/srv/b/keys".into(), "/home/.ssh".into()],
+            hidden: ["/srv/a", "/srv/b", "/srv/later", "/tmp/c", "/closed/d"].map(PathBuf::from).to_vec(),
+            deny_read: ["/srv/a/ws1/conf/keys", "/srv/b/keys", "/home/.ssh", "/closed"].map(PathBuf::from).to_vec(),
             ..Default::default()
         };
         let exists = |p: &Path| (!p.ends_with("later") && !p.ends_with(".git")).then_some(true);
@@ -259,8 +266,13 @@ mod tests {
         let at = |w: &[&str]| s.windows(w.len()).position(|x| x == w).unwrap_or_else(|| panic!("{w:?} in {s:?}"));
         let bind = at(&["--bind", "/srv/a/ws1", "/srv/a/ws1"]);
         assert!(at(&["--tmpfs", "/srv/a"]) < bind && at(&["--tmpfs", "/srv/b"]) < bind);
-        assert!(at(&["--tmpfs", "/srv/a/ws1/keys"]) > bind && at(&["--tmpfs", "/home/.ssh"]) < bind);
-        assert!(!s.contains(&"/srv/b/keys"), "gone with the directory it is in, and no mount of its own");
+        assert!(at(&["--tmpfs", "/home/.ssh"]) < bind);
+        for gone in ["/srv/b/keys", "/closed/d"] {
+            assert!(!s.contains(&gone), "{gone}: gone with the directory it is in, and no mount of its own");
+        }
+        // The secret's directory is a mount point: it cannot be moved.
+        let way = at(&["--bind", "/srv/a/ws1/conf", "/srv/a/ws1/conf"]);
+        assert!(bind < way && way < at(&["--tmpfs", "/srv/a/ws1/conf/keys"]));
         assert!(at(&["--remount-ro", "/srv/a"]) > bind, "nothing is written beside the workspace");
         assert!(
             !s.contains(&"/tmp/c") && !s.contains(&"/srv/later"),

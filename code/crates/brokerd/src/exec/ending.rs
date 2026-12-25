@@ -244,7 +244,14 @@ fn judge(
             Some((_, dir)) => {
                 let paths: Vec<String> = req.outputs.iter().map(|o| o.path.clone()).collect();
                 launcher::guest::stage(dir, &ws, &paths, go_on).and_then(|s| {
-                    let digests = s.returned.iter().map(|p| sha256_file(p, go_on).map_err(|e| e.to_string())).collect();
+                    let digests = s
+                        .returned
+                        .iter()
+                        .map(|p| {
+                            sha256_file(&p.canonicalize().unwrap_or_else(|_| p.clone()), go_on)
+                                .map_err(|e| e.to_string())
+                        })
+                        .collect();
                     staged = Some(s);
                     digests
                 })

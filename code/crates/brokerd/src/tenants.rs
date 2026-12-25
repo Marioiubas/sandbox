@@ -16,9 +16,8 @@ fn denied(m: impl Into<String>) -> Refusal {
 }
 
 /// Every tenant's root as the kernel knows it. One that is missing (it could
-/// not be hidden), two that turn out to be one directory or one inside the
-/// other, and a server whose files turn out to lie elsewhere than the
-/// policy's text says, are an error for everybody.
+/// not be hidden), and two that turn out to be one directory or one inside
+/// the other, are an error for everybody.
 fn roots(p: &PolicyFile) -> Result<Vec<(&str, PathBuf)>, String> {
     let resolve = |(n, t): (&'_ String, &Tenant)| {
         launcher::fs_compile::resolve(Path::new(&t.root)).map_err(|e| format!("tenant {n}: {e}"))
@@ -34,17 +33,21 @@ fn roots(p: &PolicyFile) -> Result<Vec<(&str, PathBuf)>, String> {
         }
         out.push((n, r));
     }
-    for (s, cfg) in &p.mcp {
-        let owner = policy::tenants::of_server(p, s).map(|(n, _)| n);
-        for w in &cfg.writable {
-            let d = launcher::fs_compile::resolve(Path::new(w)).map_err(|e| format!("mcp.{s}: {e}"))?;
-            let lies_in = out.iter().find(|(_, r)| d.starts_with(r)).map(|(n, _)| *n);
-            if lies_in != owner || out.iter().any(|(_, r)| r.starts_with(&d)) {
-                return Err(format!("mcp.{s}: writable {w} is not where the tenants' roots say it is"));
-            }
-        }
-    }
     Ok(out)
+}
+
+/// A server keeps files elsewhere than the policy's text says: a link, which
+/// a workload that may write there can have left. Only that server is
+/// refused, or the workload could stop every tenant.
+fn misplaced(p: &PolicyFile, roots: &[(&str, PathBuf)], server: &str) -> bool {
+    let owner = policy::tenants::of_server(p, server).map(|(n, _)| n);
+    p.mcp.get(server).is_some_and(|s| s.writable.iter().any(|w| elsewhere(roots, owner, Path::new(w))))
+}
+
+fn elsewhere(roots: &[(&str, PathBuf)], owner: Option<&str>, dir: &Path) -> bool {
+    let Ok(d) = launcher::fs_compile::resolve(dir) else { return true };
+    let lies_in = roots.iter().find(|(_, r)| d.starts_with(r)).map(|(n, _)| *n);
+    lies_in != owner || roots.iter().any(|(_, r)| r.starts_with(&d))
 }
 
 /// Whose request this is, and that it stays within what is theirs. `ws` is
@@ -85,6 +88,9 @@ pub fn admit(p: &PolicyFile, req: &ExecutionRequest, ws: &Path) -> Result<(), Re
             return Err(denied(format!("tenant {name} may not use {kind} {x:?}")));
         }
     }
+    if let Some(m) = req.mcp_servers.iter().find(|m| misplaced(p, &all, m)) {
+        return Err(denied(format!("MCP server {m:?} keeps files outside tenant {name}'s root")));
+    }
     Ok(())
 }
 
@@ -107,10 +113,12 @@ pub fn local(mut p: PolicyFile, cwd: &Path) -> Result<PolicyFile, String> {
         return Ok(p);
     }
     let repo = crate::session_util::repo_root(cwd);
-    if let Some((n, _)) = roots(&p)?.iter().find(|(_, r)| cwd.starts_with(r) || repo.starts_with(r)) {
+    let all = roots(&p)?;
+    if let Some((n, _)) = all.iter().find(|(_, r)| cwd.starts_with(r) || repo.starts_with(r)) {
         return Err(format!("{} belongs to tenant {n}: only `broker exec` works there", cwd.display()));
     }
-    let theirs: Vec<String> = p.mcp.keys().filter(|m| policy::tenants::of_server(&p, m).is_some()).cloned().collect();
+    let is_theirs = |m: &&String| policy::tenants::of_server(&p, m).is_some() || misplaced(&p, &all, m);
+    let theirs: Vec<String> = p.mcp.keys().filter(is_theirs).cloned().collect();
     p.mcp.retain(|m, _| !theirs.contains(m));
     Ok(p)
 }
@@ -137,14 +145,12 @@ pub fn hidden(
         return Ok(vec![]);
     }
     let roots = roots(p)?;
-    for w in write {
-        let r = launcher::fs_compile::resolve(w).map_err(|e| e.to_string())?;
-        if let Some((n, _)) = roots.iter().find(|(_, q)| r.starts_with(q)) {
-            let serves = server.is_some_and(|s| p.tenant.get(*n).is_some_and(|t| t.mcp_servers.iter().any(|m| m == s)));
-            if !serves {
-                return Err(format!("{} is in tenant {n}'s root", w.display()));
-            }
-        }
+    // The layer of a pinned server's session does not hold its own entry, so
+    // whose it is comes from who may name it.
+    let mut may = p.tenant.iter().filter(|(_, t)| server.is_some_and(|s| t.mcp_servers.iter().any(|m| m == s)));
+    let owner = may.next().map(|(n, _)| n.as_str());
+    if let Some(w) = write.iter().find(|w| elsewhere(&roots, owner, w)) {
+        return Err(format!("{} is not where this session may write: see the tenants' roots", w.display()));
     }
     let mut out: Vec<PathBuf> = roots.into_iter().map(|(_, r)| r).collect();
     // On Linux a session has a /tmp of its own; elsewhere other sessions'

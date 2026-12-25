@@ -42,7 +42,8 @@ pub fn executable(
         )
     };
     let real = resolve_command(argv0, path, cwd).filter(|p| p.is_file()).ok_or_else(missing)?;
-    may(&real)?;
+    let file = real.canonicalize().map_err(|_| missing())?;
+    may(&file)?;
     let interpreter = match shebang(&real) {
         None => None,
         Some(i) => {
@@ -53,7 +54,7 @@ pub fn executable(
             Some(HashedFile { sha256: hash(&ip)?, path: ip.display().to_string() })
         }
     };
-    Ok(Executable { sha256: hash(&real)?, path: real.display().to_string(), interpreter })
+    Ok(Executable { sha256: hash(&file)?, path: real.display().to_string(), interpreter })
 }
 
 #[cfg(test)]

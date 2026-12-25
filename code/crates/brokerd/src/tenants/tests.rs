@@ -142,23 +142,29 @@ fn everybody_elses_directories_are_hidden() {
 }
 
 #[test]
-fn a_missing_root_or_a_server_elsewhere_stops_everybody() {
+fn a_missing_root_stops_everybody_and_a_misplaced_server_only_itself() {
     let f = Fx::new();
-    let p = f.policy();
-    let all = |why: &str| {
-        let e = [
-            admit(&p, &req("a-1"), &f.p("a/ws1")).unwrap_err().message,
-            hidden(&p, false, None, &[], &f.p("tmp")).unwrap_err(),
-            local(p.clone(), &f.p("out")).unwrap_err(),
-        ];
-        assert!(e.iter().all(|e| e.contains(why)), "{e:?}");
-    };
-    // The text says the server's files are in tenant a's root; a link does not.
-    std::fs::remove_dir(f.p("a/notes")).unwrap();
-    symlink(f.p("b/ws"), f.p("a/notes")).unwrap();
-    all("not where");
-    std::fs::remove_file(f.p("a/notes")).unwrap();
-    admit(&p, &req("a-1"), &f.p("a/ws1")).unwrap();
+    let (p, tmp, ws) = (f.policy(), f.p("tmp"), f.p("a/ws1"));
+    let mut names = req("a-1");
+    names.mcp_servers = vec!["notes".into()];
+    let dir = [f.p("a/notes")];
+    admit(&p, &names, &ws).unwrap();
+    // The text says the server's files are in tenant a's root. A link that a
+    // workload could have left there does not.
+    std::fs::remove_dir(&dir[0]).unwrap();
+    for to in ["b/ws", "out"] {
+        symlink(f.p(to), &dir[0]).unwrap();
+        assert!(why(admit(&p, &names, &ws)).contains("keeps files outside"), "{to}");
+        assert!(hidden(&p, true, Some("notes"), &dir, &tmp).is_err(), "{to}");
+        admit(&p, &req("a-1"), &ws).unwrap();
+        assert!(!local(p.clone(), &f.p("out")).unwrap().mcp.contains_key("notes"));
+        std::fs::remove_file(&dir[0]).unwrap();
+    }
     std::fs::remove_dir_all(f.p("b")).unwrap();
-    all("not a directory");
+    let all = [
+        admit(&p, &req("a-1"), &ws).unwrap_err().message,
+        hidden(&p, false, None, &[], &tmp).unwrap_err(),
+        local(p, &f.p("out")).unwrap_err(),
+    ];
+    assert!(all.iter().all(|e| e.contains("not a directory")), "{all:?}");
 }

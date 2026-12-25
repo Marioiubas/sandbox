@@ -96,7 +96,7 @@ impl Daemon {
         let terms =
             crate::enforcer::Terms::new(watch, id.as_str(), None, vec![], self.leases.clone()).serving(serves.session);
         let u = passwd_user()?;
-        let dir = std::env::temp_dir().join(format!("broker-mcp-{name}-{id}"));
+        let dir = crate::session_util::scratch_base().join(format!("broker-mcp-{name}-{id}"));
         {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new().mode(0o700).create(&dir)?;

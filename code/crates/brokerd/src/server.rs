@@ -20,6 +20,9 @@ pub struct Server {
     open_conns: AtomicUsize,
     /// Sessions being concluded: their outputs hashed, their rows written.
     concluding: AtomicUsize,
+    /// Tests only: how often a session has looked for revocations.
+    #[cfg(test)]
+    looks: AtomicUsize,
 }
 
 impl Server {
@@ -30,6 +33,8 @@ impl Server {
             shutdown: Notify::new(),
             open_conns: AtomicUsize::new(0),
             concluding: AtomicUsize::new(0),
+            #[cfg(test)]
+            looks: AtomicUsize::new(0),
         })
     }
 
@@ -321,6 +326,8 @@ impl Server {
                         (ended_by, stopped) = (Some(execspec::State::Cancelled), true);
                         running.kill_all();
                     }
+                    #[cfg(test)]
+                    self.looks.fetch_add(1, Ordering::SeqCst);
                 }
                 _ = grace, if cancel_at.is_some() => {
                     cancel_at = None;

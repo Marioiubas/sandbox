@@ -65,6 +65,12 @@ async fn a_revocation_that_cannot_be_recorded_stops_an_agent_session() {
 async fn a_revocation_refused_for_an_unreadable_file_ends_no_session() {
     let lab = Lab::new();
     let c = lab.start("a1", None).await.unwrap();
+    // Its first look, right after the start, would find the file unreadable.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while lab.server.looks.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "it never looked");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     let file = lab.dirs.state_dir.join("session-revocations.json");
     let told = lab.server.daemon.revocations.subscribe();
     std::fs::write(&file, b"{").unwrap();

@@ -230,7 +230,8 @@ fn a_workspace_cannot_be_replaced() {
     let h = Harness::new(&host.config());
     let (ws1, wsb) = (host.p("a/ws1"), host.p("b/ws"));
     let swap = format!(
-        "mv \"$PWD\" \"$TMPDIR/away\"; mv '{0}' '{0}.away'; ln -s '{1}' '{0}'; rmdir \"$TMPDIR\"; exit 0",
+        "mv() {{ perl -e 'exit !rename $ARGV[0], $ARGV[1]' \"$1\" \"$2\"; }}; \
+         mv \"$PWD\" \"$TMPDIR/away\"; mv '{0}' '{0}.away'; ln -s '{1}' '{0}'; rmdir \"$TMPDIR\"; exit 0",
         ws1.display(),
         wsb.display()
     );
