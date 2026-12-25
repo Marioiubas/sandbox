@@ -50,7 +50,9 @@ It reproduces, and it is the same for a declared input and for the program itsel
 - **An attempt with a distant deadline and no lease may be read for as long as that lasts.** `not_after` is required, but its value is the scheduler's choice, and only fenced requests have an upper bound (7 days). Such an attempt can be revoked, or the daemon can be stopped with SIGTERM. `broker daemon stop` still refuses while it runs.
 - **A caller that cancels or goes away while outputs are read** is not noticed until the end.
 - **A caller that dies at the moment the command exits 0**: which of the two `brokerd` sees first is chance. The row can say `cancelled` when an output is declared (6 of 8 in a test by Chronos), and `succeeded` when none is. Nobody is there to get an answer, so only the row says it.
-- **`broker exec --plan` reads on when the daemon stops**, and hashing the program of an MCP server is not interrupted.
+- **`broker exec --plan` does not ask whether the daemon stops**, but it does not keep it either: in a test by Chronos the daemon was gone after 1.6 s and the caller got `broker_unavailable`. Hashing the program of an MCP server is not interrupted.
+- **The first wait for killed processes counts against `wall_secs`.** It comes before the outputs are read and takes up to 2 s if a process does not go ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]). An attempt whose command ended in time can be `timed_out` for that reason.
+- **`wall_secs` does not count time while the machine sleeps** (read in the code, not tested). `not_after` and a lease follow the clock, so they do.
 - **One read that does not return**, because a disk or a network file system does not answer, is not interrupted. Nor is the `fsync` of a copied output.
 - **Other slow teardown work is not interrupted**: removing a session's temporary directory with very many files, and looking for new repositories in the workspace.
 - **An ancestor of the capability that is revoked while the program is read** ends the attempt at the latest right after its launch.

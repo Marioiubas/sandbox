@@ -1006,3 +1006,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **A test that fails now and then** under heavy load, older than this: `agreement_tests::unrecorded::a_revocation_refused_for_an_unreadable_file_ends_no_session` (Chronos: 2 of 1336 runs, 6 of 1270 before). Not looked into.
 - **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
 - **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.
+
+### 2026-12-25: Small corrections before the pull request (T1 to T18)
+
+- **Report.** The Chronos session tested `f70807d` on Linux: T1 to T18 hold. Of 42 attempts 0 were timed out (15 before), 20 of 20 calls through pipes were answered (0 before), and a revocation beside a stuck teardown took 0.01 s (2.5 s before). Its suite: 763 passed, 1 failed, 4 ignored; the one cannot pass as root and passes as a normal user. For T12 and T18 it used a build that reports missing cgroup controllers as present. A new AI agent reviewed the commit: ready with corrections.
+- **`brokerd.pid`** also stays when a session is left after the 10 s an ending daemon gives them ([[ADR-079 One Daemon per State Directory]]).
+- **The cause of T17 was wrong** in our notes and in the message of `f70807d`: one splice, from the socket into the stdout pipe, is enough ([[ADR-030 MCP Guard as Built]]).
+- **Two tests.** The one for T17 has a limit from outside the session, so with the fault it fails after 90 s and does not hang. The one for T16 adapts when it starts an attempt to how busy the machine is. Beside 50 busy loops on 10 cores the old version failed 3 of 3 times and the new one passed 3 of 3. Beside 80 it showed nothing until they ended.
+- **Words** in [[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]: what counts against `wall_secs`, and `exec --plan` in a daemon that stops.
+- **Checked** on macOS: 73 test binaries, 745 passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean. Eight deliberate breaks of what changed, all noticed. The Linux code of this commit was type-checked and not run here. gVisor, KVM and cvc5 were not run. No person has reviewed it.
+- **Next.** A draft pull request for the whole branch, its CI, and another test by Chronos on Linux. The owner decides about the merge.

@@ -225,3 +225,17 @@ async fn a_daemon_that_is_ending_can_be_found() {
     daemon.await.unwrap().unwrap();
     assert!(!file.exists());
 }
+
+/// The same for one that gives up on a session, and may stay because of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_daemon_that_leaves_a_session_behind_can_still_be_found() {
+    let lab = Lab::new();
+    let listener = lab.server.bind().unwrap();
+    // Stands for a session whose killed process does not go: it is counted
+    // and never gets as far as being concluded.
+    lab.server.daemon.starting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    lab.server.shutdown.notify_one();
+    lab.server.clone().run(listener).await.unwrap();
+    let file = std::fs::read_to_string(lab.dirs.run_dir.join("brokerd.pid"));
+    assert_eq!(file.ok(), Some(std::process::id().to_string()));
+}

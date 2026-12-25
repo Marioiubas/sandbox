@@ -4,7 +4,7 @@
 //! (ADR-078).
 
 use audit::EventKind;
-use conformance::Harness;
+use conformance::{Harness, ProbeResult};
 use execspec::{ExecutionResult, FailureReason, State};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -75,10 +75,27 @@ impl Lab {
         std::fs::write(self.h.repo.path().join("first.jsonl"), lines[..2].concat()).unwrap();
         std::fs::write(self.ws.join("call.jsonl"), lines.concat()).unwrap();
         let connect = format!("{} mcp connect work < first.jsonl > /dev/null", self.h.bins.broker.display());
-        self.h.sh(&connect);
+        self.sh_in_time(&connect);
         let r = self.h.broker(&["mcp", "approve", "work"]);
         assert_eq!(r.code, 0, "{r:?}");
         self
+    }
+
+    /// `script` in a session, with a limit from outside of it: a process that
+    /// waits for a pipe another one holds in the kernel gets no signal, so its
+    /// own alarm does not end it (T17), and nobody here waits for it.
+    fn sh_in_time(&self, script: &str) -> ProbeResult {
+        let mut cli = self.h.spawn_sh(script);
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while cli.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                // Without its caller the session is ended.
+                cli.kill().unwrap();
+                panic!("no end within 90 s: {script}");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        ProbeResult::from(cli.wait_with_output().unwrap())
     }
 
     /// Calls `work`, then waits for `done` in the workspace.
@@ -285,8 +302,9 @@ fn a_server_that_reads_nothing_gets_no_more_than_the_time_after_a_normal_end() {
 
 /// An agent that starts the stub with pipes and waits for each answer before
 /// it sends the next call. The stub ends when the agent goes, and also when
-/// the server does while the agent waits with its pipe open. On Linux `std::io::copy` splices, and
-/// two splices on one socket can keep each other waiting (T17).
+/// the server does while the agent waits with its pipe open. On Linux
+/// `std::io::copy` splices, and a splice from the socket into the agent's
+/// pipe keeps the answers from it (T17).
 #[test]
 fn an_agent_that_waits_for_each_answer_gets_it_through_pipes() {
     const AGENT: &str = r#"
@@ -307,7 +325,7 @@ print "ANSWERS $n EXIT ", $? >> 8, "\n";
     let lab = Lab::new(&[]).with_server();
     std::fs::write(lab.h.repo.path().join("agent.pl"), AGENT).unwrap();
     let agent = format!("perl agent.pl {}", lab.h.bins.broker.display());
-    let r = lab.h.sh(&agent);
+    let r = lab.sh_in_time(&agent);
     assert!(r.stdout.contains("ANSWERS 20 EXIT 0"), "the agent goes: {r:?}");
 
     let (waiting, work) = (lab.h.repo.path().join("waiting"), lab.work.clone());
@@ -316,7 +334,7 @@ print "ANSWERS $n EXIT ", $? >> 8, "\n";
         // Only the server's command line names this directory.
         Command::new("pkill").args(["-KILL", "-f", &format!("work-dir {}", work.display())]).status().unwrap()
     });
-    let r = lab.h.sh(&format!("{agent} stay"));
+    let r = lab.sh_in_time(&format!("{agent} stay"));
     assert!(server_goes.join().unwrap().success());
     assert!(r.stdout.contains("ANSWERS 20 EXIT 0"), "the server goes: {r:?}");
 }

@@ -37,10 +37,10 @@ pub fn connect(name: &str) -> i32 {
 }
 
 /// Everything from `from` to `to`, each part as soon as it is there. Not
-/// `std::io::copy`: on Linux that is splice(2) between a pipe and a socket,
-/// and two of them on one socket, one for each direction, can keep each other
-/// waiting. An agent that waits for an answer before it goes on then never
-/// gets one.
+/// `std::io::copy`: on Linux that is splice(2) between a pipe and a socket.
+/// The one from the socket into the agent's pipe is enough to keep an answer
+/// from an agent that waits for it before it goes on, probably because it
+/// holds the pipe while it waits for the socket (T17, ADR-030).
 fn pump(mut from: impl Read, mut to: impl Write) -> std::io::Result<()> {
     let mut part = vec![0; 64 << 10];
     loop {
