@@ -89,11 +89,11 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
     };
     let mut s = String::new();
     let _ = writeln!(s, "(version 1)\n(deny default{wm})");
-    s.push_str("; processes stay in this sandbox; signals and inspection only within it\n");
+    s.push_str(&super::kernel_values::rules(&wm));
+    s.push_str("; processes stay in this sandbox; signals only within it (inspection: above)\n");
     s.push_str("(allow process-exec process-fork)\n");
     s.push_str("(allow signal (target same-sandbox))\n");
-    s.push_str("(allow process-info* (target same-sandbox))\n");
-    s.push_str("(allow user-preference-read)\n(allow sysctl-read)\n(allow ipc-posix-sem)\n");
+    s.push_str("(allow user-preference-read)\n(allow ipc-posix-sem)\n");
     s.push_str("; terminals: ptys created inside, plus the session's own tty\n");
     s.push_str("(allow pseudo-tty)\n");
     s.push_str("(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n");

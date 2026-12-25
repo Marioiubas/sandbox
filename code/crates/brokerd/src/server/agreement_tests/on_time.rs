@@ -8,8 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The 250 ms check, the kill, and a busy test machine.
 const LATENCY: f64 = 1.0;
-/// Runs until its test is over.
-const BUSY: &str = "while [ ! -e over ]; do sleep 0.1; done";
+/// Runs until its test is over, or the directory of the test is gone.
+const BUSY: &str = "while [ ! -e over ] && [ -e ../ws ]; do sleep 0.1; done";
 const UNTIL_GO: &str = "while [ ! -e go ]; do sleep 0.02; done";
 
 /// Says which process it started, and may lock the audit log right then.

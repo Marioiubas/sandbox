@@ -4,7 +4,7 @@ aliases: ["ADR-078", "T7", "enforcer", "late leases"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/lifecycle, topic/fencing, invariant/i2]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-24
 updated: 2026-12-25
@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/enforcer.rs", "code/crates/brokerd/src/aside.rs"
 
 ## Status
 
-Built, not merged. A proposal until the owner accepts it. No person has reviewed it.
+Built; merged with PR 27 (`4ede5de`, 2026-12-25) on the owner's word. AI agents wrote and reviewed it. No person has reviewed it.
 
 ## Context
 

@@ -88,7 +88,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [x] May an attempt that is superseded or past its lease still be granted an approval? **Resolved 2026-12-24:** no; it could, until now ([[ADR-080 What Is Left of an Attempt That Is Over]]).
 - [ ] Should the size of declared outputs be limited? An attempt with a distant deadline and no lease may still have its outputs read for as long as that lasts ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]], Limits).
 - [ ] The list of revocations and fences in memory grows for as long as the oldest open session lasts ([[ADR-078 Ends Do Not Wait for Other Work]], Limits). Whether that matters for a session of weeks has not been measured.
-- [ ] `broker exec` checks and records the executable of `execution.argv`, and `brokerd` runs the `argv` of the start request. The CLI sends the same in both; nothing compares them. Not repaired, reported to the owner on 2026-12-25 ([[ADR-060 Execution Evidence and Training Workloads]]).
+- [x] Is the command that runs the one the evidence names? **Resolved 2026-12-25:** nothing compared them; a start that carries two different ones is now refused ([[ADR-083 What Runs Is What the Request Names]]).
 - [x] `broker doctor` did not count a revocation that is only in the daemon's memory. **Resolved 2026-12-24** ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
 
 ## Source conflicts
@@ -125,6 +125,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] ∅ Docker Sandboxes does not document its hypervisor per OS or its start times; Docker sbx and MCP Gateway enterprise pricing and interceptor semantics unknown. → [[Docker Sandboxes]], [[MCP Gateways]] (N01 Q1, N05 section 1)
 - [ ] ∅ QEMU `microvm` and krunvm boot and memory figures; Apple Virtualization.framework per-VM memory overhead; realistic coding-agent VM density per laptop. → [[Cloud Hypervisor]], [[Apple Virtualization Framework]], [[Two-Tier Isolation Design]] (N01 Q1 and Q7)
 - [ ] ∅ ~~No gVisor Sentry escape CVE found for 2023-2026~~ (corrected 2026-12-22: CVE-2026-96812 and CVE-2026-95702, see [[gVisor]]); no 2026 Systrap per-syscall latency; no crun or rootless Podman advisory review. → [[gVisor]], [[Container Runtimes and Escape History]] (N01 Q2)
+- [ ] ⚙ Which operations macOS allows under `(deny default)` unless a rule names them. Found by trying: `process-info*` and `iokit-get-properties`, on macOS 26.5.2. Apple documents none of it, so there may be more, and another version may differ. → [[ADR-084 What the Default Denial Does Not Cover on macOS]], [[Seatbelt]]
 - [ ] ∅ Apple has made no statement on `sandbox-exec` removal or a replacement per-process sandbox API. → [[Seatbelt]] (N01 Q3, N05 section 4)
 - [ ] ∅ Windows AppContainer, Windows Sandbox and agent-workspace MCP containment details; Microsoft Hyperlight not reviewed. → [[MVP Plan]], [[Two-Tier Isolation Design]] (N01 Q3, N05 section 1)
 - [ ] ∅ Extism and Spin status; Wassette's permission-policy format; WASI 0.3 socket and thread status. → [[Wasmtime and WASI]] (N01 Q4)

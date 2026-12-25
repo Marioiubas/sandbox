@@ -53,6 +53,42 @@ fn kernel_denials_are_on_the_sessions_record() {
     h.verify_audit().unwrap();
 }
 
+/// The process that reads the denials for a session ends with the session,
+/// and with a brokerd that is killed and can end nothing itself (ADR-041).
+#[cfg(target_os = "macos")]
+#[test]
+fn nothing_goes_on_reading_the_log_for_a_session_that_is_over() {
+    use conformance::m1::wait_for;
+    use conformance::*;
+    use std::time::Duration;
+
+    // Command lines naming the session's tag: `log stream` and what holds it.
+    let readers = |session: &str| {
+        let out = std::process::Command::new("/bin/ps").args(["-axww", "-o", "pid=,command="]).output().unwrap();
+        let all = String::from_utf8_lossy(&out.stdout).into_owned();
+        all.lines().filter(|l| l.contains("log") && l.contains(session)).map(str::to_string).collect::<Vec<_>>()
+    };
+    let gone = |session: &str| wait_for(Duration::from_secs(10), || readers(session).is_empty().then_some(()));
+    for killed in [false, true] {
+        let h = Harness::new("version = 1\n");
+        let up = h.repo.path().join("up");
+        let mut cli = h.spawn_sh("echo > up; until [ -e over ]; do sleep 0.1; done");
+        wait_for(Duration::from_secs(60), || up.exists().then_some(())).expect("the session runs");
+        let started = h.events().into_iter().find(|e| e.kind == audit::EventKind::SessionStart).unwrap();
+        let session = started.session.unwrap().to_string();
+        assert!(!readers(&session).is_empty(), "the session has no reader, so this shows nothing");
+        if killed {
+            let pid = std::fs::read_to_string(h.home.path().join("run/brokerd.pid")).unwrap();
+            // SAFETY: plain kill(2) of the daemon this harness started.
+            assert_eq!(unsafe { libc::kill(pid.trim().parse().unwrap(), libc::SIGKILL) }, 0);
+        } else {
+            std::fs::write(h.repo.path().join("over"), "").unwrap();
+        }
+        cli.wait().unwrap();
+        assert!(gone(&session).is_some(), "killed: {killed}: {:#?}", readers(&session));
+    }
+}
+
 /// Linux (ADR-041): brokerd cannot read Landlock's denials unprivileged, but
 /// from ABI 7 the launcher asks the kernel to log the agent's denials after
 /// exec to the host's audit log. A TCP connect to a loopback port other than

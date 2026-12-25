@@ -14,6 +14,8 @@
 mod fs;
 #[path = "conformance-probe/net.rs"]
 mod net;
+#[path = "conformance-probe/others.rs"]
+mod others;
 #[path = "conformance-probe/proxy.rs"]
 mod proxy;
 #[path = "conformance-probe/secrets.rs"]
@@ -171,6 +173,7 @@ fn main() {
         }
         "read" | "list" | "write" | "write-new" | "mkdir" | "rename" | "unlink" | "symlink" | "hardlink"
         | "read-when-exists" => fs::run(&cmd, rest),
+        "others" | "stay" => others::run(&cmd, rest),
         "env-has" | "env-scan" | "secret-scan" => secrets::run(&cmd, rest),
         _ => usage(),
     }

@@ -3901,7 +3901,8 @@
       "ADR-077 Revoking Stops Work the Log Cannot Record",
       "ADR-078 Ends Do Not Wait for Other Work",
       "ADR-079 One Daemon per State Directory",
-      "ADR-080 What Is Left of an Attempt That Is Over"
+      "ADR-080 What Is Left of an Attempt That Is Over",
+      "ADR-083 What Runs Is What the Request Names"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5091,7 +5092,8 @@
       "ADR-058 Restrictive Policy Composition",
       "I2 Fail-Closed Launch",
       "I9 Hash-Chained Audit Outside the Sandbox",
-      "MOC Decisions"
+      "MOC Decisions",
+      "ADR-083 What Runs Is What the Request Names"
     ],
     "source_hints": "Noetform Boundary roadmap Phase 5 (owner-authorized 2026-12-20); tests listed in the ADR.",
     "aliases": [
@@ -5755,6 +5757,49 @@
       "T13",
       "sparse outputs",
       "interruptible hashing"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-083 What Runs Is What the Request Names.md",
+    "title": "ADR-083 What Runs Is What the Request Names",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A start of `broker exec` carries a command and an environment beside its request. brokerd ran the first and hashed, recorded and attested the second, and compared nothing. A start whose command or environment is not the one its request names is now refused with `invalid_request`; only `PATH` may be added.",
+    "links_to": [
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-060 Execution Evidence and Training Workloads",
+      "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-083",
+      "argv agreement"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-084 What the Default Denial Does Not Cover on macOS.md",
+    "title": "ADR-084 What the Default Denial Does Not Cover on macOS",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "On macOS `(deny default)` does not cover `process-info` or IOKit properties, and `(allow sysctl-read)` answered for every process. An agent in any macOS session could read the arguments and environment of the user's other processes, where tokens live. The profile now denies these by name, and a session may read only a list of kernel values that says nothing about other processes.",
+    "links_to": [
+      "I1 No Secrets in the Sandbox",
+      "Seatbelt",
+      "Sandbox Launcher",
+      "ADR-016 macOS M0 Compatibility Exceptions",
+      "ADR-041 Kernel Denials on the Audit Record",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-084",
+      "procargs",
+      "process-info",
+      "sysctl allowlist"
     ],
     "sources": []
   }

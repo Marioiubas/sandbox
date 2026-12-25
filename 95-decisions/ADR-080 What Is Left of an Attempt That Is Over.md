@@ -4,7 +4,7 @@ aliases: ["ADR-080", "T9", "T10", "T11", "MCP drain window"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/lifecycle, topic/fencing, topic/mcp, topic/approvals]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-24
 updated: 2026-12-25
@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/enforcer.rs", "code/crates/brokerd/src/mcp/mod.r
 
 ## Status
 
-Built, not merged. The owner decided point 1 (2026-12-24). The rest is a proposal until the owner accepts it. No person has reviewed it.
+Built; merged with PR 27 (`4ede5de`, 2026-12-25) on the owner's word. AI agents wrote and reviewed it. No person has reviewed it.
 
 ## Context
 

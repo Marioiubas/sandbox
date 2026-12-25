@@ -253,6 +253,7 @@ impl Daemon {
                 if params.profile.as_deref().is_some_and(|p| p != "default") || params.mode.is_some() {
                     return Err("broker exec runs in the default profile, in enforce mode".into());
                 }
+                crate::exec::same::check(&params, req)?;
                 let tier = crate::exec::tier_of(self.backend.as_ref());
                 let a = crate::exec::admit_while(&self.dirs, req, &cwd, crate::exec::now(), tier, &ask)?;
                 // Consumed now (ADR-068); attempts it supersedes end, and

@@ -20,8 +20,8 @@ result goes to `--result` (or stderr).
 |---|---|
 | `version` | `"broker.exec/v1"` |
 | `workspace_id`, `workload_id`, `attempt_id` | Your ids (1-128 of `[A-Za-z0-9._:-]`). They appear on every audit row of the session as `exec:<workspace>/<workload>/<attempt>`. |
-| `argv` | The command. `argv[0]` is found on the sandbox's `PATH`. |
-| `env` | Non-secret variables. A secret-looking name refuses the request. |
+| `argv` | The command. `argv[0]` is found on the sandbox's `PATH`. A client that speaks to `brokerd` itself must start exactly this command, or it is refused `invalid_request` (ADR-083). |
+| `env` | Non-secret variables. A secret-looking name refuses the request. A client may add only `PATH` to them (ADR-083). |
 | `workspace` | Absolute path: the working directory and the only writable root (with the session's own `TMPDIR`). It must be yours, not group- or world-writable, and not inside a repository. |
 | `inputs` | `{path, sha256}` relative to the workspace, checked before launch. |
 | `outputs` | `{path}` relative to the workspace, digested after the session ends. They are read only while the attempt can still succeed: a revocation, the end of a lease, `not_after`, `wall_secs` or a stopping broker ends that, and the result has no outputs (ADR-082). |
