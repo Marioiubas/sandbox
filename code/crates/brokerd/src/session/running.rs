@@ -202,16 +202,18 @@ impl Running {
     }
 
     /// The same, with `why` the broker ended it on its row.
-    pub fn end(self, daemon: &Daemon, exited: &Exited, why: Option<&'static str>) {
+    pub fn end(mut self, daemon: &Daemon, exited: &Exited, why: Option<&'static str>) {
         self.finish(daemon, exited, || ((), why.map(|w| ("ended", w.into()))));
+        self.let_go();
     }
 
     /// Kill everything left in the session, remove its directories, and
     /// write `session.stop`. `how` gives the row what it says of the end,
     /// right before it is written, and what to hold meanwhile (ADR-076). Returns
-    /// whether the row is on record, and that.
+    /// whether the row is on record, and that. [`let_go`](Self::let_go) has to
+    /// follow, once nothing is held any more.
     pub fn finish<G>(
-        mut self,
+        &mut self,
         daemon: &Daemon,
         exited: &Exited,
         how: impl FnOnce() -> (G, Option<(&'static str, serde_json::Value)>),
@@ -266,11 +268,16 @@ impl Running {
                 self.id.as_str()
             );
         }
-        // Only now may its process's number become another one's.
+        (row.is_ok(), held)
+    }
+
+    /// The last of it, after [`finish`](Self::finish): only now may its
+    /// process's number become another one's (ADR-081). This and its cgroup,
+    /// which is dropped here, may wait for a killed process.
+    pub fn let_go(mut self) {
         if let Some(mut c) = self.child.take() {
             let _ = c.wait();
         }
-        (row.is_ok(), held)
     }
 }
 

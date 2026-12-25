@@ -283,6 +283,44 @@ fn a_server_that_reads_nothing_gets_no_more_than_the_time_after_a_normal_end() {
     });
 }
 
+/// An agent that starts the stub with pipes and waits for each answer before
+/// it sends the next call. The stub ends when the agent goes, and also when
+/// the server does while the agent waits with its pipe open. On Linux `std::io::copy` splices, and
+/// two splices on one socket can keep each other waiting (T17).
+#[test]
+fn an_agent_that_waits_for_each_answer_gets_it_through_pipes() {
+    const AGENT: &str = r#"
+use IPC::Open2; use IO::Handle;
+my $n = 0;
+$SIG{ALRM} = sub { print "STUCK after $n\n"; exit 3 };
+alarm 45;
+my $stub = open2(my $from, my $to, $ARGV[0], "mcp", "connect", "work");
+$to->autoflush(1);
+open(my $first, "<", "first.jsonl"); my ($init, $ready) = <$first>;
+sub answer { my $id = shift; while (my $l = <$from>) { return 1 if $l =~ /"id":$id\b/ } print "NO ANSWER to $id\n"; exit 4 }
+print $to $init; answer(1); print $to $ready;
+for my $id (2 .. 21) { print $to qq({"jsonrpc":"2.0","id":$id,"method":"tools/list","params":{}}\n); answer($id); $n++ }
+if ($ARGV[1]) { open(my $f, ">", "waiting"); close $f } else { close $to }
+1 while <$from>; waitpid($stub, 0);
+print "ANSWERS $n EXIT ", $? >> 8, "\n";
+"#;
+    let lab = Lab::new(&[]).with_server();
+    std::fs::write(lab.h.repo.path().join("agent.pl"), AGENT).unwrap();
+    let agent = format!("perl agent.pl {}", lab.h.bins.broker.display());
+    let r = lab.h.sh(&agent);
+    assert!(r.stdout.contains("ANSWERS 20 EXIT 0"), "the agent goes: {r:?}");
+
+    let (waiting, work) = (lab.h.repo.path().join("waiting"), lab.work.clone());
+    let server_goes = std::thread::spawn(move || {
+        until("the agent waits", || waiting.exists());
+        // Only the server's command line names this directory.
+        Command::new("pkill").args(["-KILL", "-f", &format!("work-dir {}", work.display())]).status().unwrap()
+    });
+    let r = lab.h.sh(&format!("{agent} stay"));
+    assert!(server_goes.join().unwrap().success());
+    assert!(r.stdout.contains("ANSWERS 20 EXIT 0"), "the server goes: {r:?}");
+}
+
 const BEAT: &str = "while :; do echo > beat.t && mv beat.t beat; sleep 0.1; done";
 
 /// An attempt's own refused connections, and the rows they need, do not

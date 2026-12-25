@@ -494,3 +494,4 @@ mod slow_kills;
 mod starts;
 mod unread;
 mod unrecorded;
+mod whole_time;

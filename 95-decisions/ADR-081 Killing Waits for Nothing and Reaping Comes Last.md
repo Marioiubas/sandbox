@@ -40,7 +40,8 @@ The Chronos session tested `0c6b0cf` on Linux and found three faults. All reprod
 5. **The daemon's table names only processes that were not waited for.** A daemon that stops holds the table while it sends its signals.
 6. **What is left of a session is still found and killed**, by its cgroup, its group and, on macOS, its Seatbelt profile (ADR-049).
 7. **The enforcing thread ends the 20 s.** A server's terms include when the process of the session it serves ended. 20 s later the server is killed, whatever its relay waits for.
-8. **The relay does not wait for the server either.** What the server has not read yet is kept, up to two frames of the largest size (2 MiB). Until that is reached, the relay goes on reading from both sides, so it sees the agent's side close.
+8. **Nothing waits for a killed process while revocations are kept out.** An attempt's last look, its row and its answer are one step ([[ADR-076 The Audit Record Decides What Is Revoked]]), and every revocation and every start with a fence waits for that step. Reaping the process and removing the cgroup come after it (T18).
+9. **The relay does not wait for the server either.** What the server has not read yet is kept, up to two frames of the largest size (2 MiB). Until that is reached, the relay goes on reading from both sides, so it sees the agent's side close.
 
 ## Alternatives
 
@@ -54,11 +55,11 @@ The Chronos session tested `0c6b0cf` on Linux and found three faults. All reprod
 
 ## Limits
 
-- **A killed process that waits for its disk is not gone.** After the teardown's 2 s the attempt is concluded although such a process may still be there. It can run no more code, but a write it had begun may still arrive. This was so before. `brokerd` now logs it.
+- **A killed process that waits for its disk is not gone.** The teardown waits for it twice, 2 s each time, so the `session.stop` row comes about 4 s after the end. `broker exec` reports up to 2.5 s after the row, because it waits until the session is gone: Chronos measured 4.1 and 6.6 s. The attempt is then concluded although such a process may still be there. Its cgroup, which cannot be removed while the process is in it, stays behind, empty in the end. It can run no more code, but a write it had begun may still arrive. This was so before. `brokerd` now logs it.
 - **Other numbers are looked up and then used.** Members outside the group (macOS), `cgroup.procs` before Linux 5.14, the prototypes' processes and the target of a forwarded signal (Linux) are found by a search and signalled a moment later. A process that ends in between, and whose number is given out again in that moment, could be hit. They are not the broker's children, so it cannot hold their numbers.
 - **On macOS a process that left the group** (`setsid`) is stopped only when the search reaches its session, so on a busy machine it may run on for as long as the searches for the sessions before it take. A session's process group is halted at once.
 - **The prototypes read `/proc`** on the enforcing thread. Reading the command line of a process that is stuck in the kernel may itself wait. The base tier does not do this.
-- **More than 2 MiB that a server does not read** stops the relay from reading on. If the agent then closes its side while the attempt goes on, the server stays until the attempt ends, and at most 20 s longer.
+- **More than 2 MiB that a server does not read** stops the relay from reading on, in both directions. So a server that does read can hang too, when it writes an answer that nobody takes before it reads on: Chronos sent 6 calls of 700 KB at once to one whose answers are as large, and got no answer. If the agent then closes its side while the attempt goes on, the server stays until the attempt ends, and at most 20 s longer.
 - **A process stays a zombie** while its attempt's outputs are read.
 
 ## Invariants affected
@@ -70,6 +71,7 @@ None is weakened. ADR-071's promise holds for sessions with aggregate limits too
 - `agreement_tests::slow_kills` (four): attempts whose cgroup never gets empty, beside one whose lease lapses while they are killed; the same when they end by themselves; and that a teardown does wait, before it reads the outputs. The cgroup is a directory with the same files. A stopped process counts as ended here: it does nothing more.
 - `agreement_tests::reaped::a_stranger_with_a_reused_process_number_is_left_alone`: the number is forced, and a stopping daemon signals all the while.
 - `enforcer::tests` (three): `slow_kills_hold_up_nobody_else`, `what_works_for_a_session_ends_20_s_after_it`, `how_a_child_ended_is_known_before_it_is_waited_for`
+- `agreement_tests::slow_kills::a_revocation_does_not_wait_for_another_attempts_processes` (T18)
 - `launcher::cgroup::tests::only_a_teardown_waits_for_what_was_killed`
 - `m17_over::a_server_that_reads_nothing_gets_no_more_than_the_time_after_a_normal_end`: the real binaries and sandbox, and that the call keeps its time.
 
@@ -87,3 +89,4 @@ None is weakened. ADR-071's promise holds for sessions with aggregate limits too
 - Not run: anything on Linux, so no real cgroup, no `fsync` on a slow disk and no gVisor; KVM, cvc5, CI.
 - The first full run had two failures. One was the slow search on macOS (decision 2). The other was a message for a lapsed lease that differed from the existing one; the message was changed, not the test.
 - Two breaks went unnoticed at first. In one test all leases ended at the same moment, so it no longer showed T12; the other was satisfied by a wait that came after the outputs were read. Both tests are stronger now, and the first led to the look between two kills.
+- 2026-12-25 (T18): the Chronos session found that the cgroup was dropped, which waits up to 2.5 s, while the lock that keeps revocations out was held. A revocation of another attempt took 2.5 s, and that attempt ran on meanwhile. Our test shows 2.7 s for both on `66b7442`. The process is now reaped and the cgroup removed after the answer, without the lock (decision 8). `broker exec` still ends only after both. It fails again when the two steps are swapped.

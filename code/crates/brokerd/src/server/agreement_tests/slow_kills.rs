@@ -174,3 +174,54 @@ async fn outputs_are_read_when_nothing_of_the_session_is_left() {
     let late = execspec::policy_digest(b"late\n");
     assert_eq!(Some(res.outputs[0].sha256.as_str()), late.strip_prefix("sha256:"), "read too early");
 }
+
+/// T16: its outputs were read in time. That the rest of its teardown takes
+/// until after its time limit (2 s are waited twice here) changes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_result_that_was_ready_in_time_is_not_undone_by_a_slow_teardown() {
+    let t = Slowed::new();
+    let mut req = t.lab.request("slow1");
+    (req["argv"], req["outputs"]) = (json!(["true"]), json!([]));
+    req["limits"] = json!({"cpu_secs": 600, "wall_secs": 4});
+    let started = Instant::now();
+    let res = t.lab.start_with(req).await.unwrap().result().await;
+    assert_eq!(res.state, State::Succeeded, "{:?}", res.failure);
+    assert!(started.elapsed() > Duration::from_secs(4), "the teardown was too fast for this to show anything");
+}
+
+/// T18: an attempt's row and answer keep every revocation waiting, so nothing
+/// waits for its processes meanwhile: another attempt is revoked at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revocation_does_not_wait_for_another_attempts_processes() {
+    let t = Slowed::new();
+    let (_other, pid) = t.start("quick", BUSY, false, None).await;
+    let (_slow, _) = t.start("slow1", "true", true, None).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while t.lab.rows(&[EventKind::SessionStop]).is_empty() {
+        assert!(Instant::now() < deadline, "no row");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let asked = (Instant::now(), wall());
+    t.lab.rpc("session.revoke", json!({"workspace_id": "ws", "workload_id": "quick"})).unwrap();
+    let took = asked.0.elapsed();
+    let late = late(pid, asked.1);
+    assert!(took < Duration::from_secs(1) && late < 1.5, "it took {took:.1?}, and the attempt ran on for {late:.1} s");
+}
+
+/// ADR-079: who has to find a daemon that does not end finds it by its pid
+/// file, for as long as it is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_daemon_that_is_ending_can_be_found() {
+    let t = Slowed::new();
+    let listener = t.lab.server.bind().unwrap();
+    let file = t.lab.dirs.run_dir.join("brokerd.pid");
+    let daemon = tokio::spawn(t.lab.server.clone().run(listener));
+    let (_c, _) = t.start("slow1", BUSY, true, None).await;
+    t.lab.server.shutdown.notify_one();
+    while !t.lab.server.daemon.stopping() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(std::fs::read_to_string(&file).ok(), Some(std::process::id().to_string()));
+    daemon.await.unwrap().unwrap();
+    assert!(!file.exists());
+}

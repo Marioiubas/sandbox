@@ -993,3 +993,16 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Found on the way, not repaired:** nothing compares the `argv` that runs with the one the evidence names ([[Open Questions and Unverified Claims]]).
 - **Fuzzing hours.** `brokerd`, `launcher` and `microvm` changed, so the hours of the targets that reach them restart once this is merged. The running campaign was not touched.
 - **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.
+
+### 2026-12-25: All of its time, a stub that works through pipes, and revocations that do not wait (T16 to T18)
+
+- **Report.** The Chronos session tested `66b7442` on Linux: T1 to T15 hold. It found T16 to T18. T16 and T18 reproduce here on `66b7442`. T17 does not: macOS has no `splice(2)`.
+- **T16, a fault of `66b7442`.** `wall_secs` was compared by whole seconds with the start rounded down, so an attempt that ended in time could be reported as timed out. It is measured from the moment of the start now, and what counts is when the outputs had been read ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]).
+- **T17.** `broker mcp connect` copies with plain reads and writes ([[ADR-030 MCP Guard as Built]]). Repaired without having seen the fault.
+- **T18.** An ended attempt's process is reaped and its cgroup removed after its answer, no longer while revocations are kept out ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]).
+- **`brokerd.pid`** stays until the daemon's sessions have ended, so a daemon that does not end can be found ([[ADR-079 One Daemon per State Directory]]).
+- **Words corrected** in ADR-079, ADR-081 and ADR-082: the times of a stuck teardown and its cgroup that stays, the relay that stops in both directions, a caller that dies as the command exits, and two reads that are not interrupted.
+- **Checked** on macOS only: 73 test binaries, 744 passed, 0 failed, 2 ignored, and the binary of one test that was extended afterwards again (9 of 9); library tests with the microVM feature; three clippy builds and fmt clean; twenty deliberate breaks, all noticed. The Linux code was type-checked and not run. gVisor, KVM, cvc5 and CI have not run. No person has reviewed it.
+- **A test that fails now and then** under heavy load, older than this: `agreement_tests::unrecorded::a_revocation_refused_for_an_unreadable_file_ends_no_session` (Chronos: 2 of 1336 runs, 6 of 1270 before). Not looked into.
+- **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
+- **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.

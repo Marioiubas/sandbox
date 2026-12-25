@@ -33,7 +33,7 @@ It reproduces, and it is the same for a declared input and for the program itsel
 
 1. **Reading goes on only while it can matter.** Before each megabyte `brokerd` asks, from memory only, whether the attempt was revoked, stopped or superseded, whether its lease or its deadline has passed, and whether the daemon is stopping. If so, it reads no further.
 2. **The result says why** and has no outputs: `cancelled` (`revoked`, `superseded`), `expired` (`lease_expired`, `deadline`) or `timed_out` (`deadline`). If the daemon stops, it is `error` with `broker_unavailable`: the command had ended, and nobody knows its outputs. It is not `succeeded` in any case. The `session.stop` row says the same.
-3. **A deadline counts until the result is on record**, for a command that exited 0: `not_after`, and `wall_secs`, which the contract defines for the whole session. An attempt whose command ends in time and whose outputs are read past the deadline has not succeeded. A lease already counted that way ([[ADR-071 Expiring Leases for Cross-Host Fencing]]).
+3. **A deadline counts until the result is on record**, for a command that exited 0: `not_after`, and `wall_secs`, which the contract defines for the whole session. An attempt whose command ends in time and whose outputs are read past the deadline has not succeeded. `wall_secs` is measured from the moment of the start, not by whole seconds of the clock, and it is over for the result when the outputs have been read: that the rest of the teardown takes longer changes nothing (T16). `not_after` is a whole second and counts until the row. A lease already counted that way ([[ADR-071 Expiring Leases for Cross-Host Fencing]]).
 4. **Before the start the same holds** for the inputs, the program and its interpreter. The start is refused with the matching reason.
 5. **Copying a microVM's outputs back** asks the same question every 16 MB, and leaves nothing behind when it stops.
 
@@ -49,6 +49,8 @@ It reproduces, and it is the same for a declared input and for the program itsel
 
 - **An attempt with a distant deadline and no lease may be read for as long as that lasts.** `not_after` is required, but its value is the scheduler's choice, and only fenced requests have an upper bound (7 days). Such an attempt can be revoked, or the daemon can be stopped with SIGTERM. `broker daemon stop` still refuses while it runs.
 - **A caller that cancels or goes away while outputs are read** is not noticed until the end.
+- **A caller that dies at the moment the command exits 0**: which of the two `brokerd` sees first is chance. The row can say `cancelled` when an output is declared (6 of 8 in a test by Chronos), and `succeeded` when none is. Nobody is there to get an answer, so only the row says it.
+- **`broker exec --plan` reads on when the daemon stops**, and hashing the program of an MCP server is not interrupted.
 - **One read that does not return**, because a disk or a network file system does not answer, is not interrupted. Nor is the `fsync` of a copied output.
 - **Other slow teardown work is not interrupted**: removing a session's temporary directory with very many files, and looking for new repositories in the workspace.
 - **An ancestor of the capability that is revoked while the program is read** ends the attempt at the latest right after its launch.
@@ -61,7 +63,8 @@ None is weakened.
 
 - `agreement_tests::unread` (seven): a revocation, one that could not be recorded, a lease, a deadline, a newer attempt and a stopping daemon each end the reading of an 8 TB output within 5 s, and the row agrees with the result; the inputs and the program of a start that is revoked are not read on.
 - `m16_agreement::a_daemon_told_to_stop_leaves_an_endless_output_and_the_next_one_starts`: the real binaries and sandbox.
-- `exec::ending::tests::nothing_succeeds_past_its_deadline`
+- `exec::ending::tests::nothing_succeeds_past_its_deadline` and `a_time_limit_is_measured_from_the_moment_it_began`
+- `agreement_tests::whole_time::an_attempt_that_starts_late_in_a_second_has_all_of_its_time` and `slow_kills::a_result_that_was_ready_in_time_is_not_undone_by_a_slow_teardown` (T16)
 - `microvm::copy::tests::staging_stops_when_it_is_told_to`
 - `m17_over::hashing_the_inputs_of_other_requests_extends_no_lease` uses inputs of 1 TB, so its check that hashing was under way now holds in every build.
 
@@ -76,3 +79,4 @@ None is weakened.
 ## Build log
 
 - 2026-12-25: built in `brokerd` and `microvm`. The checks of the whole change are in [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]].
+- 2026-12-25 (T16): decision 3 as first built compared whole seconds with the start rounded down, so `wall_secs` was over up to one second too early for the result. The Chronos session saw 3 of 10 attempts that ended in time reported as `timed_out`. The enforcing thread and the result now use one measure, the moment of the start.

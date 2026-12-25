@@ -16,6 +16,7 @@ use execspec::{
 use launcher::shim::{Rlimit, RlimitResource};
 use policy::PolicyFile;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// Why a request was not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -452,6 +453,17 @@ pub fn deadline(req: &ExecutionRequest, started: i64) -> (i64, State) {
         Some(w) if w < req.not_after => (w, State::TimedOut),
         _ => (req.not_after, State::Expired),
     }
+}
+
+/// The state its deadline ends it in, if that had passed `at` a moment: its
+/// time limit is measured from the moment it `began` and not by whole
+/// seconds, which would end it up to one too early.
+pub fn past_deadline(req: &ExecutionRequest, began: (Instant, i64), at: Instant) -> Option<State> {
+    let ran = at.saturating_duration_since(began.0);
+    if req.limits.wall_secs.is_some_and(|w| ran >= Duration::from_secs(w)) {
+        return Some(deadline(req, began.1).1);
+    }
+    (now() >= req.not_after).then_some(State::Expired)
 }
 
 mod ending;

@@ -97,10 +97,12 @@ impl Server {
             }
         }
         let _ = std::fs::remove_file(self.daemon.dirs.ctl_sock());
-        let _ = std::fs::remove_file(self.daemon.dirs.run_dir.join("brokerd.pid"));
         // Sessions end with the daemon, on the record: never a sandbox left
         // running without its proxy and without `session.stop`.
         self.end_sessions(Duration::from_secs(10)).await;
+        // Until here, for who has to find a daemon that does not end. The next
+        // one has not written its own yet: it waits for this one (ADR-079).
+        let _ = std::fs::remove_file(self.daemon.dirs.run_dir.join("brokerd.pid"));
         let _ = tokio::task::spawn_blocking(launcher::placeholders::retry_kept).await;
         Ok(())
     }

@@ -36,6 +36,26 @@ pub fn connect(name: &str) -> i32 {
     }
 }
 
+/// Everything from `from` to `to`, each part as soon as it is there. Not
+/// `std::io::copy`: on Linux that is splice(2) between a pipe and a socket,
+/// and two of them on one socket, one for each direction, can keep each other
+/// waiting. An agent that waits for an answer before it goes on then never
+/// gets one.
+fn pump(mut from: impl Read, mut to: impl Write) -> std::io::Result<()> {
+    let mut part = vec![0; 64 << 10];
+    loop {
+        match from.read(&mut part) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                to.write_all(&part[..n])?;
+                to.flush()?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn run_connect(name: &str) -> Result<i32, String> {
     if !policy::mcp::valid_name(name) {
         return Err("server names are 1-32 of a-z, 0-9 and -".into());
@@ -66,14 +86,13 @@ fn run_connect(name: &str) -> Result<i32, String> {
         eprintln!("broker: mcp {name} refused: {status} {}", String::from_utf8_lossy(&body).trim());
         return Ok(1);
     }
-    let mut up = s.try_clone().map_err(|e| e.to_string())?;
+    let up = s.try_clone().map_err(|e| e.to_string())?;
     std::thread::spawn(move || {
-        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut up);
+        let _ = pump(std::io::stdin().lock(), &up);
         let _ = up.shutdown(std::net::Shutdown::Write);
     });
-    let mut out = std::io::stdout().lock();
-    let _ = std::io::copy(&mut s, &mut out);
-    let _ = out.flush();
+    // When the relay ends, so does this, whatever the agent still holds open.
+    let _ = pump(&s, std::io::stdout().lock());
     Ok(0)
 }
 

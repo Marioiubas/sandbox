@@ -66,8 +66,8 @@ fn slow_kills_hold_up_nobody_else() {
 }
 
 fn session(terms: Terms) -> Arc<Session> {
-    let (process, started_at) = (Mutex::new(Process::None), OnceLock::new());
-    Arc::new(Session { terms, process, started_at, ended: OnceLock::new(), cause: OnceLock::new() })
+    let (process, began) = (Mutex::new(Process::None), OnceLock::new());
+    Arc::new(Session { terms, process, began, ended: OnceLock::new(), cause: OnceLock::new() })
 }
 
 /// ADR-081: whatever its relay waits for, and not before.

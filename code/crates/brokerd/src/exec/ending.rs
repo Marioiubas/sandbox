@@ -38,8 +38,8 @@ impl Ending {
         self.lease_lapsed |= c == Cause::LeaseLapsed;
     }
 
-    /// Look once more. Returns whether that changed how the attempt ended.
-    fn look(&mut self, req: &ExecutionRequest, l: &Looks) -> bool {
+    /// Look once more; `late` says which deadline passed. Returns whether that changed how the attempt ended.
+    fn look(&mut self, l: &Looks, late: Option<State>) -> bool {
         let before = (self.ended_by, self.revoked);
         (self.ended_by, self.revoked) = settle(self.ended_by, self.revoked, l.revoked);
         self.superseded = self.revoked && (self.superseded || (l.superseded)());
@@ -51,9 +51,8 @@ impl Ending {
             (self.ended_by, self.lease_lapsed) = (Some(State::Expired), true);
         }
         // Nor succeeded past its deadline (ADR-082).
-        let (at, state) = deadline(req, self.started_at);
-        if self.ended_by.is_none() && self.code == Some(0) && now() >= at {
-            self.ended_by = Some(state);
+        if self.ended_by.is_none() && self.code == Some(0) {
+            self.ended_by = late;
         }
         before != (self.ended_by, self.revoked)
     }
@@ -66,12 +65,13 @@ impl Ending {
 /// (ADR-082), and the last look for a revocation comes after it; as far as
 /// revocations are concerned it is one step with the row and the answer:
 /// whichever is on record first decides, and `answer` must not wait for the
-/// caller.
+/// caller. What still waits for a process comes after that step, or it would
+/// keep every revocation waiting (ADR-081).
 pub fn conclude(
     req: &ExecutionRequest,
     mut end: Ending,
     looks: &Looks,
-    running: crate::session::Running,
+    mut running: crate::session::Running,
     daemon: &crate::session::Daemon,
     exited: &crate::proto::Exited,
     answer: impl FnOnce(&ExecutionResult),
@@ -79,8 +79,8 @@ pub fn conclude(
     running.kill_and_wait();
     (end.code, end.signal, end.usage) = running.ending(exited);
     end.copy = running.copy();
-    end.look(req, looks);
     let session = running.guard.session();
+    end.look(looks, session.late(Instant::now()));
     let go_on = || session.spent().is_none() && !daemon.stopping();
     let (effective, executable) = (running.effective.clone(), running.executable.clone());
     let judge = |end: &mut Ending| {
@@ -95,9 +95,11 @@ pub fn conclude(
         })
     };
     let (mut res, mut staged) = judge(&mut end);
-    let (recorded, _one_step) = running.finish(daemon, exited, || {
+    // Its time limit is for the outputs too, not for the rest of the teardown.
+    let ready = Instant::now();
+    let (recorded, one_step) = running.finish(daemon, exited, || {
         let one_step = crate::revocation::deciding();
-        if end.look(req, looks) {
+        if end.look(looks, session.late(ready)) {
             (res, staged) = judge(&mut end);
         }
         publish(req, &mut res, staged.take());
@@ -112,6 +114,8 @@ pub fn conclude(
         not_on_record(&mut res);
     }
     answer(&res);
+    drop(one_step);
+    running.let_go();
 }
 
 /// No row says how it ended, so it did not succeed, nothing of it is to be
@@ -306,10 +310,11 @@ mod tests {
             }))
             .unwrap();
             req.limits.wall_secs = wall;
-            let mut end = Ending { started_at: now() - 10, code: Some(code), ..Default::default() };
+            let mut end = Ending { code: Some(code), ..Default::default() };
+            let began = (Instant::now() - Duration::from_secs(10), now() - 10);
             let no = || false;
             let looks = Looks { revoked: &no, superseded: &no, stopped: &no, lapsed: &no };
-            let changed = end.look(&req, &looks);
+            let changed = end.look(&looks, past_deadline(&req, began, Instant::now()));
             assert_eq!(changed, end.ended_by.is_some());
             end.ended_by
         };
@@ -319,5 +324,21 @@ mod tests {
         assert_eq!(looked(now() - 1, None, 0), Some(State::Expired));
         assert_eq!(looked(later, Some(5), 0), Some(State::TimedOut));
         assert_eq!(looked(now() - 1, Some(5), 7), None, "it failed by itself");
+    }
+
+    /// T16: it began in the last tenth of a second, which the clock's whole
+    /// seconds do not show.
+    #[test]
+    fn a_time_limit_is_measured_from_the_moment_it_began() {
+        let req: ExecutionRequest = serde_json::from_value(serde_json::json!({
+            "version": "broker.exec/v1", "workspace_id": "ws", "workload_id": "wl", "attempt_id": "a1",
+            "argv": ["true"], "workspace": "/", "isolation": "broker", "outputs": [], "limits": {"wall_secs": 3},
+            "policy_digest": execspec::policy_digest(b""), "not_after": now() + 600,
+        }))
+        .unwrap();
+        let began = (Instant::now(), now() - 1);
+        let after = |ms| past_deadline(&req, began, began.0 + Duration::from_millis(ms));
+        assert_eq!((after(0), after(2999)), (None, None));
+        assert_eq!((after(3000), after(9000)), (Some(State::TimedOut), Some(State::TimedOut)));
     }
 }

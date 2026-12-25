@@ -169,8 +169,8 @@ enum Process {
 pub struct Session {
     terms: Terms,
     process: Mutex<Process>,
-    /// By the wall clock.
-    started_at: OnceLock<i64>,
+    /// When it started; also by the wall clock.
+    began: OnceLock<(Instant, i64)>,
     /// When its process had ended.
     ended: OnceLock<Instant>,
     cause: OnceLock<Cause>,
@@ -178,7 +178,16 @@ pub struct Session {
 
 impl Session {
     fn started_at(&self) -> i64 {
-        self.started_at.get().copied().unwrap_or_else(crate::exec::now)
+        self.began().1
+    }
+
+    fn began(&self) -> (Instant, i64) {
+        self.began.get().copied().unwrap_or_else(|| (Instant::now(), crate::exec::now()))
+    }
+
+    /// The state its deadline ends it in, if that had passed `at` a moment.
+    pub fn late(&self, at: Instant) -> Option<State> {
+        crate::exec::past_deadline(self.exec()?, self.began(), at)
     }
 
     fn process(&self) -> MutexGuard<'_, Process> {
@@ -194,10 +203,7 @@ impl Session {
     /// may go on for it, or its deadline passed while its outputs were read.
     pub fn spent(&self) -> Option<Cause> {
         match self.over() {
-            None | Some(Cause::Deadline(_)) => {
-                let (at, state) = crate::exec::deadline(self.exec()?, self.started_at());
-                (crate::exec::now() >= at).then_some(Cause::Deadline(state))
-            }
+            None | Some(Cause::Deadline(_)) => self.late(Instant::now()).map(Cause::Deadline),
             c => c,
         }
     }
@@ -288,8 +294,8 @@ impl Enforcer {
     /// end it on time, so an error refuses the launch (I2).
     pub fn guard(self: &Arc<Self>, terms: Terms) -> std::io::Result<Guard> {
         let process = Mutex::new(Process::None);
-        let (started_at, ended, cause) = Default::default();
-        let s = Arc::new(Session { terms, process, started_at, ended, cause });
+        let (began, ended, cause) = Default::default();
+        let s = Arc::new(Session { terms, process, began, ended, cause });
         let mut w = self.watched();
         if !w.running {
             let me = self.clone();
@@ -358,8 +364,9 @@ impl Guard {
     /// ends all of it. Called where it was launched, without waiting for
     /// anything first.
     pub fn arm(&self, pid: u32, kill: impl Fn() + Send + 'static) {
-        let _ = self.session.started_at.set(crate::exec::now());
-        *self.session.process() = Process::Running(Instant::now(), pid, Box::new(kill));
+        let began = Instant::now();
+        let _ = self.session.began.set((began, crate::exec::now()));
+        *self.session.process() = Process::Running(began, pid, Box::new(kill));
         self.enforcer.wake();
     }
 
