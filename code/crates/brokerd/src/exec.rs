@@ -110,8 +110,9 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         accelerators: Some(crate::accelerators::report(&names)),
         tiers: tiers::tiers(&isolation, tier_of(backend), report.as_ref()),
         virtualization: Some(tiers::virtualization()),
-        governance_digest: crate::governance::load().ok().flatten().map(|g| g.digest),
-        fleet_revocations: crate::fleet::report(),
+        // The daemon says ([`crate::fleet::capabilities`]).
+        governance_digest: None,
+        fleet_revocations: None,
     }
 }
 

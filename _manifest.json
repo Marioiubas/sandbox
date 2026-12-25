@@ -3903,7 +3903,8 @@
       "ADR-079 One Daemon per State Directory",
       "ADR-080 What Is Left of an Attempt That Is Over",
       "ADR-083 What Runs Is What the Request Names",
-      "ADR-085 Tenants on One Host"
+      "ADR-085 Tenants on One Host",
+      "ADR-086 Fleet Revocation and Editions of Managed Files"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5832,6 +5833,37 @@
       "tenant isolation",
       "tenants",
       "tenant_denied"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-086 Fleet Revocation and Editions of Managed Files.md",
+    "title": "ADR-086 Fleet Revocation and Editions of Managed Files",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "An organisation installs a revocation list, revocations.json, beside governance.json on every host. It names everything, a workspace, a workload or attempt, a user its identity provider knows, or the sessions started under one governance file. A host ends the running sessions it names about a second later and refuses them from then on. A list that cannot be used refuses every start and ends nothing. A host remembers in its audit log which editions it has had, and refuses an older one, also after a restart. Governance gets the same serial and an expiry. Trust comes from file ownership, not from signatures; approval by several people is not part of this.",
+    "links_to": [
+      "ADR-066 Managed Governance and Approval Rules",
+      "ADR-061 Console Interfaces for IntelligenceOS",
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-077 Revoking Stops Work the Log Cannot Record",
+      "ADR-078 Ends Do Not Wait for Other Work",
+      "Control Plane and Policy Bundles",
+      "I2 Fail-Closed Launch",
+      "I3 Probabilistic Components Only Narrow",
+      "I5 Config Outside Writable Mounts",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "Threat Model Non-Goals",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-086",
+      "Phase 20 fleet governance",
+      "fleet revocation",
+      "broker.revocations/v1",
+      "fleet_revocations/v1",
+      "revocations.json"
     ],
     "sources": []
   }

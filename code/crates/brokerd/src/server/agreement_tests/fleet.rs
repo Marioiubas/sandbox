@@ -8,6 +8,8 @@ fn list(serial: u64, revoked: Value) -> List {
     List::parse(&serde_json::to_vec(&f).unwrap()).unwrap()
 }
 
+const FLEET: &str = "revoked by the fleet's revocation list";
+
 fn job(attempt: &str) -> Value {
     json!([{"kind": "workload", "workspace_id": "ws", "workload_id": "wl", "attempt_id": attempt}])
 }
@@ -28,7 +30,7 @@ async fn a_new_list_ends_what_it_names() {
     let res = a.result().await; // nobody lets it go on
     let failure = res.failure.unwrap();
     assert_eq!((res.state, failure.reason, res.outputs.len()), (State::Cancelled, FailureReason::Revoked, 0));
-    assert!(failure.message.contains("fleet"), "{}", failure.message);
+    assert_eq!(failure.message, FLEET);
     lab.go();
     assert_eq!(b.result().await.state, State::Succeeded);
 }
@@ -47,7 +49,8 @@ async fn a_list_that_arrives_while_the_attempt_ends_decides_its_result() {
     }
     let res = c.result().await;
     assert_eq!((res.state, res.outputs.len()), (State::Cancelled, 0));
-    assert_eq!(res.failure.unwrap().reason, FailureReason::Revoked);
+    let failure = res.failure.unwrap();
+    assert_eq!((failure.reason, failure.message.as_str()), (FailureReason::Revoked, FLEET));
     let rows = lab.rows(&[EventKind::FleetEdition, EventKind::SessionStop]);
     assert_eq!(rows.iter().map(|e| e.kind).collect::<Vec<_>>(), [EventKind::FleetEdition, EventKind::SessionStop]);
 }
@@ -85,5 +88,5 @@ async fn a_list_that_names_everything_ends_an_agent_session() {
     });
     end.await.expect("it ends");
     let stop = lab.rows(&[EventKind::SessionStop]).remove(0);
-    assert_eq!(stop.detail["ended"], "revoked by the fleet's revocation list");
+    assert_eq!(stop.detail["ended"], FLEET);
 }

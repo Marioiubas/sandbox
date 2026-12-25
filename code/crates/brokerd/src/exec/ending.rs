@@ -18,6 +18,8 @@ pub struct Looks<'a> {
     /// Revoked, or superseded by a newer attempt.
     pub revoked: &'a dyn Fn() -> bool,
     pub superseded: &'a dyn Fn() -> bool,
+    /// Revoked by the fleet's list (ADR-086).
+    pub fleet: &'a dyn Fn() -> bool,
     /// A revocation of it could not be recorded (ADR-077).
     pub stopped: &'a dyn Fn() -> bool,
     /// Its scheduler's lease lapsed.
@@ -34,6 +36,7 @@ impl Ending {
         });
         self.revoked |= matches!(c, Cause::Revoked | Cause::Fleet | Cause::Superseded);
         self.superseded |= c == Cause::Superseded;
+        self.fleet |= c == Cause::Fleet;
         self.stopped |= c == Cause::Stopped;
         self.lease_lapsed |= c == Cause::LeaseLapsed;
     }
@@ -43,6 +46,7 @@ impl Ending {
         let before = (self.ended_by, self.revoked);
         (self.ended_by, self.revoked) = settle(self.ended_by, self.revoked, l.revoked);
         self.superseded = self.revoked && (self.superseded || (l.superseded)());
+        self.fleet = self.revoked && (self.fleet || (l.fleet)());
         if self.ended_by.is_none() && (l.stopped)() {
             (self.ended_by, self.stopped) = (Some(State::Cancelled), true);
         }
@@ -148,6 +152,8 @@ pub struct Ending {
     pub revoked: bool,
     /// What ended it was a newer attempt's fence (ADR-068).
     pub superseded: bool,
+    /// Revoked by the fleet's list (ADR-086).
+    pub fleet: bool,
     /// Stopped by a revocation that could not be recorded (ADR-077).
     pub stopped: bool,
     /// Its scheduler's lease lapsed without renewal (ADR-071).
@@ -204,12 +210,12 @@ fn judge(
             State::Cancelled,
             failure(FailureReason::Superseded, "superseded: a newer attempt of this workload holds its fence".into()),
         ),
+        Some(State::Cancelled) if end.revoked && end.fleet => {
+            (State::Cancelled, failure(FailureReason::Revoked, Cause::Fleet.why().into()))
+        }
         Some(State::Cancelled) if end.revoked => (
             State::Cancelled,
-            failure(
-                FailureReason::Revoked,
-                "revoked: its capability, session, workload or attempt, or by the fleet's revocation list".into(),
-            ),
+            failure(FailureReason::Revoked, "revoked: its capability, session, workload or attempt".into()),
         ),
         Some(State::Cancelled) if end.stopped => {
             (State::Cancelled, failure(FailureReason::Cancelled, crate::revocation::STOPPED.into()))
@@ -329,7 +335,7 @@ mod tests {
             let mut end = Ending { code: Some(code), ..Default::default() };
             let began = (Instant::now() - Duration::from_secs(10), now() - 10);
             let no = || false;
-            let looks = Looks { revoked: &no, superseded: &no, stopped: &no, lapsed: &no };
+            let looks = Looks { revoked: &no, superseded: &no, stopped: &no, lapsed: &no, fleet: &no };
             let changed = end.look(&looks, past_deadline(&req, began, Instant::now()));
             assert_eq!(changed, end.ended_by.is_some());
             end.ended_by

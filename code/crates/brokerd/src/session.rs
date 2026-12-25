@@ -259,31 +259,8 @@ impl Daemon {
                     return Err("broker exec runs in the default profile, in enforce mode".into());
                 }
                 crate::exec::same::check(&params, req)?;
-                // Before it takes its workload's fence.
-                crate::fleet::admit_exec(self, req)?;
                 let tier = crate::exec::tier_of(self.backend.as_ref());
                 let a = crate::exec::admit_while(&self.dirs, req, &cwd, crate::exec::now(), tier, &ask)?;
-                // Consumed now (ADR-068); attempts it supersedes end, and
-                // this one launches only once they are torn down.
-                let slot = self.workloads.enter(&req.workspace_id, &req.workload_id, id.as_str());
-                if crate::fence::claim(&self.dirs, req, crate::exec::now())? {
-                    self.revocations.send_modify(|n| *n += 1);
-                    self.enforcer.wake();
-                    let superseded = || {
-                        let (ws, wl) = (&req.workspace_id, &req.workload_id);
-                        crate::fence::superseded(&self.dirs, ws, wl, req.fence, crate::exec::now())
-                    };
-                    self.workloads.wait_alone(&slot, superseded, crate::fence::slots::WAIT).await?;
-                }
-                workload_slot = Some(slot);
-                // As the session will resolve it (ADR-060). A microVM has its
-                // own files, so there the guest says (ADR-075).
-                if crate::exec::copy_in(req).is_none() {
-                    let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
-                    let path = params.env.get("PATH").map(String::as_str);
-                    let may = |p: &Path| crate::tenants::check_program(&a.full_policy, p, &cwd);
-                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd, &may, &ask)?);
-                }
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }
             None => (crate::tenants::local(load_user_policy(&self.dirs)?, &cwd)?, None),
@@ -300,6 +277,32 @@ impl Daemon {
                 Some(id)
             }
         };
+        if let Some(req) = &params.execution {
+            // Before it takes its workload's fence: one that governance or the
+            // fleet's list refuses must not end the attempt that runs.
+            crate::fleet::start(self, Some(req), identity.as_ref())?;
+            // Consumed now (ADR-068); attempts it supersedes end, and
+            // this one launches only once they are torn down.
+            let slot = self.workloads.enter(&req.workspace_id, &req.workload_id, id.as_str());
+            if crate::fence::claim(&self.dirs, req, crate::exec::now())? {
+                self.revocations.send_modify(|n| *n += 1);
+                self.enforcer.wake();
+                let superseded = || {
+                    let (ws, wl) = (&req.workspace_id, &req.workload_id);
+                    crate::fence::superseded(&self.dirs, ws, wl, req.fence, crate::exec::now())
+                };
+                self.workloads.wait_alone(&slot, superseded, crate::fence::slots::WAIT).await?;
+            }
+            workload_slot = Some(slot);
+            // As the session will resolve it (ADR-060). A microVM has its
+            // own files, so there the guest says (ADR-075).
+            if crate::exec::copy_in(req).is_none() {
+                let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
+                let path = params.env.get("PATH").map(String::as_str);
+                let may = |p: &Path| crate::tenants::check_program(&user_policy, p, &cwd);
+                executable = Some(crate::exec::identity::executable(argv0, path, &cwd, &may, &ask)?);
+            }
+        }
         let effective = narrowed.as_ref().map(|(_, e)| e.clone());
         let exec_not_after = params.execution.as_ref().map(|r| r.not_after);
         // What its approvals are bound to (ADR-057), set before anything of
@@ -319,7 +322,7 @@ impl Daemon {
                     None => execspec::policy_digest(&crate::exec::policy_bytes(&self.dirs).unwrap_or_default()),
                 },
                 not_after: exec_not_after,
-                governance_digest: crate::governance::load().ok().flatten().map(|g| g.digest),
+                governance_digest: crate::fleet::governance(self).ok().flatten().map(|g| g.digest),
                 exec: params
                     .execution
                     .as_ref()

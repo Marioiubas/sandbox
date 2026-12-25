@@ -33,6 +33,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Refused kernel operations are recorded | partly (rate-limited reports) | seccomp refusals yes; Landlock no | `m4_kernel_denials` |
 | No accelerator reachable from a session | yes: Metal finds no device | yes: no device node in `/dev` | `m10_accelerators` |
 | Managed governance (root-owned `governance.json`) only narrows; untrusted governance refuses every session (ADR-066) | yes | yes | `m11_governance` |
+| A fleet revocation list (root-owned `revocations.json`) ends the running sessions it names and refuses them; an unusable or older list refuses every start (ADR-086) | yes | yes | `m20_fleet` |
 
 ## Accelerators
 
@@ -54,5 +55,5 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 - **Zero exfiltration.** Allowed destinations remain channels.
 - **Escape-proof standard tier.** It shares the host kernel.
 - **Signed or authenticated evidence.** Receipts, checkpoints, tree heads and proofs are unsigned until G-CRYPTO.
-- **Governance against the machine's administrators, or multi-party approval.** Governance is trusted by file ownership, is not signed (G-CRYPTO), and every approval comes from the host user (ADR-066).
+- **Governance against the machine's administrators, or multi-party approval.** Governance and the fleet's revocation list are trusted by file ownership, are not signed (G-CRYPTO), and every approval comes from the host user (ADR-066, ADR-086).
 - **An external security review.** None has been done yet (M4 E7).

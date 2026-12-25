@@ -11,6 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 
 pub const VERSION: &str = "broker.revocations/v1";
 /// The largest list accepted, and the most entries in one.
@@ -37,7 +38,7 @@ pub struct File {
 
 /// What an entry stops, on every host that has the list, for as long as it is
 /// listed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Stop {
     /// Every session. (With braces: serde lets a unit variant carry unknown
@@ -147,6 +148,13 @@ impl List {
 
     pub fn covers(&self, t: &Target) -> bool {
         self.file.revoked.iter().any(|s| s.covers(t))
+    }
+
+    /// What this list names and `before` did not. Whoever `before` let start
+    /// is covered by this list exactly if one of these covers it.
+    pub fn added(&self, before: Option<&List>) -> Vec<Stop> {
+        let had: HashSet<&Stop> = before.iter().flat_map(|l| &l.file.revoked).collect();
+        self.file.revoked.iter().filter(|s| !had.contains(s)).cloned().collect()
     }
 
     /// `issuer #serial`, for people.

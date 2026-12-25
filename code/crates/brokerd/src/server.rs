@@ -151,7 +151,7 @@ impl Server {
                     proto::ok(id, json!({"stopping": true}))
                 }
             }
-            "daemon.capabilities" => proto::ok(id, crate::exec::capabilities(&d.dirs, d.backend.as_ref())),
+            "daemon.capabilities" => proto::ok(id, crate::fleet::capabilities(d)),
             "exec.plan" => match req.params.get("request").cloned().map(serde_json::from_value) {
                 Some(Ok(r)) => proto::ok(
                     id,
@@ -160,7 +160,7 @@ impl Server {
                         &r,
                         crate::exec::now(),
                         crate::exec::tier_of(d.backend.as_ref()),
-                        crate::fleet::admit_exec(d, &r),
+                        crate::fleet::start(d, Some(&r), None).map(|_| ()),
                     ),
                 ),
                 _ => proto::err(id, codes::INVALID_PARAMS, "exec.plan needs a broker.exec/v1 request", None),
@@ -400,6 +400,7 @@ impl Server {
             let looks = crate::exec::Looks {
                 revoked: &revoked_now,
                 superseded: &superseded_now,
+                fleet: &|| me.by_fleet(),
                 stopped: &stopped_now,
                 lapsed: &|| lease.as_ref().is_some_and(|l| l.lapsed()),
             };

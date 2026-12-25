@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/integration, invariant/i1, invariant/i
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "Console interfaces, feature `console/v1`. `broker events` (`broker.events/v1`) streams allowlisted audit projections as NDJSON, each row with its seq and chain hash, plus checkpoints; a console resumes with `--after SEQ --expect HASH`, and a rewritten, rolled-back or broken chain stops the stream. Operators approve or deny pending approvals, and their console-asserted name is recorded as `operator` with `operator_asserted`. `broker revoke` ends sessions by scope (one session, or a workspace's workload or attempt) and refuses the scope's later `broker exec` starts as `revoked` until the revocation expires. Refused exec rows now name their workload and reason. Nothing in the stream carries a credential value or raw content."
-related: ["[[ADR-053 Evidence Export for Product Consoles]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[I1 No Secrets in the Sandbox]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Audit Recorder and Event Schema]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-077 Revoking Stops Work the Log Cannot Record]]"]
+related: ["[[ADR-053 Evidence Export for Product Consoles]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[I1 No Secrets in the Sandbox]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Audit Recorder and Event Schema]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-077 Revoking Stops Work the Log Cannot Record]]", "[[ADR-086 Fleet Revocation and Editions of Managed Files]]"]
 sources: []
 superseded_by:
 ---
@@ -137,3 +137,4 @@ Neither contains a secret.
 - 2026-12-20: Phase 9: `broker audit checkpoint` lines are a witness format alongside `broker events` cursors; whether IntelligenceOS keeps them is an owner question in [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]].
 - 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: `broker revoke` exits 0 when the revocation is on record, and what is on record is in force, also after a failed store or a crash. Exit 125 means that no answer came: the outcome is unknown. Its time to live limits later starts only.
 - 2026-12-24: [[ADR-077 Revoking Stops Work the Log Cannot Record]]: when the row cannot be written, `broker revoke` still fails, and what runs in the scope is stopped.
+- 2026-12-25: an organisation can revoke on every host with one file ([[ADR-086 Fleet Revocation and Editions of Managed Files]]). `broker revoke` stays as it is.

@@ -279,7 +279,7 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     };
     // Managed governance (ADR-066) decides how approvals may be granted.
     // One that cannot be trusted grants nothing.
-    let governance = crate::governance::load().map_err(|e| format!("governance: {e}; no approval is granted"))?;
+    let governance = crate::fleet::governance(d).map_err(|e| format!("governance: {e}; no approval is granted"))?;
     let ttl = match &governance {
         Some(g) => g.check_grant(scope, requested_ttl, DEFAULT_GRANT_SECS, reason.as_deref())?,
         None => requested_ttl.unwrap_or(DEFAULT_GRANT_SECS),

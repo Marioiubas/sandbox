@@ -125,21 +125,13 @@ impl Daemon {
         // Managed governance (ADR-066), read for every session: untrusted or
         // unparseable refuses it. Its floors switch protections on in the
         // user policy before anything is compiled from it.
-        let governance = crate::governance::load().map_err(|e| format!("governance: {e}"))?;
+        // Nor does anything start that the fleet has revoked (ADR-086); what is
+        // revoked from here on, the session's watch sees.
+        let crate::fleet::Start { governance, list: fleet } =
+            crate::fleet::start(self, params.execution.as_ref(), identity)?;
         if let Some(g) = &governance {
-            crate::fleet::governance(self, g).map_err(|e| format!("governance: {e}"))?;
             g.apply_floors(&mut user_policy);
         }
-        // Nor anything the fleet has revoked (ADR-086); what is revoked from
-        // here on, the session's watch sees.
-        let r = params.execution.as_ref();
-        let target = policy::fleet::Target {
-            exec: r.map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str())),
-            principal: identity.map(|i| (i.issuer.as_str(), i.subject.as_str())),
-            governance: governance.as_ref().map(|g| g.digest.as_str()),
-        };
-        let listed = governance.as_ref().is_some_and(|g| g.file.require.revocations);
-        let fleet = crate::fleet::admit(self, listed, &target)?;
         let scope = format!("profile:{}", profile.name);
         // `${repo_remote}` comes from the checkout's own config file, read
         // without running git; unresolved, rules that use it grant nothing.

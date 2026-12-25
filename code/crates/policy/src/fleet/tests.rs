@@ -128,6 +128,26 @@ proptest! {
         prop_assert_eq!(read(&long).covers(&t), read(&short).covers(&t) || more.covers(&t));
     }
 
+    /// Whom one list lets go on, the next one stops exactly if something it
+    /// adds does. So what is added is all that need be told to who runs.
+    #[test]
+    fn what_is_added_decides_for_who_went_on(
+        before in proptest::collection::vec(stop(), 0..6), after in proptest::collection::vec(stop(), 0..6),
+        ws in "[a-c]{1,2}", wl in "[a-c]{1,2}", at in "[a-c]{1,2}", iss in "[a-c]{1,2}", sub in "[a-c]{1,2}",
+    ) {
+        let t = Target { exec: Some((&ws, &wl, &at)), principal: Some((&iss, &sub)), governance: None };
+        let list = |revoked| {
+            let file = File { version: VERSION.into(), issuer: "i".into(), serial: 1, valid_until: None, revoked };
+            List { file, digest: String::new() }
+        };
+        let (before, after) = (list(before), list(after));
+        let added = |b| after.added(b).iter().any(|s| s.covers(&t));
+        prop_assert_eq!(added(None), after.covers(&t));
+        prop_assert!(!added(Some(&before)) || after.covers(&t));
+        prop_assume!(!before.covers(&t));
+        prop_assert_eq!(added(Some(&before)), after.covers(&t));
+    }
+
     /// In whatever order a host is given editions, the serial it has only grows.
     #[test]
     fn a_host_never_goes_back(serials in proptest::collection::vec(1u64..8, 1..20)) {
@@ -146,4 +166,13 @@ proptest! {
     fn parsing_never_panics(b in proptest::collection::vec(any::<u8>(), 0..200)) {
         let _ = List::parse(&b);
     }
+}
+
+/// The published example is the contract.
+#[test]
+fn the_documented_example_is_a_list() {
+    let l = List::parse(include_bytes!("../../../../docs/contracts/revocations-v1/revocations.json")).unwrap();
+    assert_eq!((l.file.issuer.as_str(), l.file.serial, l.file.revoked.len()), ("acme-it", 42, 5));
+    let eval = |attempt| Target { exec: Some(("acme-ml", "eval-3", attempt)), ..Default::default() };
+    assert!(l.covers(&eval("2")) && !l.covers(&eval("3")));
 }

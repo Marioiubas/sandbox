@@ -163,7 +163,7 @@ fn a_list_that_cannot_be_used_starts_nothing_and_ends_nothing() {
     let mut runs = h.spawn_sh(&long("runs"));
     wait_up(&h.repo_path(), "runs");
     let everything = json!([{"kind": "everything"}]);
-    let mut stale = list(4, json!([]));
+    let mut stale = list(4, everything.clone());
     stale["valid_until"] = json!(now() - 1);
     let mut typo = list(4, json!([]));
     typo["valid_untill"] = json!(now() + 600);
@@ -229,6 +229,35 @@ fn no_edition_goes_back_after_a_restart() {
     assert_eq!(h.broker(&["governance", "show"]).code, 1);
     gov(10, json!({"valid_until": now() + 600}));
     assert_eq!(h.sh("true").code, 0);
+    // One from before there were serials is older too.
+    m.write("governance.json", &json!({"version": "broker.governance/v1", "issuer": "acme-it", "id": "g"}).to_string());
+    let r = h.sh("true");
+    assert!(r.code == 125 && r.stderr.contains("no serial"), "{r:?}");
+}
+
+/// An MCP server is a session of its own: revoking the governance it started
+/// under ends it, and its agent, which started under another one, goes on.
+#[test]
+fn a_server_is_held_to_the_governance_it_started_under() {
+    let m = Managed::new();
+    let gov = |id: &str| json!({"version": "broker.governance/v1", "issuer": "acme-it", "id": id}).to_string();
+    m.write("governance.json", &gov("first"));
+    let h = m.harness();
+    let server = h.bins.broker.parent().unwrap().join("fake-mcp-server");
+    h.set_config(&format!("version = 1\n[mcp.work]\ncommand = [\"{}\"]\n", server.display()));
+    let stub = format!("{} mcp connect work", h.bins.broker.display());
+    // The stub's input stays open, so only the server's end can end it.
+    let connect = format!("mkfifo in; {stub} < in > /dev/null & exec 3> in; wait $!; touch went-on");
+    let mut agent = h.spawn_sh(&format!("{}; {connect}; sleep 1", long("agent")));
+    wait_up(&h.repo_path(), "agent");
+    m.write("governance.json", &gov("second"));
+    std::fs::write(h.repo_path().join("agent.go"), b"").unwrap();
+    let up = || h.events().iter().any(|e| e.reason == Some(audit::Reason::McpManifestUnapproved)).then_some(());
+    wait_for(Duration::from_secs(60), up).expect("the server is up");
+    m.list(1, json!([{"kind": "governance", "digest": execspec::policy_digest(gov("second").as_bytes())}]));
+    let on = || h.repo_path().join("went-on").exists().then_some(());
+    wait_for(Duration::from_secs(20), on).expect("the server ends and its agent goes on");
+    assert!(agent.wait().unwrap().success(), "the agent ends by itself");
 }
 
 #[test]
@@ -242,22 +271,24 @@ fn a_brokered_attempt_is_revoked_by_the_fleet() {
     let files = h.config_dir().parent().unwrap().join("fleet");
     std::fs::create_dir_all(&files).unwrap();
     let policy = std::fs::read(h.config_dir().join("broker.toml")).unwrap();
-    let request = |attempt: &str, script: &str| {
-        let r = json!({
+    let request = |attempt: &str, script: &str, with: Value| {
+        let mut r = json!({
             "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "j", "attempt_id": attempt,
             "argv": ["sh", "-c", script], "workspace": ws.display().to_string(), "isolation": conformance::tier(),
             "policy_digest": execspec::policy_digest(&policy), "not_after": now() + 300,
         });
+        r.as_object_mut().unwrap().extend(with.as_object().unwrap().clone());
         let p = files.join(format!("{attempt}.json"));
         std::fs::write(&p, r.to_string()).unwrap();
         p.display().to_string()
     };
-    let exec = |attempt: &str, script: &str| -> ExecutionResult {
-        let (rq, rs) = (request(attempt, script), files.join(format!("{attempt}.res.json")));
+    let exec_with = |attempt: &str, script: &str, with: Value| -> ExecutionResult {
+        let (rq, rs) = (request(attempt, script, with), files.join(format!("{attempt}.res.json")));
         let out = h.broker(&["exec", "--request", &rq, "--result", &rs.display().to_string()]);
         let res = std::fs::read(&rs).unwrap_or_else(|e| panic!("no result ({e}): {out:?}"));
         serde_json::from_slice(&res).unwrap()
     };
+    let exec = |attempt: &str, script: &str| exec_with(attempt, script, json!({}));
     let caps = || -> Value { serde_json::from_str(&h.broker(&["capabilities", "--json"]).stdout).unwrap() };
     assert!(caps()["features"].as_array().unwrap().contains(&json!("fleet_revocations/v1")));
     assert!(caps().get("fleet_revocations").is_none());
@@ -271,16 +302,45 @@ fn a_brokered_attempt_is_revoked_by_the_fleet() {
         let res = a1.join().unwrap();
         let failure = res.failure.clone().unwrap();
         assert_eq!((res.state, failure.reason), (State::Cancelled, FailureReason::Revoked), "{res:?}");
-        assert!(failure.message.contains("fleet"), "{failure:?}");
+        assert_eq!(failure.message, "revoked by the fleet's revocation list");
     });
     assert_eq!(caps()["fleet_revocations"]["serial"], 1, "a scheduler sees that it has arrived");
     let again = exec("a1", "touch again");
     assert_eq!((again.state, again.failure.unwrap().reason), (State::Refused, FailureReason::Revoked));
     assert!(!ws.join("again").exists());
-    let plan = h.broker(&["exec", "--request", &request("a1", "true"), "--plan"]);
+    let plan = h.broker(&["exec", "--request", &request("a1", "true", json!({})), "--plan"]);
     let plan: Value = serde_json::from_str(&plan.stdout).unwrap_or_else(|e| panic!("{e}: {plan:?}"));
     assert_eq!((&plan["admitted"], &plan["failure"]["reason"]), (&json!(false), &json!("revoked")));
     assert_eq!(exec("a2", "true").state, State::Succeeded);
+
+    // What governance or the list refuses takes no fence, so the attempt that
+    // runs goes on (I2: nothing starts, and nothing is ended by it).
+    std::thread::scope(|s| {
+        let f1 = s.spawn(|| exec_with("f1", &long("f1"), json!({"fence": 1, "workload_id": "k"})));
+        wait_up(&ws, "f1");
+        m.write("governance.json", &gov.replace('}', ", \"require\": {\"revocations\": true}}"));
+        std::fs::remove_file(m.0.path().join("revocations.json")).unwrap();
+        for (attempt, says) in [("f2", "requires one"), ("f3", "governance")] {
+            let plan = h.broker(&[
+                "exec",
+                "--request",
+                &request(attempt, "true", json!({"fence": 2, "workload_id": "k"})),
+                "--plan",
+            ]);
+            let plan: Value = serde_json::from_str(&plan.stdout).unwrap_or_else(|e| panic!("{e}: {plan:?}"));
+            assert_eq!(plan["admitted"], false, "{plan}");
+            let r = exec_with(attempt, "true", json!({"fence": 2, "workload_id": "k"}));
+            let failure = r.failure.unwrap();
+            assert_eq!((r.state, failure.reason), (State::Refused, FailureReason::LaunchRefused));
+            assert!(failure.message.contains(says), "{failure:?}");
+            m.write("governance.json", "{");
+        }
+        assert!(!f1.is_finished(), "a refused start ended the attempt that ran");
+        std::fs::write(ws.join("f1.go"), b"").unwrap();
+        assert_eq!(f1.join().unwrap().state, State::Succeeded);
+        m.write("governance.json", &gov);
+        m.list(1, json!([of("a1")]));
+    });
 
     // What runs under governance that is not to be used any more ends, and
     // starts again under what replaced it.

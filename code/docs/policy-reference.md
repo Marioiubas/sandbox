@@ -516,6 +516,12 @@ writable by anyone else, and the file must be a regular file, not a link.
   or `[trifecta] deny_public_sinks_after_untrusted_input` on, whatever
   `broker.toml` says.
 - **`min_isolation`**: the weakest tier a `broker exec` workload may use.
+- **`serial`** (optional): raise it with every change. The host then refuses an
+  older file from the same issuer, and another one with the same serial.
+- **`valid_until`** (optional, Unix seconds): after that the file cannot be used,
+  and every session is refused until a new one is installed.
+- **`"require": {"revocations": true}`**: nothing starts on a host that has no
+  revocation list.
 
 Governance only narrows. A file that is untrusted or does not parse refuses
 every session and every approval until it is fixed; an absent file means no
@@ -523,6 +529,15 @@ governance. `broker governance show` prints the file and whether it is in
 force. An administrator of the machine can still change the file: governance
 binds agents and the user's own configuration, not administrators. It is not
 signed yet (G-CRYPTO), and it cannot require two different approvers.
+
+### Revoking on every host (ADR-086)
+
+`revocations.json` in the same directory names what the organisation has
+revoked: everything, a workspace, a workload, a user of the identity provider,
+or the sessions started under one governance file. Running sessions it names end
+about a second after the file changes, and they are refused from then on. If the
+file cannot be used, nothing new starts and nothing that runs is ended. The
+format is in [`contracts/revocations-v1`](contracts/revocations-v1/README.md).
 
 ## CI identity (M3)
 

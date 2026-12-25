@@ -419,6 +419,19 @@ is refused with `launch_refused` when governance is present but untrusted or
 unparseable. A session that would launch under different governance than
 admission read is refused with `effective_policy_mismatch`.
 
+## Fleet revocation (ADR-086, feature `fleet_revocations/v1`)
+
+An organisation can install a list on its hosts that names workspaces,
+workloads, users or everything as revoked
+([`broker.revocations/v1`](../revocations-v1/README.md)). A request it names is
+refused with `revoked`, and an attempt it names while running ends as
+`cancelled` with `revoked`, without outputs. If the list cannot be used, every
+request is refused with `launch_refused`.
+
+`broker capabilities` reports the list in force as `fleet_revocations`, with its
+`issuer`, `serial`, `digest` and `valid_until`. It is absent when there is none
+or it cannot be used. The effective-policy identity does not name it.
+
 ## Tenants (ADR-085, feature `tenants/v1`)
 
 A host's `broker.toml` can list tenants. Then every request must belong to
