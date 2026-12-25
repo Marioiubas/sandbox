@@ -21,7 +21,6 @@ use std::time::Duration;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 
 const PIN_TIMEOUT: Duration = Duration::from_secs(20);
-const DRAIN: Duration = Duration::from_secs(20);
 /// JSON-RPC error code for a broker denial.
 const DENIED: i64 = -32020;
 
@@ -87,10 +86,15 @@ impl<R: AsyncBufRead + Unpin> FrameReader<R> {
 }
 
 pub(super) async fn send<W: AsyncWrite + Unpin>(w: &mut W, v: &Value) -> std::io::Result<()> {
+    w.write_all(&line(v)).await?;
+    w.flush().await
+}
+
+/// A frame as it is sent.
+pub(super) fn line(v: &Value) -> Vec<u8> {
     let mut line = v.to_string().into_bytes();
     line.push(b'\n');
-    w.write_all(&line).await?;
-    w.flush().await
+    line
 }
 
 fn parse(bytes: &[u8]) -> Option<Value> {
@@ -430,7 +434,7 @@ impl Relay<'_> {
 
 /// How long to wait for outstanding calls after the agent closed its side.
 pub(super) fn drain() -> Duration {
-    DRAIN
+    crate::enforcer::AFTER_END
 }
 
 pub(super) fn pin_timeout() -> Duration {

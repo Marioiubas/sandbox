@@ -6,9 +6,11 @@
 
 pub mod accelerators;
 pub mod approvals;
+pub mod aside;
 pub mod audit_query;
 pub mod delegation;
 pub mod dirs;
+pub mod enforcer;
 pub mod exec;
 pub mod fence;
 pub mod fetch;
@@ -23,6 +25,7 @@ pub mod leftovers;
 pub mod login;
 pub mod mcp;
 pub mod pipeline;
+pub mod process;
 pub mod profiles;
 pub mod proto;
 pub mod repo_policy;
@@ -34,5 +37,6 @@ pub mod session;
 pub mod session_l7;
 pub mod session_util;
 pub mod shadow;
+pub mod single;
 pub mod state_file;
 pub mod upstream;

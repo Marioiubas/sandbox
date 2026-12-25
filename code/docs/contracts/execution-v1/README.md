@@ -24,14 +24,14 @@ result goes to `--result` (or stderr).
 | `env` | Non-secret variables. A secret-looking name refuses the request. |
 | `workspace` | Absolute path: the working directory and the only writable root (with the session's own `TMPDIR`). It must be yours, not group- or world-writable, and not inside a repository. |
 | `inputs` | `{path, sha256}` relative to the workspace, checked before launch. |
-| `outputs` | `{path}` relative to the workspace, digested after the session ends. |
+| `outputs` | `{path}` relative to the workspace, digested after the session ends. They are read only while the attempt can still succeed: a revocation, the end of a lease, `not_after`, `wall_secs` or a stopping broker ends that, and the result has no outputs (ADR-082). |
 | `network` | Ids of `[[egress]]` entries in the host's `broker.toml`. Only these apply. |
 | `credentials` | Names of the credentials those entries use. Each one used must be named, and each one named must be used. |
 | `mcp_servers` | Names of pinned MCP servers in the host's policy. |
 | `limits` | `wall_secs` (whole session); `cpu_secs`, `file_size_bytes`, `open_files`, `memory_bytes` (per process; `memory_bytes` on Linux only); `processes`, `gpus` (never enforced, so refused). |
 | `isolation` | A tier listed in `capabilities.isolation` (today only `"broker"`). The request runs in exactly that tier or is refused `isolation_unavailable`: a tier is never downgraded, never upgraded, and `"native"` is never run. A host without a supported backend lists no tier. |
 | `policy_digest` | `sha256:<hex>` of the host's `broker.toml` bytes, as `broker capabilities` reports it. |
-| `not_after` | Unix seconds. The request is not started after it, and a running workload ends at it. |
+| `not_after` | Unix seconds. The request is not started after it, and a running workload ends at it. An attempt whose outputs are still being read then has not succeeded (`expired`). |
 | `cancellation.grace_secs` | After SIGTERM to `broker exec`: how long the workload gets before every process of the session is killed (default 5, at most 300). |
 
 | `restrictions_digest` | Optional. The restriction overlay you planned against: `sha256:<hex>` of its bytes (`broker capabilities` reports it), or `"none"`. Any other overlay refuses the request (`restrictions_mismatch`). |
@@ -58,7 +58,7 @@ credentials stay in the broker and reach the workload as sentinels.
 | `cancelled` | Ended on your request. |
 | `timed_out` | Ended at `wall_secs`. |
 | `expired` | Ended at `not_after`, or when its lease lapsed (reason `lease_expired`). |
-| `error` | The broker could not run or finish it. |
+| `error` | The broker could not run or finish it. That includes a broker that stopped before it had read the outputs (reason `broker_unavailable`): the command ended, and its outputs are unknown. |
 
 `failure.reason` is a stable code: `unsupported_version`, `invalid_request`,
 `expired`, `policy_mismatch`, `isolation_unavailable`,
@@ -100,8 +100,8 @@ a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on err
   then in force from brokerd's next start: revoke again. In rare cases a
   write that SQLite reported as failed (exit 1) is found on record later,
   with the same effect.
-- `broker capability revoke` has the same exit codes, but stops nothing when
-  its row cannot be written.
+- `broker capability revoke` behaves the same way for what runs under the
+  capability or under one delegated from it.
 - `broker_unavailable` on a result with a `session_id` and no
   `evidence_digest` means that the attempt ran and its end could not be
   written to the audit record. It exited 0, or its exit status is not known,
@@ -178,8 +178,14 @@ written, the row is there, the caller gets an error and the attempt ends.
 
 When the lease lapses the broker ends the attempt: `expired`/`lease_expired`,
 no outputs, `cancelled` failure class. The check runs against the wall
-clock four times a second, so a host that slept past the lease ends the
-attempt when it wakes. A lapsed lease is never revived, and an attempt
+clock four times a second and does not wait for the daemon's other work or
+its audit log (ADR-078; the result itself may), so a host that slept past
+the lease ends the attempt when it wakes. The pinned MCP servers that work
+for the attempt end with it, and so they do on a revocation, a higher fence,
+a deadline or a cancellation. Only when the attempt's process ends by itself
+may a tool call that is under way finish, for up to 20 s and never past the
+time the lease would have lapsed (ADR-080). The next attempt starts when
+none of them is left. A lapsed lease is never revived, and an attempt
 whose lease lapsed before its result was written is not reported
 `succeeded`. One whose lease lapsed while it waited to start does not start:
 `refused`/`lease_expired`.

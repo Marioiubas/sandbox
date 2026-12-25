@@ -132,6 +132,7 @@ impl Lab {
         let env = json!({"PATH": "/usr/bin:/bin"});
         let mut start = json!({"argv": ["sh", "-c", SCRIPT], "cwd": self.ws, "env": env});
         if let Some(r) = req {
+            start["argv"] = r["argv"].clone(); // as the CLI does
             start["execution"] = r;
         }
         let (client, conn) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -143,7 +144,7 @@ impl Lab {
         }
         let (server, socket) = (self.server.clone(), client.try_clone().unwrap());
         let conn = UnixStream::from_std(conn).unwrap();
-        tokio::spawn(async move { server.handle(conn).await });
+        server.serve(conn);
         (client, socket)
     }
 
@@ -486,5 +487,11 @@ async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
     lab.start("a2", None).await.map(|_| ()).expect("and only what is on record");
 }
 
+mod on_time;
+mod over;
+mod reaped;
+mod slow_kills;
 mod starts;
+mod unread;
 mod unrecorded;
+mod whole_time;

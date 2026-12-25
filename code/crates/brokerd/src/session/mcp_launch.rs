@@ -33,6 +33,12 @@ pub struct McpProcess {
     pub command: serde_json::Value,
 }
 
+/// The agent session a server is started for.
+pub struct Serves {
+    pub labels: LabelOwner,
+    pub session: Arc<crate::enforcer::Session>,
+}
+
 /// Why a pinned server was not started.
 pub enum McpStartError {
     /// The command gate refused it before it ran (ADR-047).
@@ -47,10 +53,10 @@ impl<E: std::fmt::Display> From<E> for McpStartError {
 }
 
 impl Daemon {
-    /// Start `name` for the agent session `owner` names: the server's
+    /// Start `name` for the agent session it `serves`: the server's
     /// session carries that session's labels (ADR-038). There is no way to
     /// start one with labels of its own. `gate` is checked right before the
-    /// command runs.
+    /// command runs. It ends when the session it `serves` is over.
     ///
     /// Boxed: a server session is started from inside an agent session's
     /// pipeline, which a session launch itself starts (the future is
@@ -60,12 +66,12 @@ impl Daemon {
         name: &'a str,
         cfg: &'a McpServerConfig,
         user: &'a PolicyFile,
-        owner: LabelOwner,
+        serves: Serves,
         gate: Gate,
     ) -> Pin<Box<dyn Future<Output = Result<McpProcess, McpStartError>> + Send + 'a>> {
         Box::pin(async move {
             let id = SessionId::new();
-            let r = self.start_mcp_inner(&id, name, cfg, user, &owner, gate).await;
+            let r = self.start_mcp_inner(&id, name, cfg, user, serves, gate).await;
             let argv0 = cfg.command.first().map(String::as_str).unwrap_or("");
             match &r {
                 Err(McpStartError::Failed(f)) => self.refuse(&id, argv0, f, None),
@@ -82,9 +88,13 @@ impl Daemon {
         name: &str,
         cfg: &McpServerConfig,
         user: &PolicyFile,
-        owner: &LabelOwner,
+        serves: Serves,
         gate: Gate,
     ) -> Result<McpProcess, McpStartError> {
+        // A session of its own, which can be revoked by its id.
+        let watch = crate::revocation::watch(&self.dirs);
+        let terms =
+            crate::enforcer::Terms::new(watch, id.as_str(), None, vec![], self.leases.clone()).serving(serves.session);
         let u = passwd_user()?;
         let dir = std::env::temp_dir().join(format!("broker-mcp-{name}-{id}"));
         {
@@ -117,7 +127,7 @@ impl Daemon {
         };
         layer.filesystem.write = cfg.writable.clone();
         let assembled = self
-            .assemble_layers(id, &params, &dir, &u.name, profile, layer, SessionKind::McpServer(owner), None)
+            .assemble_layers(id, &params, &dir, &u.name, profile, layer, SessionKind::McpServer(&serves.labels), None)
             .map_err(McpStartError::Failed)?;
         // Last step before the exec: the command by content, against the
         // approval and the agent session's writable mounts (ADR-047).
@@ -127,7 +137,16 @@ impl Daemon {
             .map_err(|e| McpStartError::Failed(format!("command check: {e}").into()))?
             .map_err(McpStartError::Refused)?;
         let running = self
-            .start_assembled(id, params, dir.clone(), &u.dir, &u.name, assembled, [in_r.into(), out_w.into(), err])
+            .start_assembled(
+                id,
+                params,
+                dir.clone(),
+                &u.dir,
+                &u.name,
+                assembled,
+                [in_r.into(), out_w.into(), err],
+                terms,
+            )
             .await
             .map_err(McpStartError::Failed)?;
         std::mem::forget(cleanup);

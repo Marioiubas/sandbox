@@ -52,6 +52,18 @@ fn a_failed_commit_fails_its_callers_and_leaves_the_chain_intact() {
     assert_eq!(SqliteRecorder::verify_path(&path).unwrap(), 2);
 }
 
+/// Why brokerd lets no second writer in (ADR-079): the one that did not write
+/// last cannot write again. The chain itself stays whole.
+#[test]
+fn a_second_writer_ends_the_first_ones_appends_and_breaks_no_chain() {
+    let (_d, path) = fresh(1);
+    let (new, old) = (SqliteRecorder::open(&path).unwrap(), SqliteRecorder::open(&path).unwrap());
+    old.append(&sample(2)).unwrap();
+    assert!(new.append(&sample(3)).is_err() && new.append(&sample(4)).is_err());
+    old.append(&sample(5)).unwrap();
+    assert_eq!(SqliteRecorder::verify_path(&path), Ok(3));
+}
+
 #[test]
 fn chain_verifies_and_survives_reopen() {
     let (_d, path) = fresh(5);

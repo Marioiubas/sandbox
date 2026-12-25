@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The running kernel's release, as `uname(2)` gives it.
@@ -43,10 +43,14 @@ fn version(runsc: &Path) -> Result<String, String> {
 
 /// Start a guest as a session would, so `doctor` reports what a launch hits
 /// (for example a user namespace the host forbids). Success is remembered
-/// for this daemon's life: a launch checks itself again from inside.
+/// for this daemon's life: a launch checks itself again from inside. One at a
+/// time: launches that come together wait for the first one, and need no try
+/// of their own if it succeeded. If it failed each of them tries again, one
+/// after the other, and a try that never returns keeps them all (ADR-074).
 fn guest_starts(runsc: &Path) -> Result<(), String> {
-    static OK: OnceLock<()> = OnceLock::new();
-    if OK.get().is_some() {
+    static OK: Mutex<bool> = Mutex::new(false);
+    let mut ok = OK.lock().unwrap_or_else(|p| p.into_inner());
+    if *ok {
         return Ok(());
     }
     let state = std::env::temp_dir().join(format!("broker-runsc-probe-{}", std::process::id()));
@@ -60,7 +64,7 @@ fn guest_starts(runsc: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&state);
     match out {
         Ok(o) if o.status.success() => {
-            let _ = OK.set(());
+            *ok = true;
             Ok(())
         }
         Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().chars().take(400).collect()),
@@ -106,24 +110,14 @@ pub fn signal(session_dir: &Path, sig: i32) {
 /// own, and one whose parent dies before it has armed its own parent-death
 /// signal is left behind (runsc's `boot.go` says so). Returns the pids.
 pub fn sweep(session_dir: &Path) -> Vec<i32> {
-    let (root, me) = (session_dir.join("gvisor/state"), unsafe { libc::getuid() });
     let mut killed = Vec::new();
     // A process found may be forking: look again until a pass finds none.
     for _ in 0..32 {
-        let found: Vec<i32> = std::fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.metadata().is_ok_and(|m| m.uid() == me))
-            .filter(|e| std::fs::read(e.path().join("cmdline")).is_ok_and(|c| names_root(&c, &root)))
-            .filter_map(|e| e.file_name().to_str()?.parse().ok())
-            .collect();
+        let found = kill(session_dir);
         if found.is_empty() {
             break;
         }
         for p in found {
-            // SAFETY: plain kill(2) of a process just seen to be the session's.
-            unsafe { libc::kill(p, libc::SIGKILL) };
             if !killed.contains(&p) {
                 killed.push(p);
             }
@@ -131,6 +125,24 @@ pub fn sweep(session_dir: &Path) -> Vec<i32> {
         std::thread::sleep(Duration::from_millis(5));
     }
     killed
+}
+
+/// One pass of [`sweep`]. It waits for none of them (ADR-081).
+pub fn kill(session_dir: &Path) -> Vec<i32> {
+    let (root, me) = (session_dir.join("gvisor/state"), unsafe { libc::getuid() });
+    let found: Vec<i32> = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.metadata().is_ok_and(|m| m.uid() == me))
+        .filter(|e| std::fs::read(e.path().join("cmdline")).is_ok_and(|c| names_root(&c, &root)))
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect();
+    for p in &found {
+        // SAFETY: plain kill(2) of a process just seen to be the session's.
+        unsafe { libc::kill(*p, libc::SIGKILL) };
+    }
+    found
 }
 
 /// Whether a command line is `runsc` with exactly this `--root`. Rootless
@@ -289,6 +301,23 @@ mod tests {
         for c in no {
             assert!(!names_root(c, root), "{}", String::from_utf8_lossy(c));
         }
+    }
+
+    /// The first launches of a daemon may come together: none is refused
+    /// because another one is trying whether a guest starts.
+    #[test]
+    fn launches_that_come_together_all_learn_that_a_guest_starts() {
+        let together = std::sync::Barrier::new(8);
+        std::thread::scope(|s| {
+            let try_it = || {
+                together.wait();
+                guest_starts(Path::new("/bin/true"))
+            };
+            let all: Vec<_> = (0..8).map(|_| s.spawn(try_it)).collect();
+            for t in all {
+                assert_eq!(t.join().unwrap(), Ok(()));
+            }
+        });
     }
 
     #[test]

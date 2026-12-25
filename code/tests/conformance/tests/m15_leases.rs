@@ -167,3 +167,59 @@ fn renewals_keep_the_attempt_running_and_only_its_fence_renews() {
     let renewals = rows.lines().filter(|l| l.contains("lease.renewed")).count();
     assert!(renewals >= 5, "{renewals} renewals on record:\n{rows}");
 }
+
+/// ADR-078: a lease ends on time while brokerd hashes the large outputs of
+/// more attempts than its runtime has threads.
+#[test]
+fn a_lease_ends_on_time_while_large_outputs_are_hashed() {
+    let mut lab = Lab::new();
+    lab.h.daemon_env.push(("TOKIO_WORKER_THREADS".into(), "2".into()));
+    let dir = lab.h.config_dir().parent().unwrap().join("exec");
+    std::fs::create_dir_all(&dir).unwrap();
+    let policy = std::fs::read(lab.h.config_dir().join("broker.toml")).unwrap_or_default();
+    let mut large: Vec<Child> = (0..3)
+        .map(|i| {
+            let script = format!(
+                ": > up{i}; while [ ! -e go ]; do sleep 0.02; done; truncate -s 400M out{i} || \
+                                  dd if=/dev/zero of=out{i} bs=1048576 count=0 seek=400"
+            );
+            let req = json!({
+                "version": "broker.exec/v1", "workspace_id": WORKSPACE, "workload_id": format!("large{i}"),
+                "attempt_id": "a1", "argv": ["sh", "-c", script], "workspace": lab.ws.display().to_string(),
+                "isolation": conformance::tier(), "policy_digest": execspec::policy_digest(&policy),
+                "not_after": now() + 600, "outputs": [{"path": format!("out{i}")}],
+            });
+            let rq = dir.join(format!("large{i}.json"));
+            std::fs::write(&rq, serde_json::to_vec(&req).unwrap()).unwrap();
+            let mut cli = lab.cmd();
+            cli.args(["exec", "--request", &rq.display().to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
+            cli.spawn().unwrap()
+        })
+        .collect();
+    let limit = Instant::now() + Duration::from_secs(60);
+    while !(0..3).all(|i| lab.ws.join(format!("up{i}")).exists()) {
+        assert!(Instant::now() < limit, "the attempts with large outputs did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (cli, rs) = lab.start(1, 6);
+    let req: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("1.request.json")).unwrap()).unwrap();
+    let lease = req["lease_expires_at"].as_i64().unwrap() as f64;
+    let wall = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let until = |t: f64| {
+        let left = t - wall(std::time::SystemTime::now());
+        std::thread::sleep(Duration::from_secs_f64(left.max(0.0)));
+    };
+    until(lease - 1.0); // hashing starts just before the lease ends
+    std::fs::write(lab.ws.join("go"), "").unwrap();
+    until(lease + 1.0);
+    let hashing = !large.iter_mut().any(|c| lab.ended(c));
+    until(lease + 2.5);
+    let last = wall(std::fs::metadata(lab.ws.join("beat")).unwrap().modified().unwrap());
+    for c in &mut large {
+        c.wait().unwrap();
+    }
+    let res = lab.result(cli, &rs, Duration::from_secs(60));
+    assert_eq!(res.failure.map(|f| f.reason), Some(FailureReason::LeaseExpired));
+    assert!(last < lease + 1.0, "it ran {:.1} s past its lease (or longer)", last - lease);
+    assert!(hashing, "the outputs were hashed too fast for this to show anything");
+}

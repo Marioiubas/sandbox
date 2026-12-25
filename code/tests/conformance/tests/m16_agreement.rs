@@ -1,7 +1,7 @@
 //! The audit record and what the broker does agree (ADR-076), end to end
 //! with the real `broker`, `brokerd` and sandbox. brokerd's own tests
-//! (`server::agreement_tests`) force each order of events; these two run
-//! the reported cases as a user would.
+//! (`server::agreement_tests`) force each order of events; these run the
+//! reported cases as a user would.
 
 use audit::EventKind;
 use conformance::Harness;
@@ -103,6 +103,8 @@ fn a_revocation_on_record_survives_brokerd_killed_before_it_is_stored() {
     let blocked = state.join("session-revocations.json.tmp");
     std::fs::create_dir(&blocked).unwrap();
     assert_eq!(lab.revoke("a1"), 0, "it is on record and in force");
+    let doctor = lab.h.broker(&["doctor"]).stdout;
+    assert!(doctor.contains("revocations: 1 in force"), "{doctor}");
     assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::Revoked));
     let pid = std::fs::read_to_string(lab.h.home.path().join("run/brokerd.pid")).unwrap();
     let pid = pid.trim().parse().unwrap();
@@ -110,9 +112,53 @@ fn a_revocation_on_record_survives_brokerd_killed_before_it_is_stored() {
     unsafe { libc::kill(pid, libc::SIGKILL) };
     // SAFETY: signal 0 only asks whether it exists.
     until("brokerd is gone", || unsafe { libc::kill(pid, 0) } != 0);
+    let doctor = lab.h.broker(&["doctor"]).stdout;
+    assert!(doctor.contains("revocations: at least 0 in force"), "without brokerd it cannot know: {doctor}");
     std::fs::remove_dir(&blocked).unwrap();
     assert!(!state.join("session-revocations.json").exists(), "only the audit record has it");
     let res = result(lab.start("a1", "echo again > out"));
     assert_eq!(res.failure.map(|f| f.reason), Some(FailureReason::Revoked), "the revoked attempt ran again");
     assert_eq!(result(lab.start("a2", "echo other > out")).state, State::Succeeded);
+}
+
+/// A daemon that is ending has given up its socket and still writes the
+/// audit log. The next one waits for it (ADR-079). The test holds the lock
+/// as such a daemon would.
+#[test]
+fn a_daemon_does_not_start_beside_one_that_is_ending() {
+    let lab = Lab::new();
+    let state = lab.h.audit_db().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&state).unwrap();
+    let ending = std::fs::File::create(state.join("brokerd.lock")).unwrap();
+    ending.lock().unwrap();
+    let run = lab.start("a1", "echo done > out");
+    let log = state.join("brokerd.log");
+    until("the next daemon waits", || {
+        std::fs::read_to_string(&log).is_ok_and(|l| l.contains("waiting for another brokerd to end"))
+    });
+    assert!(!lab.h.audit_db().exists(), "a second writer opened the audit log");
+    drop(ending);
+    assert_eq!(result(run).state, State::Succeeded, "it starts when the other is gone");
+}
+
+/// An output of 8 TB takes no disk space and hours to read. A daemon told to
+/// stop does not read on, so the next one starts (ADR-082).
+#[test]
+fn a_daemon_told_to_stop_leaves_an_endless_output_and_the_next_one_starts() {
+    let lab = Lab::new();
+    std::fs::File::create(lab.ws.join("out")).unwrap().set_len(8 << 40).unwrap();
+    let run = lab.start("a1", ": > ended");
+    until("the command ends", || lab.ws.join("ended").exists());
+    std::thread::sleep(Duration::from_secs(1));
+    let pid = std::fs::read_to_string(lab.h.home.path().join("run/brokerd.pid")).unwrap();
+    // SAFETY: plain kill(2) of this test's own daemon.
+    unsafe { libc::kill(pid.trim().parse().unwrap(), libc::SIGTERM) };
+    let told = Instant::now();
+    let res = result(run);
+    assert_eq!(res.state, State::Error, "{res:?}");
+    assert_eq!(res.failure.map(|f| f.reason), Some(FailureReason::BrokerUnavailable));
+    std::fs::remove_file(lab.ws.join("out")).unwrap();
+    assert_eq!(result(lab.start("a2", "echo done > out")).state, State::Succeeded);
+    assert!(told.elapsed() < Duration::from_secs(30), "{:?}", told.elapsed());
+    lab.h.verify_audit().unwrap();
 }

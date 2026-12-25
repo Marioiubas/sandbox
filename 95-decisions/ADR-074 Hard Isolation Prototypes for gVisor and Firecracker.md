@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/isolation, topic/evaluation, invariant
 status: built
 confidence: medium
 created: 2026-12-22
-updated: 2026-12-23
+updated: 2026-12-25
 summary: "Roadmap Phase 18, a research prototype: the same broker.exec/v1 requests run on gVisor (container tier, a full launcher backend behind the off-by-default cargo feature prototype-gvisor) and in a Firecracker microVM (microvm tier, a stand-alone example program). One backend per build, so no runtime choice and no fallback; release binaries are checked to contain neither. Recommends gVisor as the first hard tier for CPU workloads that need the live workspace, and a jailed Firecracker for hostile tenants once the contract can describe a copied workspace. Neither ships."
 related: ["[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-043 Seccomp Denials Recorded via User Notification]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[Isolation Tier Measurements]]", "[[gVisor]]", "[[Firecracker]]", "[[Two-Tier Isolation Design]]", "[[Sandbox Launcher]]", "[[Conformance Probe Matrix]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[ADR-075 Jailed Firecracker on a Copied Workspace]]", "[[MOC Decisions]]"]
 sources: []
@@ -80,6 +80,7 @@ A guest that finishes sending but still wants to receive is not reported to the 
 - **No inner Landlock layer.** The Sentry does not offer it by default. The seccomp rules and the guest kernel remain.
 - **The agent is uid 0 inside.** Rootless `runsc run` maps only container uid 0 to the caller. It has no capabilities and no host privilege, but some coding agents refuse to run as root.
 - **`limits.processes` is refused.** `pids.max` would count the Sentry's own threads. Whole-session memory and CPU limits are enforced where a cgroup is delegated.
+- **The first launches of a daemon depend on one try.** Before its first launch a daemon tries whether a guest starts at all, and launches that come together wait for that try. If it succeeds, none of them tries again. If it fails, each of them tries again, one after the other: 6 callers whose try failed after 1 s got their answers after 1 to 6 s (Chronos). A try that never returns would keep them all; that is read from the code, not tried. No launch goes ahead without a try that succeeded.
 - **Programs outside the system directories and the workspace are not visible.** Agents installed in a home directory need explicit read grants.
 
 ## Security comparison
@@ -186,3 +187,4 @@ What they say:
 - 2026-12-22, macOS 26, default build: the workspace suite passes (634 passed, 2 ignored).
 - 2026-12-23: the owner accepted this ADR.
 - 2026-12-23: merged (PR 21, `85c9e4e`) at the owner's request; `main` had exactly the tree CI had tested (`6cce724`). The external review is still open, and release builds are still checked to contain neither prototype.
+- 2026-12-25: fixed in the gVisor prototype: when several first launches of a daemon came together, all but one were refused. Each of them tried whether a guest starts, in one directory named after `brokerd`'s process. Now they wait for the first one, and need no try of their own if it succeeded (see the limits). It failed closed. A test that starts three attempts at once showed it in the CI of [PR 27](https://github.com/Marioiubas/sandbox/pull/27); that the attempts were refused for this reason is our reading, because the test does not keep what the CLI says. Test: `launch::tests::launches_that_come_together_all_learn_that_a_guest_starts`.

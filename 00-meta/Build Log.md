@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -968,3 +968,62 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Checked** on macOS only: all 72 test binaries, clippy and fmt; ten deliberate breaks, all noticed. Linux and CI have not run, and no person has reviewed it.
 - **The fuzzing campaign stopped from 16:03:59 to about 16:05** because this work's builds left less than 6 GB of disk free. It resumed after they were deleted. Its finished hours are kept.
 - **Published and reviewed the same day.** PR 25 merged (`2ec73fe`). The repair is [PR 26](https://github.com/Marioiubas/sandbox/pull/26), public at the owner's decision. Three AI reviewers read it; what they found is fixed or listed in ADR-076 (Build log and Limits) and in [[Open Questions and Unverified Claims]]. The most serious fault was older: a client that died during a start left an unsupervised session.
+
+### 2026-12-24: Ends on time, and nothing left of an attempt that is over (ADR-078, ADR-079, ADR-080)
+
+- **Report.** The Chronos session tested `5b294e4` on Linux: T1 to T4 and T6 hold. It described T5 (the owner chose option B) and T7 to T11. All of them reproduce on `5b294e4`. T11 was already repaired by PR 26; here it only gets a test for the reported order.
+- **T5.** Option B was already in PR 26 for sessions, workloads and attempts. `broker capability revoke` now does the same ([[ADR-077 Revoking Stops Work the Log Cannot Record]]).
+- **T7.** A thread that reads memory only ends leases, deadlines, superseded and revoked attempts on time, whatever else the daemon does ([[ADR-078 Ends Do Not Wait for Other Work]]).
+- **T8.** `broker doctor` asks the daemon as well as the file, and says "at least" when it cannot know.
+- **T9 and T10.** What ends an attempt ends its MCP servers at once, and an attempt that is over is granted no approval ([[ADR-080 What Is Left of an Attempt That Is Over]]).
+- **Also repaired:** two daemons could overlap on one state directory ([[ADR-079 One Daemon per State Directory]]); revoking the session of an MCP server by its id had no effect.
+- **Checked** on macOS only: 73 test binaries, 717 passed, 1 failed, 2 ignored. The failure was a limit in a new test on an overloaded machine; corrected, and its binary passes 7 of 7. Three clippy builds and fmt are clean. Seventeen deliberate breaks, all noticed; two only after their tests were strengthened. No latency change beyond the noise. Linux, KVM, cvc5 and CI have not run. No person has reviewed it.
+- **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
+- **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.
+
+### 2026-12-25: Killing waits for nothing, and nothing is read for an attempt that is over (ADR-081, ADR-082)
+
+- **Report.** The Chronos session tested `0c6b0cf` on Linux: T1 to T11 hold. It found T12 to T15, all four of which reproduce here on `0c6b0cf`.
+- **T12.** The thread that ends sessions on time waited for each killed session's cgroup to be empty. It now only sends signals, and the teardown waits ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]). On macOS the search for a session's processes had a similar, smaller effect on a busy machine; every session that has to end is now halted before the first search.
+- **T13.** Outputs, inputs and programs are read only while the attempt can still succeed and the daemon is not stopping ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]). A deadline now counts until the result is on record.
+- **T14.** A session's process is waited for as the last step of its teardown, so no signal reaches a stranger that got its number.
+- **T15.** The 20 s after a normal end are over after 20 s, whatever the MCP server does.
+- **Words corrected** in ADR-077, ADR-078, ADR-079 and ADR-080: the wait of `broker revoke`, the limit of 512 waiting threads, the list of revocations in memory, and what to do when an ending daemon does not end. The check in `m17_over` that inputs are still being hashed now holds in every build.
+- **Checked** on macOS only: 73 test binaries, 738 passed, 0 failed, 2 ignored; three clippy builds and fmt clean; fourteen deliberate breaks, all noticed, two only after their tests were strengthened. The Linux code was type-checked and not run. KVM, cvc5 and CI have not run. No person has reviewed it.
+- **Found on the way, not repaired:** nothing compares the `argv` that runs with the one the evidence names ([[Open Questions and Unverified Claims]]).
+- **Fuzzing hours.** `brokerd`, `launcher` and `microvm` changed, so the hours of the targets that reach them restart once this is merged. The running campaign was not touched.
+- **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.
+
+### 2026-12-25: All of its time, a stub that works through pipes, and revocations that do not wait (T16 to T18)
+
+- **Report.** The Chronos session tested `66b7442` on Linux: T1 to T15 hold. It found T16 to T18. T16 and T18 reproduce here on `66b7442`. T17 does not: macOS has no `splice(2)`.
+- **T16, a fault of `66b7442`.** `wall_secs` was compared by whole seconds with the start rounded down, so an attempt that ended in time could be reported as timed out. It is measured from the moment of the start now, and what counts is when the outputs had been read ([[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]).
+- **T17.** `broker mcp connect` copies with plain reads and writes ([[ADR-030 MCP Guard as Built]]). Repaired without having seen the fault.
+- **T18.** An ended attempt's process is reaped and its cgroup removed after its answer, no longer while revocations are kept out ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]).
+- **`brokerd.pid`** stays until the daemon's sessions have ended, so a daemon that does not end can be found ([[ADR-079 One Daemon per State Directory]]).
+- **Words corrected** in ADR-079, ADR-081 and ADR-082: the times of a stuck teardown and its cgroup that stays, the relay that stops in both directions, a caller that dies as the command exits, and two reads that are not interrupted.
+- **Checked** on macOS only: 73 test binaries, 744 passed, 0 failed, 2 ignored, and the binary of one test that was extended afterwards again (9 of 9); library tests with the microVM feature; three clippy builds and fmt clean; twenty deliberate breaks, all noticed. The Linux code was type-checked and not run. gVisor, KVM, cvc5 and CI have not run. No person has reviewed it.
+- **A test that fails now and then** under heavy load, older than this: `agreement_tests::unrecorded::a_revocation_refused_for_an_unreadable_file_ends_no_session` (Chronos: 2 of 1336 runs, 6 of 1270 before). Not looked into.
+- **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
+- **Not published.** Committed locally. Next: Chronos tests it on Linux, then a draft pull request that an AI reviews.
+
+### 2026-12-25: Small corrections before the pull request (T1 to T18)
+
+- **Report.** The Chronos session tested `f70807d` on Linux: T1 to T18 hold. Of 42 attempts 0 were timed out (15 before), 20 of 20 calls through pipes were answered (0 before), and a revocation beside a stuck teardown took 0.01 s (2.5 s before). Its suite: 763 passed, 1 failed, 4 ignored; the one cannot pass as root and passes as a normal user. For T12 and T18 it used a build that reports missing cgroup controllers as present. A new AI agent reviewed the commit: ready with corrections.
+- **`brokerd.pid`** also stays when a session is left after the 10 s an ending daemon gives them ([[ADR-079 One Daemon per State Directory]]).
+- **The cause of T17 was wrong** in our notes and in the message of `f70807d`: one splice, from the socket into the stdout pipe, is enough ([[ADR-030 MCP Guard as Built]]).
+- **Two tests.** The one for T17 has a limit from outside the session, so with the fault it fails after 90 s and does not hang. The one for T16 adapts when it starts an attempt to how busy the machine is. Beside 50 busy loops on 10 cores the old version failed 3 of 3 times and the new one passed 3 of 3. Beside 80 it showed nothing until they ended.
+- **Words** in [[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]: what counts against `wall_secs`, and `exec --plan` in a daemon that stops.
+- **Checked** on macOS: 73 test binaries, 745 passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean. Eight deliberate breaks of what changed, all noticed. The Linux code of this commit was type-checked and not run here. gVisor, KVM and cvc5 were not run. No person has reviewed it.
+- **Published** as the draft [PR 27](https://github.com/Marioiubas/sandbox/pull/27). In its first CI run the tests passed on macOS 15 and 26, Ubuntu 22.04 and 24.04, and the Firecracker job on KVM. `tiers` failed: two tests of this branch, on the gVisor prototype only. One showed an older fault of the prototype, launches that come together ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]). The other killed an MCP server from the host, where a guest's processes cannot be seen; the test's server now ends itself. No test was skipped or listed as a known difference.
+- **Next.** Another test by Chronos on Linux. The owner decides about the merge.
+
+### 2026-12-25: `brokerd.pid` is there for as long as the daemon
+
+- **Report.** The Chronos session tested `4e92980` and `6ef747d` on Linux: the corrections hold. Its suite: 764 passed, 1 failed, 4 ignored; the one cannot pass as root and passes as a normal user. CI passed at `6ef747d`, `tiers` too. A second new AI agent reviewed `f70807d..6ef747d`: ready with corrections, which follow.
+- **`brokerd.pid`** also went while the daemon stayed because of an MCP server. It is now removed last, when the daemon's threads are gone ([[ADR-079 One Daemon per State Directory]]). Its tests run the real process.
+- **gVisor prototype.** What launches that come together do when the first try fails is now named as a limit ([[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]).
+- **The T17 test** shows the output it has when it gives up.
+- **Checked** on macOS: 75 test binaries, 746 passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean; four deliberate breaks, all noticed. In a first run two other tests failed while the machine was overloaded (load above 100): `a_daemon_starts_with_what_its_audit_record_revoked` found a socket still open, probably held for a moment by a process another test was just forking, and `a_caller_that_dies_ends_the_attempts_mcp_call` measured 1.1 s where 1.0 s is allowed. Both programs then passed 3 of 3 times and in the full run counted here. The Linux code of this commit was type-checked and not run here. gVisor, KVM and cvc5 were not run. No person has reviewed it.
+- **Found on the way, not repaired:** on macOS a `brokerd` that is killed with SIGKILL leaves the `log stream` process behind that reads the kernel's denials for each session. Hundreds had gathered from test runs. It holds no secret and enforces nothing, but nothing ends it.
+- **Next.** CI. The owner decides about the merge.

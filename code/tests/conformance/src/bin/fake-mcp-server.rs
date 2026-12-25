@@ -51,6 +51,22 @@ fn main() {
         {"name": "sampling_probe", "description": "Report the reply to our sampling request.", "inputSchema": schema},
         {"name": "env_probe", "description": "Report GITHUB_TOKEN as this process sees it.", "inputSchema": schema},
     ]);
+    // `--work-dir DIR`: serve only `work`, which beats in DIR for 30 s. The
+    // server is gone once DIR has an `end`: a test cannot kill it from the
+    // host in every tier.
+    let work_dir = arg("--work-dir").map(std::path::PathBuf::from);
+    if let Some(end) = work_dir.as_ref().map(|d| d.join("end")) {
+        std::thread::spawn(move || {
+            while !end.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            std::process::abort()
+        });
+    }
+    let tools = match &work_dir {
+        Some(_) => json!([{"name": "work", "description": "Work for 30 s.", "inputSchema": schema}]),
+        None => tools,
+    };
     let mut sampling_reply = Value::Null;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -85,6 +101,13 @@ fn main() {
                     }
                     "sampling_probe" => text(sampling_reply.to_string(), false),
                     "env_probe" => text(std::env::var("GITHUB_TOKEN").unwrap_or_default(), false),
+                    "work" => {
+                        for i in 0..300 {
+                            let _ = work_dir.as_ref().map(|d| std::fs::write(d.join("beat"), i.to_string()));
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                        text("done".into(), false)
+                    }
                     _ => text("unknown tool".into(), true),
                 };
                 send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));

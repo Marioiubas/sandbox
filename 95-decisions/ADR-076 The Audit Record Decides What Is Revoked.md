@@ -4,7 +4,7 @@ aliases: ["ADR-076", "audit agreement", "T1 to T6", "deciding gate"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/audit, topic/lifecycle, invariant/i9]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-24
 updated: 2026-12-24
@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/revocation.rs", "code/crates/brokerd/src/revocat
 
 ## Status
 
-Built, in review. A proposal until the owner accepts it; no person has reviewed it yet.
+Built and merged at the owner's request (PR 26, `bcc877a`, 2026-12-24). AI reviewers read it; no person has.
 
 ## Context
 
@@ -57,7 +57,7 @@ Found on the way, with the same causes, and repaired too:
    - A revocation, and a claim of a higher fence, holds it alone from its row until it is in force.
    - An ending attempt holds it from its last look, through its `session.stop` row, until its answer is in the caller's socket. An approval holds it from its checks until it is granted. These do not exclude each other.
    - Outputs are hashed before the gate is taken, so a large output does not delay a revocation. An attempt revoked meanwhile is judged again, without outputs.
-3. **A time to live limits later starts.** A revocation made while an attempt starts, runs or ends counts for that attempt even if it expires first (`revocation::watch`).
+3. **A time to live limits later starts.** A revocation made while an attempt starts, runs or ends counts for that attempt even if it expires first (`revocation::watch`). That holds for an approval too since [[ADR-080 What Is Left of an Attempt That Is Over]].
 4. **A lease is extended after its row.** If the lease lapses while the row is written, it is not revived. The row is there, the caller gets an error, and the attempt ends as `lease_expired`.
 5. **No row, no success.** If the stop row cannot be written, `succeeded` becomes `error`/`broker_unavailable`, without outputs and without an evidence digest. Any other end keeps its state and reason, says that it is not on record, and has no digest either.
 6. **Expired revocations are dropped by number** (the newest 1,024 stay), not by age.
@@ -75,13 +75,13 @@ Found on the way, with the same causes, and repaired too:
 - **An answer on its way.** An attempt whose result was on record before the revocation keeps it. Its answer is in the caller's socket by then, but the caller may read it, or the CLI may write its result file, after the revocation. A very large answer may not fit in the socket at once. The order of the rows in the log is what decides.
 - **Leases are about time.** The last look at the lease and the row are not one step for the clock. A row that waits (up to 5 s for a held lock) may be written after the lease lapsed.
 - **Published, and then not on record.** With a workspace copy, the renames come before the row. If the row then fails, the outputs are in the workspace and the result says `error`.
-- **A slow log.** A revocation waits for rows of attempts that are ending, and they wait for it: about the log's own 5 s busy limit each. Several revocations wait one after another, and each blocks one of the daemon's threads, so on a locked log deadlines and leases can be noticed late.
+- **A slow log.** A revocation waits for rows of attempts that are ending, and they wait for it: about the log's own 5 s busy limit each. Several revocations wait one after another. Deadlines, leases and revocations on record are no longer noticed late because of it ([[ADR-078 Ends Do Not Wait for Other Work]]).
 - **An end that is not on record stays that way.** `broker audit verify` still finds nothing wrong with a session that has a start and no stop, because a crash leaves the same. brokerd's own log names the session.
 - **A commit that failed and reached the disk.** If SQLite reports a revocation's commit as failed and the row turns out to be there after a restart, the revocation is in force from then on.
-- **`broker doctor`** counts revocations from the file. One that is only in the daemon's memory is in force and not counted.
+- **`broker doctor`** asks the running daemon, which also counts what is only in its memory. Without one, or with an older one, it says "at least" and why. Capabilities are not in that count.
 - **After a downgrade** an older broker does not read revocations from the log. One that was never in the file is then not in force.
 - **Outputs from a workspace copy** (prototype) are hashed in the guest's copy and wait in the workspace until the last step. Another session that may write there can replace one in between. A crash there leaves files named `.broker-output-*`.
-- **Revoking the session of a pinned MCP server** by its id is recorded and does not end it. Not new, and not repaired here.
+- **Revoking the session of a pinned MCP server** by its id did not end it here; it does since [[ADR-078 Ends Do Not Wait for Other Work]].
 - **Fences and the clock.** `fences.json` drops marks by age, so a clock more than 7 days ahead can still lose one. Not repaired here.
 - **macOS, a daemon killed during a launch.** The caller does not know the session yet, and a workload that was already told to start runs on until the next daemon's sweep. ADR-063 states this limit. It is unchanged.
 
@@ -169,3 +169,5 @@ The test that runs many attempts against revocations with nothing arranged (`whi
 
     Each code fix was taken out again on its own, and a test noticed, except the cap on the names in a row, which has no test. No person has reviewed this.
   - **After the second review:** all 72 test binaries pass on macOS (688 tests, 2 ignored); clippy is clean for the default build and both prototype features; the library tests of `brokerd`, `launcher` and `microvm` pass with the microVM feature. The version before these fixes (`5768cb9`) passed CI on Linux and macOS.
+- 2026-12-24: merged (PR 26, `bcc877a`) after CI passed on Linux and macOS. Found later and repaired: `broker doctor` said "0 in force" when a revocation was only in the daemon's memory (T8), and two daemons could overlap ([[ADR-079 One Daemon per State Directory]]).
+- 2026-12-24: point 3 did not hold for approvals: `broker approve` asked only which revocations are in force now. Repaired ([[ADR-080 What Is Left of an Attempt That Is Over]]).

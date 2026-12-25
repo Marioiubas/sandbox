@@ -134,11 +134,28 @@ fn staged_outputs_are_in_place_only_once_committed() {
     std::fs::write(from.join("0"), "new").unwrap();
     std::fs::write(ws.join("f"), "old").unwrap();
     let have = || (std::fs::read_to_string(ws.join("f")).unwrap(), std::fs::read_dir(&ws).unwrap().count());
-    let one = stage_outputs(&from, &ws, &["f".into()]).unwrap();
-    let two = stage_outputs(&from, &ws, &["f".into()]).unwrap();
+    let one = stage_outputs(&from, &ws, &["f".into()], &|| true).unwrap();
+    let two = stage_outputs(&from, &ws, &["f".into()], &|| true).unwrap();
     assert_eq!(have(), ("old".into(), 3));
     drop(one);
     assert_eq!(have(), ("old".into(), 2));
     two.commit().unwrap();
     assert_eq!(have(), ("new".into(), 1));
+}
+
+/// ADR-082: it is asked while a large file is copied, and leaves nothing.
+#[test]
+fn staging_stops_when_it_is_told_to() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let (from, ws) = (root.join("from"), root.join("ws"));
+    for p in [&from, &ws] {
+        std::fs::create_dir(p).unwrap();
+    }
+    File::create(from.join("0")).unwrap().set_len(3 * PART).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let go_on = || asked.replace(asked.get() + 1) < 2;
+    assert!(stage_outputs(&from, &ws, &["f".into()], &go_on).is_err());
+    assert_eq!(asked.get(), 3, "asked as it goes on, and not after a no");
+    assert_eq!(std::fs::read_dir(&ws).unwrap().count(), 0, "something was left");
 }

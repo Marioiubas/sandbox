@@ -2,7 +2,6 @@
 
 use crate::proto::{self, Request, StartParams, codes};
 use crate::session::Daemon;
-use crate::session_util::exited_from;
 use serde_json::{Value, json};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::Arc;
@@ -12,16 +11,26 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Interest};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Notify;
 
+use serving::Counted;
+
 pub struct Server {
     pub daemon: Arc<Daemon>,
     pub idle_exit: Duration,
     shutdown: Notify,
     open_conns: AtomicUsize,
+    /// Sessions being concluded: their outputs hashed, their rows written.
+    concluding: AtomicUsize,
 }
 
 impl Server {
     pub fn new(daemon: Arc<Daemon>, idle_exit: Duration) -> Arc<Self> {
-        Arc::new(Server { daemon, idle_exit, shutdown: Notify::new(), open_conns: AtomicUsize::new(0) })
+        Arc::new(Server {
+            daemon,
+            idle_exit,
+            shutdown: Notify::new(),
+            open_conns: AtomicUsize::new(0),
+            concluding: AtomicUsize::new(0),
+        })
     }
 
     pub fn bind(&self) -> anyhow::Result<UnixListener> {
@@ -38,7 +47,7 @@ impl Server {
         }
         let l = UnixListener::bind(&sock)?;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
-        std::fs::write(self.daemon.dirs.run_dir.join("brokerd.pid"), std::process::id().to_string())?;
+        std::fs::write(self.daemon.dirs.pid_file(), std::process::id().to_string())?;
         if let Err(e) = self.take_over() {
             // Nobody will answer here.
             let _ = std::fs::remove_file(&sock);
@@ -64,14 +73,7 @@ impl Server {
                             continue;
                         }
                     }
-                    let me = self.clone();
-                    me.open_conns.fetch_add(1, Ordering::SeqCst);
-                    tokio::spawn(async move {
-                        if let Err(e) = me.clone().handle(stream).await {
-                            eprintln!("brokerd: ctl connection error: {e:#}");
-                        }
-                        me.open_conns.fetch_sub(1, Ordering::SeqCst);
-                    });
+                    self.clone().serve(stream);
                 }
                 _ = tick.tick() => {
                     // Placeholders an earlier daemon left that recovery kept
@@ -95,23 +97,11 @@ impl Server {
             }
         }
         let _ = std::fs::remove_file(self.daemon.dirs.ctl_sock());
-        let _ = std::fs::remove_file(self.daemon.dirs.run_dir.join("brokerd.pid"));
         // Sessions end with the daemon, on the record: never a sandbox left
         // running without its proxy and without `session.stop`.
         self.end_sessions(Duration::from_secs(10)).await;
         let _ = tokio::task::spawn_blocking(launcher::placeholders::retry_kept).await;
         Ok(())
-    }
-
-    /// Kill every running session (again as starting ones register) until
-    /// none is left or `grace` has passed; each session's task writes its
-    /// `session.stop` as it tears down.
-    async fn end_sessions(&self, grace: Duration) {
-        let deadline = Instant::now() + grace;
-        while self.daemon.busy_sessions() > 0 && Instant::now() < deadline {
-            self.daemon.kill_all_sessions();
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
     }
 
     async fn handle(self: Arc<Self>, stream: UnixStream) -> anyhow::Result<()> {
@@ -142,7 +132,9 @@ impl Server {
             "daemon.status" => proto::ok(
                 id,
                 json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "sessions": d.active_sessions(),
-                       "backend": d.backend.name(), "audit_db": d.dirs.audit_db()}),
+                       "backend": d.backend.name(), "audit_db": d.dirs.audit_db(),
+                       // From its memory too; null: the file cannot be read.
+                       "revocations": crate::revocation::status(&d.dirs, crate::exec::now()).ok()}),
             ),
             "daemon.shutdown" => {
                 if d.busy_sessions() > 0 {
@@ -261,30 +253,19 @@ impl Server {
         // there like any other: supervised, and on the record.
         let _ = wr.write_all(&proto::to_line(&proto::ok(id, &running.result))).await;
 
-        let mut child = running.take_child().expect("child present after start");
+        // Its process is waited for at the end of its teardown (ADR-081).
+        let (waiter, pid) = (running.guard.session(), running.child_pid());
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         tokio::task::spawn_blocking(move || {
-            let st = child.wait();
-            let _ = tx.send(exited_from(st));
+            let _ = tx.send(waiter.wait(pid));
         });
         let mut input = BufReader::new(tokio::io::AsyncReadExt::chain(std::io::Cursor::new(rest), rd));
         let mut partial = Vec::new();
         let mut client_gone = false;
-        // `broker exec` (ADR-050): ended by the broker at its deadline, or
-        // after the grace period that follows a cancellation.
-        let started_at = crate::exec::now();
-        let (deadline, deadline_state) = match &exec_req {
-            Some(r) => {
-                let (at, state) = crate::exec::deadline(r, started_at);
-                (Some(at), Some(state))
-            }
-            None => (None, None),
-        };
-        let until = |at: i64| {
-            tokio::time::Instant::now() + Duration::from_secs(at.saturating_sub(crate::exec::now()).max(0) as u64)
-        };
-        let deadline_sleep = tokio::time::sleep_until(until(deadline.unwrap_or(i64::MAX / 2)));
-        tokio::pin!(deadline_sleep);
+        // `broker exec` (ADR-050): ended by the client's cancellation, after a
+        // grace period. Its deadline, its lease (ADR-071) and revocations end
+        // it from a thread that does nothing else (ADR-078).
+        let started_at = running.guard.started_at();
         let mut cancel_at: Option<tokio::time::Instant> = None;
         let mut ended_by: Option<execspec::State> = None;
         // Under a capability (ADR-057): it and its ancestors, checked on
@@ -319,9 +300,7 @@ impl Server {
                 || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
                 || superseded_now()
         };
-        // A fenced attempt's lease (ADR-071), checked on the wall clock.
         let lease = running.lease.take();
-        let mut lease_tick = tokio::time::interval(Duration::from_millis(250));
         let mut revocations = self.daemon.revocations.subscribe();
         // Check once at the start too: a revocation recorded between
         // admission and this subscription is not missed.
@@ -333,22 +312,12 @@ impl Server {
             );
             tokio::select! {
                 ex = &mut rx => break ex.unwrap_or_default(),
-                _ = &mut deadline_sleep, if deadline.is_some() && ended_by.is_none() => {
-                    ended_by = deadline_state;
-                    running.kill_all();
-                }
-                _ = lease_tick.tick(), if lease.is_some() && ended_by.is_none() => {
-                    if lease.as_ref().is_some_and(|l| l.lapsed()) {
-                        (ended_by, lapsed) = (Some(execspec::State::Expired), true);
-                        running.kill_all();
-                    }
-                }
                 _ = revocations.changed(), if !revoked => {
                     if revoked_now() {
                         revoked = true;
                         ended_by = Some(execspec::State::Cancelled);
                         running.kill_all();
-                    } else if ended_by.is_none() && watch.stopped(&subject) {
+                    } else if ended_by.is_none() && watch.stopped(&subject, &held) {
                         (ended_by, stopped) = (Some(execspec::State::Cancelled), true);
                         running.kill_all();
                     }
@@ -387,19 +356,31 @@ impl Server {
                 },
             }
         };
+        use crate::enforcer::Cause;
+        if ended_by.is_some() || client_gone {
+            running.guard.ended_early();
+        }
+        match running.guard.cause().filter(|_| ended_by.is_none()) {
+            Some(Cause::Revoked | Cause::Superseded) => (ended_by, revoked) = (Some(execspec::State::Cancelled), true),
+            Some(Cause::Stopped) => (ended_by, stopped) = (Some(execspec::State::Cancelled), true),
+            Some(Cause::LeaseLapsed) => (ended_by, lapsed) = (Some(execspec::State::Expired), true),
+            Some(Cause::Deadline(state)) => ended_by = Some(state),
+            Some(Cause::Caller | Cause::Served) | None => {}
+        }
         // A revocation on record before the result is decides it, even when
         // the workload exited first or its exit won the race above (`select!`
         // is unbiased): the attempt is reported revoked, never `succeeded`
         // (ADR-063, ADR-076; the Chronos lifecycle model's L2). `session.stop`
         // is on record before the client hears of it.
         let mut out = Vec::new();
+        let concluding = Counted::new(self.clone(), |s| &s.concluding);
         if let Some(r) = &exec_req {
             let mut end = crate::exec::Ending { session_id: id.clone(), started_at, ..Default::default() };
             (end.ended_by, end.revoked, end.stopped, end.lease_lapsed) = (ended_by, revoked, stopped, lapsed);
             let looks = crate::exec::Looks {
                 revoked: &revoked_now,
                 superseded: &superseded_now,
-                stopped: &|| watch.stopped(&subject),
+                stopped: &|| watch.stopped(&subject, &held),
                 lapsed: &|| lease.as_ref().is_some_and(|l| l.lapsed()),
             };
             crate::exec::conclude(r, end, &looks, running, &self.daemon, &exited, |res| {
@@ -411,6 +392,7 @@ impl Server {
         } else {
             running.end(&self.daemon, &exited, stopped.then_some(crate::revocation::STOPPED));
         }
+        drop(concluding);
         if !client_gone {
             out.extend(proto::to_line(&proto::notification("session.exited", &exited)));
             let _ = wr.write_all(&out).await;
@@ -476,4 +458,5 @@ mod agreement_tests;
 mod operator;
 #[cfg(test)]
 mod review_tests;
+mod serving;
 mod take_over;

@@ -166,14 +166,18 @@ fn parent(root: &Path, rel: &str, create: bool) -> anyhow::Result<(OwnedFd, Path
     Ok((d, rel.file_name().context("no name")?.into()))
 }
 
+/// Copied between two questions whether to go on.
+const PART: u64 = 16 << 20;
+
 /// Outputs written beside their places in the workspace. Dropped, they are
 /// removed and every place is as it was (directories made for them stay).
 pub struct Staged(Vec<(OwnedFd, String, PathBuf)>);
 
 /// Write `outputs` beside their places in the workspace `ws`. `from` holds
 /// them as files named by their position, executable or not. One that cannot
-/// be written leaves none.
-pub fn stage_outputs(from: &Path, ws: &Path, outputs: &[String]) -> anyhow::Result<Staged> {
+/// be written leaves none, and so does `go_on` when it says no: it is asked
+/// again as the copying goes on.
+pub fn stage_outputs(from: &Path, ws: &Path, outputs: &[String], go_on: &dyn Fn() -> bool) -> anyhow::Result<Staged> {
     let mut staged = Staged(vec![]);
     for (i, rel) in outputs.iter().enumerate() {
         let src = from.join(i.to_string());
@@ -197,7 +201,14 @@ pub fn stage_outputs(from: &Path, ws: &Path, outputs: &[String]) -> anyhow::Resu
         let out = openat(&dir, part.as_str(), flags, Mode::from_bits_truncate(mode as _))?;
         staged.0.push((dir, part, name));
         let mut out = File::from(out);
-        io::copy(&mut f, &mut out).with_context(|| rel.clone())?;
+        loop {
+            if !go_on() {
+                bail!("{rel}: not copied to its end");
+            }
+            if io::copy(&mut (&mut f).take(PART), &mut out).with_context(|| rel.clone())? == 0 {
+                break;
+            }
+        }
         out.sync_all()?;
     }
     Ok(staged)
@@ -226,7 +237,7 @@ impl Drop for Staged {
 
 /// [`stage_outputs`] and [`Staged::commit`] at once.
 pub fn publish(from: &Path, ws: &Path, outputs: &[String]) -> anyhow::Result<()> {
-    stage_outputs(from, ws, outputs)?.commit()
+    stage_outputs(from, ws, outputs, &|| true)?.commit()
 }
 
 /// Copy `len` bytes of `from` to the empty file `to`, leaving holes where

@@ -262,6 +262,13 @@ fn gone(session_dir: &Path) -> bool {
 /// Kill a session's supervisor, wherever it is, and wait for its machine:
 /// the supervisor's end is the machine's (see [`super::supervise`]).
 pub fn sweep(session_dir: &Path) -> Vec<i32> {
+    let killed = kill(session_dir);
+    gone(session_dir);
+    killed
+}
+
+/// Kill it without waiting for its machine (ADR-081).
+pub fn kill(session_dir: &Path) -> Vec<i32> {
     let vm = session_dir.join(DIR);
     let mut killed = vec![];
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
@@ -272,7 +279,6 @@ pub fn sweep(session_dir: &Path) -> Vec<i32> {
             killed.push(pid);
         }
     }
-    gone(session_dir);
     killed
 }
 

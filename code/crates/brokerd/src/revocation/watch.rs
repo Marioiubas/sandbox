@@ -13,8 +13,13 @@ pub(crate) enum Made {
     Scope(Scope),
     Capabilities(Vec<String>),
     /// Not a revocation: one that could not be recorded. What runs in this
-    /// scope ends, and nothing later is refused (ADR-077).
+    /// scope, or under one of these capabilities, ends, and nothing later is
+    /// refused (ADR-077).
     Stopped(Scope),
+    StoppedCapabilities(Vec<String>),
+    /// Not one either: an attempt took this fence of `(workspace, workload)`,
+    /// so older ones are superseded (ADR-068).
+    Fence(String, String, u64),
 }
 
 /// What was revoked while anything watched, oldest first. Entries no live
@@ -95,14 +100,24 @@ impl Watch {
         self.any(|m| match m {
             Made::Scope(scope) => scope.matches(s),
             Made::Capabilities(ids) => ids.iter().any(|id| held.contains(id)),
-            Made::Stopped(_) => false,
+            _ => false,
         })
     }
 
-    /// Whether a revocation that covers `s` was asked for since and could
-    /// not be recorded.
-    pub fn stopped(&self, s: &Subject) -> bool {
-        self.any(|m| matches!(m, Made::Stopped(scope) if scope.matches(s)))
+    /// Whether a revocation that covers `s`, or one of the capabilities it
+    /// `held`, was asked for since and could not be recorded.
+    pub fn stopped(&self, s: &Subject, held: &[String]) -> bool {
+        self.any(|m| match m {
+            Made::Stopped(scope) => scope.matches(s),
+            Made::StoppedCapabilities(ids) => ids.iter().any(|id| held.contains(id)),
+            _ => false,
+        })
+    }
+
+    /// Whether a newer attempt of `(ws, wl)` took the fence since from one
+    /// that has `fence`.
+    pub fn superseded(&self, ws: &str, wl: &str, fence: Option<u64>) -> bool {
+        self.any(|m| matches!(m, Made::Fence(w, l, n) if w == ws && l == wl && fence.is_none_or(|f| *n > f)))
     }
 }
 

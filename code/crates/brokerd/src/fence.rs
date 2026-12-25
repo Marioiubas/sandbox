@@ -20,6 +20,7 @@
 
 use crate::dirs::BrokerDirs;
 use crate::exec::Refusal;
+use crate::revocation::Made;
 use execspec::{ExecutionRequest, FailureReason, bounds::FENCE_HORIZON_SECS};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -115,6 +116,8 @@ pub fn claim(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> Result<bool
         keep_until: now.saturating_add(FENCE_HORIZON_SECS),
     });
     crate::state_file::store(&path(dirs), &book).map_err(unreadable)?;
+    let taken = Made::Fence(req.workspace_id.clone(), req.workload_id.clone(), fence);
+    crate::revocation::note(dirs, taken);
     Ok(true)
 }
 

@@ -111,8 +111,10 @@ pub fn own_path(proc_cgroup: &str) -> Result<String, String> {
     Ok(path.to_string())
 }
 
+pub use session::SessionCgroup;
+
 #[cfg(target_os = "linux")]
-pub use linux::{SessionCgroup, init, support};
+pub use linux::{init, support};
 
 #[cfg(not(target_os = "linux"))]
 pub fn support() -> Support {
@@ -122,22 +124,15 @@ pub fn support() -> Support {
 #[cfg(not(target_os = "linux"))]
 pub fn init() {}
 
-/// No cgroups here: [`support`] reports nothing, so no launch asks for one.
-#[cfg(not(target_os = "linux"))]
-pub struct SessionCgroup {
-    _none: (),
-}
-
+/// [`support`] reports nothing here, so no launch asks for one.
 #[cfg(not(target_os = "linux"))]
 impl SessionCgroup {
     pub fn create(_name: &str, _a: &Aggregate) -> anyhow::Result<Self> {
         anyhow::bail!("aggregate limits need Linux cgroup v2")
     }
-    pub fn kill(&self) {}
-    pub fn usage(&self) -> Usage {
-        Usage::default()
-    }
 }
+
+mod session;
 
 #[cfg(target_os = "linux")]
 mod linux;

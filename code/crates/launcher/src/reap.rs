@@ -30,6 +30,10 @@ const ROUNDS: usize = 32;
 /// process group) and every process found to belong to it. `session_dir`
 /// identifies the session's Seatbelt profile on macOS. Returns the pids
 /// signalled besides the group.
+///
+/// It sends signals and waits for nothing: the thread that ends sessions on
+/// time calls it (ADR-081). A teardown also calls [`wait_session`]. `root`
+/// must not have been waited for yet, or its number may be a stranger's.
 pub fn kill_session(root: u32, session_dir: Option<&Path>) -> Vec<i32> {
     #[cfg(target_os = "macos")]
     {
@@ -45,8 +49,29 @@ pub fn kill_session(root: u32, session_dir: Option<&Path>) -> Vec<i32> {
     {
         // SAFETY: plain kill(2) on the group the sandbox leads.
         unsafe { libc::kill(-(root as i32), libc::SIGKILL) };
-        sweep_other(session_dir)
+        kill_other(session_dir)
     }
+}
+
+/// The first, cheap part of [`kill_session`], which has to follow: from here
+/// on the sandbox's process group does nothing more. On macOS the rest looks
+/// at every process of this user, which takes its time on a busy machine, so
+/// the thread that ends sessions on time does this for all of them first.
+pub fn halt(root: u32) {
+    // Stopped and not killed on macOS: members are also found by their
+    // parents, who have to be there for that (ADR-049).
+    let how = if cfg!(target_os = "macos") { libc::SIGSTOP } else { libc::SIGKILL };
+    // SAFETY: plain kill(2) on the group the sandbox leads.
+    unsafe { libc::kill(-(root as i32), how) };
+}
+
+/// Kill what is left of a session after [`kill_session`] and wait for it, as
+/// far as this backend can tell: for its teardown.
+pub fn wait_session(session_dir: &Path) {
+    #[cfg(not(target_os = "macos"))]
+    sweep_other(Some(session_dir));
+    #[cfg(target_os = "macos")]
+    let _ = session_dir;
 }
 
 /// Stop what is left of a session whose daemon is gone, found by its
@@ -94,7 +119,26 @@ pub fn sweep_session_dir(session_dir: &Path) -> Vec<i32> {
     }
 }
 
-/// Off macOS, what [`bwraps_of`] does not look for. The gVisor prototype's processes are found by their directory.
+/// Off macOS, the prototypes' processes, found by their directory: signalled
+/// once, without waiting.
+#[cfg(not(target_os = "macos"))]
+fn kill_other(session_dir: Option<&Path>) -> Vec<i32> {
+    #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
+    {
+        session_dir.map(crate::backends::gvisor::kill).unwrap_or_default()
+    }
+    #[cfg(all(target_os = "linux", feature = "prototype-microvm"))]
+    {
+        session_dir.map(crate::backends::microvm::kill).unwrap_or_default()
+    }
+    #[cfg(not(all(target_os = "linux", any(feature = "prototype-gvisor", feature = "prototype-microvm"))))]
+    {
+        let _ = session_dir;
+        Vec::new()
+    }
+}
+
+/// The same until none is left, and what [`bwraps_of`] does not look for.
 #[cfg(not(target_os = "macos"))]
 fn sweep_other(session_dir: Option<&Path>) -> Vec<i32> {
     #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]

@@ -78,17 +78,23 @@ pub struct Staged {
 }
 
 /// Write the outputs the guest returned beside their places in the
-/// workspace: all, or an error and none.
-pub fn stage(session_dir: &Path, workspace: &Path, outputs: &[String]) -> Result<Staged, String> {
+/// workspace: all, or an error and none. Asks `go_on` as it copies, and
+/// stops with an error when that says no.
+pub fn stage(
+    session_dir: &Path,
+    workspace: &Path,
+    outputs: &[String],
+    go_on: &dyn Fn() -> bool,
+) -> Result<Staged, String> {
     #[cfg(feature = "prototype-microvm")]
     {
         let from = session_dir.join(crate::backends::microvm::DIR).join("out");
-        let staged = microvm::copy::stage_outputs(&from, workspace, outputs).map_err(|e| format!("{e:#}"))?;
+        let staged = microvm::copy::stage_outputs(&from, workspace, outputs, go_on).map_err(|e| format!("{e:#}"))?;
         Ok(Staged { returned: (0..outputs.len()).map(|i| from.join(i.to_string())).collect(), staged })
     }
     #[cfg(not(feature = "prototype-microvm"))]
     {
-        let _ = (session_dir, workspace, outputs);
+        let _ = (session_dir, workspace, outputs, go_on);
         Err("this build runs in the workspace itself".into())
     }
 }
@@ -106,5 +112,5 @@ impl Staged {
 
 /// [`stage`] and [`Staged::commit`] at once.
 pub fn publish(session_dir: &Path, workspace: &Path, outputs: &[String]) -> Result<(), String> {
-    stage(session_dir, workspace, outputs)?.commit()
+    stage(session_dir, workspace, outputs, &|| true)?.commit()
 }

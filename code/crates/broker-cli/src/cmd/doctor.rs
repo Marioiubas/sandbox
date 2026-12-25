@@ -109,13 +109,27 @@ fn doctor_inner() -> anyhow::Result<i32> {
 /// unreadable refuses every `broker exec`: fail closed, so say so.
 fn lifecycle_records(dirs: &brokerd::dirs::BrokerDirs) {
     let now = brokerd::exec::now();
-    match brokerd::revocation::status(dirs, now) {
-        Ok(n) => println!("revocations: {n} in force"),
-        Err(e) => println!("revocations: UNREADABLE, every `broker exec` is refused: {e}"),
-    }
+    let asked = ctl::call(dirs, "daemon.status", serde_json::Value::Null).ok().and_then(|r| r.result);
+    println!("revocations: {}", revocations(asked.as_ref(), brokerd::revocation::status(dirs, now)));
     match brokerd::fence::status(dirs, now) {
         Ok(n) => println!("fences: held for {n} workload(s)"),
         Err(e) => println!("fences: UNREADABLE, every `broker exec` is refused: {e}"),
+    }
+}
+
+/// How many sessions, workloads and attempts are revoked. A revocation can be
+/// on the audit record and not in the file yet (ADR-076): a running brokerd
+/// knows those, the file alone gives a lower bound.
+fn revocations(brokerd: Option<&serde_json::Value>, file: Result<usize, String>) -> String {
+    let of = "sessions, workloads and attempts; not capabilities";
+    match (brokerd.map(|r| r.get("revocations").and_then(|n| n.as_u64())), file) {
+        (_, Err(e)) => format!("UNREADABLE, every `broker exec` is refused: {e}"),
+        (Some(Some(n)), Ok(_)) => format!("{n} in force ({of})"),
+        (Some(None), Ok(n)) => format!("at least {n} in force ({of}); the running brokerd does not say how many"),
+        (None, Ok(n)) => format!(
+            "at least {n} in force ({of}); brokerd is not running, and when it starts it adds any that the audit \
+             record has and its file does not"
+        ),
     }
 }
 
@@ -183,3 +197,20 @@ const PROTOCOLS: &[(&str, &str)] = &[
     ("WebSocket on terminated hosts", "refused"),
     ("SOCKS4, SOCKS5 BIND/UDP", "refused"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::revocations;
+    use serde_json::json;
+
+    /// Never fewer than are in force without saying that there may be more.
+    #[test]
+    fn a_count_that_may_be_too_low_says_so() {
+        let said = |asked: Option<serde_json::Value>, file| revocations(asked.as_ref(), file);
+        assert!(said(Some(json!({"revocations": 2})), Ok(0)).starts_with("2 in force"), "brokerd knows better");
+        assert!(said(Some(json!({"revocations": null})), Ok(1)).starts_with("at least 1 "));
+        assert!(said(Some(json!({"sessions": 0})), Ok(1)).starts_with("at least 1 "), "an older brokerd");
+        assert!(said(None, Ok(0)).starts_with("at least 0 "));
+        assert!(said(None, Err("broken".into())).starts_with("UNREADABLE"));
+    }
+}

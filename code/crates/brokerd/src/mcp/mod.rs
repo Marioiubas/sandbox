@@ -18,7 +18,7 @@ use crate::dirs::BrokerDirs;
 use crate::labels::LabelOwner;
 use crate::pipeline::{Outcome, PipelineCtx};
 use crate::proto::Exited;
-use crate::session::{Daemon, McpStartError};
+use crate::session::{Daemon, McpStartError, Serves};
 use audit::{Dest, Reason, RequestId};
 use command::{Gate, Refusal};
 use netguard::CanonicalHost;
@@ -32,6 +32,9 @@ use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 /// DNS or the network.
 pub const RESERVED_SUFFIX: &str = ".mcp.broker.internal";
 pub const PORT: u16 = 1;
+/// No more is read from either side while the server has this much left to
+/// read: two frames of the largest size.
+const AHEAD: usize = 2 * mcpguard::frame::MAX_FRAME;
 
 /// Per agent session: the daemon (to start servers) and the user policy
 /// that defines them.
@@ -42,6 +45,8 @@ pub struct McpCtx {
     /// The agent session's filesystem policy: a server whose command names
     /// a path writable in it is never started (ADR-047).
     pub agent_fs: Arc<launcher::fs_compile::CompiledFsPolicy>,
+    /// The agent session: its servers do not outlive its authority.
+    pub session: Arc<crate::enforcer::Session>,
 }
 
 /// The server a reserved host names, if it is one and it is defined.
@@ -81,10 +86,22 @@ where
         agent_fs: m.agent_fs.clone(),
         approved: approved.as_ref().map(|a| a.command.clone()).filter(|c| !c.is_null()),
     };
-    let started = match m.daemon.upgrade() {
+    // A newer attempt of the workload starts only when its older ones have no
+    // server left either (ADR-068): it waits for this, or this sees its fence.
+    let _slot = m
+        .daemon
+        .upgrade()
+        .zip(m.session.exec())
+        .map(|(d, r)| d.workloads.enter(&r.workspace_id, &r.workload_id, &format!("mcp:{rid}")));
+    let started = match m.daemon.upgrade().filter(|_| m.session.over().is_none()) {
         // The server's session carries this agent session's labels (ADR-038).
-        Some(d) => d.start_mcp_server(&name, &cfg, &m.user, LabelOwner::of(&ctx), gate).await.map(|p| (d, p)),
-        None => Err(McpStartError::Failed("the daemon is shutting down".into())),
+        Some(d) => crate::aside::slowly(|| {
+            let serves = Serves { labels: LabelOwner::of(&ctx), session: m.session.clone() };
+            let started = d.start_mcp_server(&name, &cfg, &m.user, serves, gate);
+            tokio::runtime::Handle::current().block_on(started)
+        })
+        .map(|p| (d, p)),
+        None => Err(McpStartError::Failed("the agent session or the daemon is ending".into())),
     };
     let mut server = None;
     let mut refused_early: Vec<String> = Vec::new();
@@ -125,12 +142,11 @@ where
                             serde_json::Value::Null,
                         ),
                     };
-                    let child = p.running.take_child();
-                    server = Some((w, r, d, p.running, child, p.workdir));
+                    server = Some((w, r, d, p.running, p.workdir));
                     (pin, init, sid)
                 }
                 _ => {
-                    p.running.teardown(&d, &Exited { code: None, signal: None });
+                    crate::aside::slowly(|| p.running.teardown(&d, &Exited { code: None, signal: None }));
                     let _ = std::fs::remove_dir_all(&p.workdir);
                     (Pin::Failed("the server's stdio could not be attached".into()), serde_json::Value::Null, sid)
                 }
@@ -146,26 +162,32 @@ where
     let mut frames = 0u64;
     let mut agent_open = true;
     let mut drain_until = None;
+    // What the server has not read yet. A server that does not read keeps
+    // nothing else waiting: not the end of the agent's side, nor the timer
+    // that starts then (ADR-081).
+    let mut unread: Vec<u8> = Vec::new();
     loop {
-        if !agent_open && relay.pending.is_empty() {
+        if !agent_open && relay.pending.is_empty() && unread.is_empty() {
             break;
         }
+        let room = unread.len() < AHEAD;
+        let (to_server, mut from_server) = match server.as_mut() {
+            Some((w, r, ..)) => (Some(w), Some(r)),
+            None => (None, None),
+        };
         let sleep =
             tokio::time::sleep_until(drain_until.unwrap_or_else(|| tokio::time::Instant::now() + relay::drain()));
         tokio::select! {
-            line = agent_r.next(), if agent_open => match line {
+            line = agent_r.next(), if agent_open && room => match line {
                 Ok(Some(Some(b))) => {
                     frames += 1;
                     let (reply, fwd) = relay.on_agent(&b);
                     if let Some(r) = reply && send(&mut agent_w, &r).await.is_err() { break; }
                     if let Some(f) = fwd {
-                        let sent = match server.as_mut() {
-                            Some((w, ..)) => send(w, &f).await.is_ok(),
-                            None => false,
-                        };
-                        if !sent {
+                        if server.is_none() {
                             break;
                         }
+                        unread.extend(relay::line(&f));
                     }
                 }
                 Ok(Some(None)) => {
@@ -177,16 +199,25 @@ where
                     drain_until = Some(tokio::time::Instant::now() + relay::drain());
                 }
             },
-            line = async {
-                match server.as_mut() {
-                    Some((_, r, ..)) => r.next().await,
+            n = async {
+                match to_server {
+                    Some(w) => tokio::io::AsyncWriteExt::write(w, &unread).await,
                     None => std::future::pending().await,
                 }
-            } => match line {
+            }, if !unread.is_empty() => match n {
+                Ok(n) if n > 0 => { unread.drain(..n); }
+                _ => break,
+            },
+            line = async {
+                match from_server.as_mut() {
+                    Some(r) => r.next().await,
+                    None => std::future::pending().await,
+                }
+            }, if room => match line {
                 Ok(Some(Some(b))) => {
                     let (to_agent, to_server) = relay.on_server(&b);
                     if let Some(a) = to_agent && send(&mut agent_w, &a).await.is_err() { break; }
-                    if let (Some(s), Some((w, ..))) = (to_server, server.as_mut()) && send(w, &s).await.is_err() { break; }
+                    unread.extend(to_server.iter().flat_map(relay::line));
                 }
                 Ok(Some(None)) => {}
                 Ok(None) | Err(_) => break,
@@ -196,12 +227,12 @@ where
     }
     use tokio::io::AsyncWriteExt;
     let _ = agent_w.shutdown().await;
-    if let Some((w, r, d, running, child, workdir)) = server {
+    if let Some((w, r, d, running, workdir)) = server {
         drop((w, r));
-        running.teardown(&d, &Exited { code: None, signal: Some(9) });
-        if let Some(mut c) = child {
-            let _ = tokio::task::spawn_blocking(move || c.wait()).await;
-        }
+        // Its own terms or its agent session's ended it: it was killed, and
+        // that ended the loop above.
+        let why = running.guard.cause().map(|c| c.why());
+        crate::aside::slowly(|| running.end(&d, &Exited { code: None, signal: Some(9) }, why));
         let _ = std::fs::remove_dir_all(workdir);
     }
     Outcome::Terminated { request_id: rid, requests: frames }

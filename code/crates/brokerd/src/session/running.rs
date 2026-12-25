@@ -104,13 +104,33 @@ impl Daemon {
     }
 
     /// Kill the processes of every running session; each session's own
-    /// task then tears it down and writes `session.stop`.
+    /// task then tears it down and writes `session.stop`. The table is held
+    /// meanwhile: a session leaves it before its process is waited for, so
+    /// every number in it is still that session's (ADR-081).
     pub fn kill_all_sessions(&self) {
-        let running: Vec<(u32, std::path::PathBuf)> =
-            self.sessions.lock().map(|s| s.values().cloned().collect()).unwrap_or_default();
-        for (pid, dir) in running {
-            launcher::reap::kill_session(pid, Some(&dir));
+        let running = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        for (pid, dir) in running.values() {
+            launcher::reap::kill_session(*pid, Some(dir));
         }
+    }
+
+    /// The daemon ends: nothing more is read for anybody (ADR-082).
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+}
+
+/// Kill every process of the session whose sandbox root is `pid`, which was
+/// not waited for yet. Waits for nothing: the enforcing thread calls it.
+pub(super) fn kill(pid: u32, session_dir: &std::path::Path, cgroup: Option<&launcher::cgroup::SessionCgroup>) {
+    launcher::reap::kill_session(pid, Some(session_dir));
+    // Everything in the session's cgroup, wherever it forked to.
+    if let Some(c) = cgroup {
+        c.kill();
     }
 }
 
@@ -135,10 +155,16 @@ impl Running {
 
     /// Kill every process of the session now (see [`launcher::reap`]).
     pub fn kill_all(&self) {
-        launcher::reap::kill_session(self.pid, Some(&self.session_dir));
-        // Everything in the session's cgroup, wherever it forked to.
-        if let Some(c) = &self.cgroup {
-            c.kill();
+        kill(self.pid, &self.session_dir, self.cgroup.as_deref());
+    }
+
+    /// The same, and wait until none is left, as far as that can be known and
+    /// for a few seconds at most (ADR-049).
+    pub fn kill_and_wait(&self) {
+        self.kill_all();
+        launcher::reap::wait_session(&self.session_dir);
+        if self.cgroup.as_ref().is_some_and(|c| !c.kill_and_wait()) {
+            eprintln!("brokerd: session {}: a killed process is still there", self.id.as_str());
         }
     }
 
@@ -164,21 +190,30 @@ impl Running {
         self.child.take()
     }
 
+    /// The number to wait for its process by, which stays here until the end
+    /// of its teardown (ADR-081).
+    pub fn child_pid(&self) -> u32 {
+        self.child.as_ref().map_or(self.pid, |c| c.id())
+    }
+
     /// End a session that is not a `broker exec` attempt.
     pub fn teardown(self, daemon: &Daemon, exited: &Exited) {
         self.end(daemon, exited, None);
     }
 
     /// The same, with `why` the broker ended it on its row.
-    pub fn end(self, daemon: &Daemon, exited: &Exited, why: Option<&'static str>) {
+    pub fn end(mut self, daemon: &Daemon, exited: &Exited, why: Option<&'static str>) {
         self.finish(daemon, exited, || ((), why.map(|w| ("ended", w.into()))));
+        self.let_go();
     }
 
     /// Kill everything left in the session, remove its directories, and
     /// write `session.stop`. `how` gives the row what it says of the end,
-    /// right before it is written, and what to hold meanwhile (ADR-076). Returns whether the row is on record, and that.
+    /// right before it is written, and what to hold meanwhile (ADR-076). Returns
+    /// whether the row is on record, and that. [`let_go`](Self::let_go) has to
+    /// follow, once nothing is held any more.
     pub fn finish<G>(
-        mut self,
+        &mut self,
         daemon: &Daemon,
         exited: &Exited,
         how: impl FnOnce() -> (G, Option<(&'static str, serde_json::Value)>),
@@ -187,7 +222,7 @@ impl Running {
         // The group the sandbox leads, and on macOS every process that left
         // it (setsid) yet runs under this session's profile or descends
         // from a member: stopped first, then killed.
-        self.kill_all();
+        self.kill_and_wait();
         for p in &self.placeholders {
             launcher::placeholders::release(p);
         }
@@ -204,6 +239,8 @@ impl Running {
         if let Ok(mut s) = daemon.sessions.lock() {
             s.remove(self.id.as_str());
         }
+        // Nobody sends it a signal after this (ADR-081).
+        self.guard.disarm();
         daemon.approvals.unregister(self.id.as_str());
         if let Some(c) = self.collector.take() {
             c.stop();
@@ -232,6 +269,15 @@ impl Running {
             );
         }
         (row.is_ok(), held)
+    }
+
+    /// The last of it, after [`finish`](Self::finish): only now may its
+    /// process's number become another one's (ADR-081). This and its cgroup,
+    /// which is dropped here, may wait for a killed process.
+    pub fn let_go(mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.wait();
+        }
     }
 }
 
@@ -366,6 +412,11 @@ mod review_tests {
             cgroup: None,
             workload_slot: None,
             lease: None,
+            guard: {
+                let watch = crate::revocation::watch(&daemon.dirs);
+                let terms = crate::enforcer::Terms::new(watch, id.as_str(), None, vec![], daemon.leases.clone());
+                daemon.enforcer.guard(terms).unwrap()
+            },
         };
         let mut child = running.take_child().unwrap();
         running.teardown(&daemon, &Exited::default());

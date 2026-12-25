@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/sandbox, invariant/i9, invariant/i2, m
 status: built
 confidence: medium
 created: 2026-10-09
-updated: 2026-12-20
+updated: 2026-12-25
 summary: "On macOS a sandboxed process can leave the session's process group with `setsid()` and outlive the session. Teardown now finds the session's processes two ways: by the session's own Seatbelt profile (a per-session marker only that profile may read, checked with `sandbox_check`) and by ancestry. It stops them all before it kills any, so nothing of the session runs after `session.stop` is on the record."
 related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[Seatbelt]]", "[[Request and Session Lifecycle]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Trust Boundaries]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]"]
 sources: []
@@ -95,3 +95,4 @@ Upholds I9 (nothing of a session acts after its record is closed) and TB2 ([[Tru
 
   Tests as above.
 - 2026-12-20: ADR-063 reuses this method without the process group: `launcher::reap::sweep_session_dir` finds a session left by a dead daemon by its profile directory alone, from the CLI and from a starting daemon.
+- 2026-12-25: [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]: the kill itself no longer waits; the teardown does. The session's own process is now waited for only after the last kill, so its number cannot belong to a stranger by then.

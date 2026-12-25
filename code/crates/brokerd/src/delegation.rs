@@ -259,8 +259,9 @@ pub fn delegate(
 }
 
 /// Revoke a capability and everything delegated from it; returns the IDs
-/// revoked. An error means that it is not on record and changes nothing;
-/// once on record it holds. Sessions running under any of them are ended by their owners.
+/// revoked. An error means that it is not on record and no later start is
+/// refused; once on record it holds. If the audit log cannot be written, what
+/// runs under any of them is stopped all the same (ADR-077).
 pub fn revoke(dirs: &BrokerDirs, rec: &dyn Recorder, id: &str, by: &str, now: i64) -> Result<Vec<String>, String> {
     let _revoking = crate::revocation::revoking();
     let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -268,7 +269,11 @@ pub fn revoke(dirs: &BrokerDirs, rec: &dyn Recorder, id: &str, by: &str, now: i6
     let c = book.capabilities.iter().find(|c| c.id == id).cloned().ok_or_else(|| format!("no capability {id}"))?;
     let ids: Vec<String> =
         book.capabilities.iter().filter(|x| x.id == id || x.chain.contains(&c.id)).map(|x| x.id.clone()).collect();
-    record(rec, EventKind::CapabilityRevoked, &c, serde_json::json!({ "revoked": ids, "by": by }))?;
+    if let Err(e) = record(rec, EventKind::CapabilityRevoked, &c, serde_json::json!({ "revoked": ids, "by": by })) {
+        eprintln!("brokerd: a capability's revocation could not be recorded ({e}); stopping what runs under it");
+        note(dirs, Made::StoppedCapabilities(ids));
+        return Err(format!("{e}; {}", crate::revocation::NOT_RECORDED));
+    }
     for i in &ids {
         if !book.revoked.contains(i) {
             book.revoked.push(i.clone());
@@ -318,10 +323,9 @@ pub fn rpc(d: &crate::session::Daemon, method: &str, params: &serde_json::Value)
             Ok(serde_json::to_value(delegate(&d.dirs, rec, &id("parent")?, &att()?, now)?).expect("serialises"))
         }
         "capability.revoke" => {
-            let ids = revoke(&d.dirs, rec, &id("capability")?, &user, now)?;
-            // Sessions under any of them end now (they check on this signal).
-            d.revocations.send_modify(|n| *n += 1);
-            Ok(serde_json::json!({ "revoked": ids }))
+            let ids = revoke(&d.dirs, rec, &id("capability")?, &user, now);
+            crate::revocation::tell(d, &ids);
+            Ok(serde_json::json!({ "revoked": ids? }))
         }
         _ => list(&d.dirs, now),
     }

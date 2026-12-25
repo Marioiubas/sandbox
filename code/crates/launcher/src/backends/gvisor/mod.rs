@@ -73,4 +73,4 @@ impl SandboxBackend for GvisorBackend {
 #[cfg(target_os = "linux")]
 mod launch;
 #[cfg(target_os = "linux")]
-pub use launch::{signal, sweep};
+pub use launch::{kill, signal, sweep};

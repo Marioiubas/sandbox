@@ -235,3 +235,35 @@ fn d3_d4_pinned_server_is_approved_confined_and_revoked_on_change() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("[mcp] is not allowed in repository policy"));
     f.h.verify_audit().unwrap();
 }
+
+/// The server's session is revoked by its id: the server ends, on the
+/// record, and the agent's session goes on without it.
+#[test]
+fn a_revoked_server_session_ends_and_its_agent_goes_on() {
+    let f = setup();
+    let stub = format!("{} mcp connect gh", f.h.bins.broker.display());
+    // The stub's input stays open, so only the server's end can end it.
+    let mut agent =
+        f.h.spawn_sh(&format!("mkfifo in; {stub} < in > /dev/null & exec 3> in; wait $!; echo on > went-on"));
+    let until = |what: &str, ok: &mut dyn FnMut() -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !ok() {
+            assert!(std::time::Instant::now() < deadline, "not in time: {what}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let connected = || f.h.events().into_iter().find(|e| e.reason == Some(Reason::McpManifestUnapproved));
+    until("the server is up", &mut || connected().is_some());
+    let agents = connected().unwrap().session.unwrap();
+    let starts = f.h.events().into_iter().filter(|e| e.kind == EventKind::SessionStart);
+    let server = starts.filter_map(|e| e.session).find(|s| *s != agents).expect("the server's own session");
+    let (code, out) = f.broker(&["revoke", "--session", server.as_str()]);
+    assert_eq!(code, 0, "{out}");
+    let stopped = |s: &audit::SessionId| {
+        f.h.events().iter().any(|e| e.kind == EventKind::SessionStop && e.session.as_ref() == Some(s))
+    };
+    until("the server's session ends", &mut || stopped(&server));
+    until("the agent goes on", &mut || f.h.repo.path().join("went-on").exists());
+    until("the agent ends", &mut || agent.try_wait().unwrap().is_some());
+    f.h.verify_audit().unwrap();
+}
