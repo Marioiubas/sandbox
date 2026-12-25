@@ -51,11 +51,11 @@ impl Daemon {
             extra_write.push(expand_home(w, home));
         }
         // What is a tenant's, and not this session's (ADR-085).
-        let of_tenant = params.execution.is_some() && !user_policy.tenant.is_empty();
         let shared_tmp = session_tmp.parent().unwrap_or(session_tmp);
         let server = profile.name.strip_prefix("mcp:");
-        let hidden = crate::tenants::hidden(user_policy, params.execution.is_some(), server, &extra_write, shared_tmp)?;
-        let platform_tmp = platform_tmp.filter(|_| !of_tenant);
+        let closed = crate::tenants::closed(user_policy, params.execution.is_some(), server);
+        let hidden = crate::tenants::hidden(user_policy, closed, server, &extra_write, shared_tmp)?;
+        let platform_tmp = platform_tmp.filter(|_| !closed);
         let path_var = params.env.get("PATH").cloned();
         let nested_git = (repo_root(cwd), launcher::fs_compile::nested_git(&repo_root(cwd)));
         let fs = launcher::fs_compile::compile(&FsInputs {
@@ -79,6 +79,10 @@ impl Daemon {
             create_only,
             hidden,
         })?;
+        // The directory that was admitted, not one it was replaced with.
+        if !launcher::fs_compile::is_itself(cwd) || !fs.writable.contains(&nested_git.0) {
+            return Err(format!("{} was replaced while the session started", cwd.display()).into());
+        }
 
         let faults = launcher::injected_faults();
         if faults.iter().any(|f| f == "proxy") {

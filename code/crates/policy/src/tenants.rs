@@ -160,6 +160,10 @@ pub fn validate(p: &PolicyFile) -> Result<(), String> {
                 if root.starts_with(w) || (w.starts_with(root) && !theirs) {
                     return Err(format!("mcp.{server}: writable {} reaches into tenant {name}'s root", w.display()));
                 }
+                // Anywhere else every session could read it.
+                if theirs && !w.starts_with(root) {
+                    return Err(format!("mcp.{server}: writable {} must lie in tenant {name}'s root", w.display()));
+                }
             }
         }
     }
@@ -241,6 +245,7 @@ mod tests {
                 "[tenant.b]\nworkspaces = [\"b\"]\nroot = \"/srv/a/notes/b\"\nmcp_servers = [\"notes\"]\n".into(),
                 "reaches into",
             ),
+            ("[tenant.b]\nworkspaces = [\"b\"]\nroot = \"/srv/b\"\nmcp_servers = [\"notes\"]\n".into(), "must lie in"),
             (
                 "[filesystem]\nwrite = [\"/srv\"]\n[tenant.b]\nworkspaces = [\"b\"]\nroot = \"/srv/b\"\n".into(),
                 "reaches into",

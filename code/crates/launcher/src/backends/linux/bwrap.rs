@@ -54,20 +54,6 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
         push(&mut a, &[&"--tmpfs", &rt]);
         remount.push(rt.to_path_buf());
     }
-    // Secrets and broker state: masked (dirs get an empty tmpfs, files /dev/null).
-    for p in &i.fs.deny_read {
-        if p.starts_with("/tmp") || i.runtime_dir.is_some_and(|rt| p.starts_with(rt)) {
-            continue;
-        }
-        match (i.exists)(p) {
-            Some(true) => {
-                push(&mut a, &[&"--tmpfs", p]);
-                remount.push(p.clone());
-            }
-            Some(false) => push(&mut a, &[&"--ro-bind", &"/dev/null", p]),
-            None => {}
-        }
-    }
     // Somebody else's directories (ADR-085): empty, but for this session's
     // writable roots, bound back in below.
     for p in &i.fs.hidden {
@@ -75,6 +61,25 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
         if !covered && (i.exists)(p) == Some(true) {
             push(&mut a, &[&"--tmpfs", p]);
             remount.push(p.clone());
+        }
+    }
+    // Secrets and broker state: masked (dirs get an empty tmpfs, files
+    // /dev/null). Those inside a writable root once that is bound, or the
+    // bind would show them again; those in a hidden directory are gone.
+    let mask = |a: &mut Vec<OsString>, remount: &mut Vec<PathBuf>, p: &PathBuf| match (i.exists)(p) {
+        Some(true) => {
+            push(a, &[&"--tmpfs", p]);
+            remount.push(p.clone());
+        }
+        Some(false) => push(a, &[&"--ro-bind", &"/dev/null", p]),
+        None => {}
+    };
+    let (inside, outside): (Vec<_>, Vec<_>) =
+        i.fs.deny_read.iter().partition(|p| i.fs.writable.iter().any(|w| p.starts_with(w)));
+    for p in outside {
+        let covered = p.starts_with("/tmp") || i.runtime_dir.is_some_and(|rt| p.starts_with(rt));
+        if !covered && !i.fs.hidden.iter().any(|h| p.starts_with(h)) {
+            mask(&mut a, &mut remount, p);
         }
     }
     // Writable roots, then the protected names inside them read-only again.
@@ -96,6 +101,9 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
         for m in i.fs.missing_protected.iter().filter(|m| m.starts_with(w) && !i.fs.deny_write.contains(m)) {
             push(&mut a, &[&"--ro-bind", m, m]);
         }
+    }
+    for p in inside {
+        mask(&mut a, &mut remount, p);
     }
     // Shared add-only state: on Linux the session gets a private, empty
     // directory there instead (ADR-046).
@@ -233,6 +241,7 @@ mod tests {
         let fs = CompiledFsPolicy {
             writable: vec!["/srv/a/ws1".into()],
             hidden: vec!["/srv/a".into(), "/srv/b".into(), "/srv/later".into(), "/tmp/c".into()],
+            deny_read: vec!["/srv/a/ws1/keys".into(), "/srv/b/keys".into(), "/home/.ssh".into()],
             ..Default::default()
         };
         let exists = |p: &Path| (!p.ends_with("later") && !p.ends_with(".git")).then_some(true);
@@ -250,6 +259,8 @@ mod tests {
         let at = |w: &[&str]| s.windows(w.len()).position(|x| x == w).unwrap_or_else(|| panic!("{w:?} in {s:?}"));
         let bind = at(&["--bind", "/srv/a/ws1", "/srv/a/ws1"]);
         assert!(at(&["--tmpfs", "/srv/a"]) < bind && at(&["--tmpfs", "/srv/b"]) < bind);
+        assert!(at(&["--tmpfs", "/srv/a/ws1/keys"]) > bind && at(&["--tmpfs", "/home/.ssh"]) < bind);
+        assert!(!s.contains(&"/srv/b/keys"), "gone with the directory it is in, and no mount of its own");
         assert!(at(&["--remount-ro", "/srv/a"]) > bind, "nothing is written beside the workspace");
         assert!(
             !s.contains(&"/tmp/c") && !s.contains(&"/srv/later"),

@@ -10,7 +10,7 @@ impl Fx {
     fn new() -> Fx {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().canonicalize().unwrap();
-        for s in ["a/ws1", "a/ws2", "b/ws", "out", "tmp"] {
+        for s in ["a/ws1", "a/ws2", "a/notes", "b/ws", "out", "tmp"] {
             std::fs::create_dir_all(root.join(s)).unwrap();
         }
         for s in ["a", "b"] {
@@ -122,18 +122,43 @@ fn everybody_elses_directories_are_hidden() {
     let p = f.policy();
     let tmp = f.p("tmp");
     let both = [f.p("a"), f.p("b")];
-    assert_eq!(hidden(&p, false, None, &[], &tmp).unwrap(), both);
+    let run = hidden(&p, false, None, &[], &tmp).unwrap();
+    assert!(run.starts_with(&both));
+    assert_eq!(run.contains(&tmp), cfg!(target_os = "linux") && !tmp.starts_with("/tmp"));
+    assert!(closed(&p, true, None) && closed(&p, false, Some("plain")) && !closed(&p, false, None));
+    assert!(!closed(&PolicyFile::default(), true, Some("plain")));
     let exec = hidden(&p, true, None, &[], &tmp).unwrap();
     assert!(exec.starts_with(&both));
     assert_eq!(exec.contains(&tmp), !(cfg!(target_os = "linux") && tmp.starts_with("/tmp")));
     assert_eq!(hidden(&PolicyFile::default(), true, None, &[], &tmp).unwrap(), Vec::<PathBuf>::new());
     // Only the tenant's own server may write in its root, by any name of it.
-    std::fs::create_dir(f.p("a/notes")).unwrap();
     symlink(f.p("a/notes"), f.p("out/n")).unwrap();
     for w in [f.p("a/notes"), f.p("out/n")] {
-        assert_eq!(hidden(&p, false, Some("notes"), std::slice::from_ref(&w), &tmp).unwrap(), both);
+        assert!(hidden(&p, false, Some("notes"), std::slice::from_ref(&w), &tmp).unwrap().starts_with(&both));
         for s in [None, Some("plain")] {
             assert!(hidden(&p, false, s, std::slice::from_ref(&w), &tmp).is_err(), "{s:?} {w:?}");
         }
     }
+}
+
+#[test]
+fn a_missing_root_or_a_server_elsewhere_stops_everybody() {
+    let f = Fx::new();
+    let p = f.policy();
+    let all = |why: &str| {
+        let e = [
+            admit(&p, &req("a-1"), &f.p("a/ws1")).unwrap_err().message,
+            hidden(&p, false, None, &[], &f.p("tmp")).unwrap_err(),
+            local(p.clone(), &f.p("out")).unwrap_err(),
+        ];
+        assert!(e.iter().all(|e| e.contains(why)), "{e:?}");
+    };
+    // The text says the server's files are in tenant a's root; a link does not.
+    std::fs::remove_dir(f.p("a/notes")).unwrap();
+    symlink(f.p("b/ws"), f.p("a/notes")).unwrap();
+    all("not where");
+    std::fs::remove_file(f.p("a/notes")).unwrap();
+    admit(&p, &req("a-1"), &f.p("a/ws1")).unwrap();
+    std::fs::remove_dir_all(f.p("b")).unwrap();
+    all("not a directory");
 }

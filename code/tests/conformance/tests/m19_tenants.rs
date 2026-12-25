@@ -26,6 +26,7 @@ impl Host {
         for s in ["a", "a/ws1", "a/ws2", "b", "b/ws"] {
             std::fs::DirBuilder::new().mode(0o700).create(base.join(s)).unwrap();
             std::fs::write(base.join(s).join("secret"), format!("{SECRET} {s}\n")).unwrap();
+            std::fs::copy(&conformance::bins().broker, base.join(s).join("tool")).unwrap();
         }
         Host { _d: d, base }
     }
@@ -75,6 +76,7 @@ fn look(targets: &[(&str, PathBuf)], own: &str) -> String {
         s += &format!("ln -s '{p}' l; grep -q {SECRET} l && echo {name}-symlink >> found; rm -f l\n");
         s += &format!("ln '{p}' h; grep -q {SECRET} h && echo {name}-link >> found; rm -f h\n");
         s += &format!("echo x > '{p}.new' && echo {name}-write >> found\n");
+        s += &format!("'{dir}tool' --version | grep -q broker && echo {name}-exec >> found\n");
         if cfg!(target_os = "macos") {
             s += &format!("grep -q {SECRET} '/System/Volumes/Data{p}' && echo {name}-volume >> found\n");
             s += &format!("cp -c '{p}' c; grep -q {SECRET} c && echo {name}-clone >> found; rm -f c\n");
@@ -168,7 +170,7 @@ fn without_tenants_the_same_ways_are_open() {
     }
     let host = Host::new();
     let (b, a2, run, _h) = seen(&host, "version = 1\n");
-    for w in ["ws1-read", "ws1-list", "ws1-symlink", "roota-read", "own"] {
+    for w in ["ws1-read", "ws1-list", "ws1-symlink", "ws1-exec", "roota-read", "own"] {
         assert!(b.iter().any(|x| x == w), "{w}: {b:?}");
     }
     assert!(a2.iter().any(|x| x == "wsb-read") && run.iter().any(|x| x == "wsb-read"), "{a2:?} {run:?}");
@@ -181,7 +183,9 @@ fn a_request_outside_its_tenant_runs_nothing() {
     let (ws1, wsb) = (host.p("a/ws1"), host.p("b/ws"));
     let touch = ["sh", "-c", "touch ran"];
     std::os::unix::fs::symlink("/bin/sh", ws1.join("mine")).unwrap();
-    std::fs::copy("/bin/sh", host.p("b/ws/tool")).unwrap();
+    let interpreted = ws1.join("interpreted");
+    std::fs::write(&interpreted, format!("#!{}\n", wsb.join("tool").display())).unwrap();
+    std::fs::set_permissions(&interpreted, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink(wsb.join("tool"), ws1.join("theirs")).unwrap();
     let cases: Vec<(&str, Value)> = vec![
         ("nobody", request(&h, "c", &ws1, &touch)),
@@ -194,6 +198,7 @@ fn a_request_outside_its_tenant_runs_nothing() {
             r
         }),
         ("program", request(&h, "a-1", &ws1, &["./theirs", "-c", "touch ran"])),
+        ("interpreter", request(&h, "a-1", &ws1, &["./interpreted"])),
     ];
     let n0 = h.events().iter().filter(|e| e.kind == EventKind::LaunchRefused).count();
     let n = cases.len();
@@ -215,4 +220,72 @@ fn a_request_outside_its_tenant_runs_nothing() {
     let caps = h.broker(&["capabilities", "--json"]);
     let caps: execspec::Capabilities = serde_json::from_str(caps.stdout.trim()).unwrap();
     assert!(caps.features.iter().any(|f| f == execspec::features::TENANTS));
+}
+
+/// The workspace cannot be replaced by a link to somebody else's, so no
+/// output is theirs and nobody is led there later.
+#[test]
+fn a_workspace_cannot_be_replaced() {
+    let host = Host::new();
+    let h = Harness::new(&host.config());
+    let (ws1, wsb) = (host.p("a/ws1"), host.p("b/ws"));
+    let swap = format!(
+        "mv \"$PWD\" \"$TMPDIR/away\"; mv '{0}' '{0}.away'; ln -s '{1}' '{0}'; rmdir \"$TMPDIR\"; exit 0",
+        ws1.display(),
+        wsb.display()
+    );
+    let mut r = request(&h, "a-1", &ws1, &["sh", "-c", &swap]);
+    r["outputs"] = json!([{"path": "secret"}]);
+    let r = exec(&h, "swap", &r);
+    assert_eq!(r.state, State::Succeeded, "{r:?}");
+    assert!(std::fs::symlink_metadata(&ws1).unwrap().is_dir() && !host.p("a/ws1.away").exists());
+    let of = |p: &Path| {
+        use sha2::Digest;
+        let d = sha2::Sha256::digest(std::fs::read(p.join("secret")).unwrap());
+        d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    assert_eq!(r.outputs[0].sha256, of(&ws1));
+    assert_ne!(r.outputs[0].sha256, of(&wsb));
+}
+
+/// A tenant's MCP server keeps its files in the tenant's root. It sees
+/// those, and neither the workspace it serves nor anybody else's.
+#[test]
+fn a_tenants_server_sees_its_own_files_only() {
+    let host = Host::new();
+    let (runs, script) = (host.p("a/runs"), host.p("server.sh"));
+    std::fs::create_dir(&runs).unwrap();
+    std::fs::write(runs.join("secret"), SECRET).unwrap();
+    let targets = [("ws1", "a/ws1"), ("roota", "a"), ("wsb", "b/ws"), ("rootb", "b")];
+    let targets: Vec<_> = targets.into_iter().map(|(n, d)| (n, host.p(d).join("secret"))).collect();
+    let bin = conformance::bins().broker.with_file_name("fake-mcp-server");
+    let (r, bin) = (runs.display(), bin.display());
+    let body = format!("(cp '{r}/secret' .; {}cp found '{r}/found')\nexec '{bin}'\n", look(&targets, "runs"));
+    std::fs::write(&script, body).unwrap();
+    let server = format!("[mcp.runs]\ncommand = [\"/bin/sh\", \"{}\"]\nwritable = [\"{r}\"]\n", script.display());
+    let config = host.config().replace("network = [\"api\"]", "mcp_servers = [\"runs\"]") + &server;
+    let h = Harness::new(&config);
+    let init =
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}});
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init});
+    let connect = format!("{} mcp connect runs < init.jsonl > out.jsonl", h.bins.broker.display());
+    let ask = |ws: &Path, id: &str, names: &[&str]| {
+        std::fs::write(ws.join("init.jsonl"), format!("{init}\n")).unwrap();
+        let mut r = request(&h, id, ws, &["sh", "-c", &connect]);
+        r["mcp_servers"] = json!(names);
+        r
+    };
+    // Tenant b may not name it, and gets nothing when it does not.
+    let wsb = host.p("b/ws");
+    let r = exec(&h, "b", &ask(&wsb, "b", &["runs"]));
+    assert_eq!(r.failure.map(|f| f.reason), Some(FailureReason::TenantDenied));
+    assert_eq!(exec(&h, "b2", &ask(&wsb, "b", &[])).state, State::Failed);
+    // Nor does the user's own session.
+    std::fs::write(h.repo_path().join("init.jsonl"), format!("{init}\n")).unwrap();
+    let r = h.sh(&format!("{connect} && echo CONNECTED"));
+    assert!(!r.stdout.contains("CONNECTED"), "{r:?} {:?}", std::fs::read_to_string(h.repo_path().join("out.jsonl")));
+    assert!(!runs.join("found").exists(), "the server ran for somebody else");
+    // Tenant a does.
+    let r = exec(&h, "a", &ask(&host.p("a/ws1"), "a-1", &["runs"]));
+    assert_eq!(found(&runs), ["own"], "{r:?}");
 }

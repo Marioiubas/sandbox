@@ -274,9 +274,8 @@ impl Daemon {
                 if crate::exec::copy_in(req).is_none() {
                     let argv0 = req.argv.first().map(String::as_str).unwrap_or("");
                     let path = params.env.get("PATH").map(String::as_str);
-                    let e = crate::exec::identity::executable(argv0, path, &cwd, &ask)?;
-                    crate::tenants::check_program(&a.full_policy, Path::new(&e.path), &cwd)?;
-                    executable = Some(e);
+                    let may = |p: &Path| crate::tenants::check_program(&a.full_policy, p, &cwd);
+                    executable = Some(crate::exec::identity::executable(argv0, path, &cwd, &may, &ask)?);
                 }
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }

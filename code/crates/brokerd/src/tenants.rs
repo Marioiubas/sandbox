@@ -15,8 +15,10 @@ fn denied(m: impl Into<String>) -> Refusal {
     Refusal::new(FailureReason::TenantDenied, m)
 }
 
-/// Every tenant's root as the kernel knows it. Two that turn out to be one
-/// directory, or one inside the other, are an error for everybody.
+/// Every tenant's root as the kernel knows it. One that is missing (it could
+/// not be hidden), two that turn out to be one directory or one inside the
+/// other, and a server whose files turn out to lie elsewhere than the
+/// policy's text says, are an error for everybody.
 fn roots(p: &PolicyFile) -> Result<Vec<(&str, PathBuf)>, String> {
     let resolve = |(n, t): (&'_ String, &Tenant)| {
         launcher::fs_compile::resolve(Path::new(&t.root)).map_err(|e| format!("tenant {n}: {e}"))
@@ -24,10 +26,23 @@ fn roots(p: &PolicyFile) -> Result<Vec<(&str, PathBuf)>, String> {
     let mut out: Vec<(&str, PathBuf)> = Vec::new();
     for (n, t) in &p.tenant {
         let r = resolve((n, t))?;
+        if !r.is_dir() {
+            return Err(format!("tenant {n}: root {} is not a directory", t.root));
+        }
         if let Some((o, _)) = out.iter().find(|(_, q)| r.starts_with(q) || q.starts_with(&r)) {
             return Err(format!("the roots of tenants {o} and {n} overlap"));
         }
         out.push((n, r));
+    }
+    for (s, cfg) in &p.mcp {
+        let owner = policy::tenants::of_server(p, s).map(|(n, _)| n);
+        for w in &cfg.writable {
+            let d = launcher::fs_compile::resolve(Path::new(w)).map_err(|e| format!("mcp.{s}: {e}"))?;
+            let lies_in = out.iter().find(|(_, r)| d.starts_with(r)).map(|(n, _)| *n);
+            if lies_in != owner || out.iter().any(|(_, r)| r.starts_with(&d)) {
+                return Err(format!("mcp.{s}: writable {w} is not where the tenants' roots say it is"));
+            }
+        }
     }
     Ok(out)
 }
@@ -73,8 +88,9 @@ pub fn admit(p: &PolicyFile, req: &ExecutionRequest, ws: &Path) -> Result<(), Re
     Ok(())
 }
 
-/// The program is not another workspace's file: its digest goes into the
-/// result, and the workload itself could not read it.
+/// The program, or the interpreter it names, is not another workspace's
+/// file: its digest goes into the result, and the workload itself could not
+/// read it. Asked before it is read.
 pub fn check_program(p: &PolicyFile, program: &Path, ws: &Path) -> Result<(), Refusal> {
     let program = program.canonicalize().unwrap_or_else(|_| program.to_path_buf());
     let theirs = roots(p).map_err(denied)?.iter().any(|(_, r)| program.starts_with(r));
@@ -99,14 +115,20 @@ pub fn local(mut p: PolicyFile, cwd: &Path) -> Result<PolicyFile, String> {
     Ok(p)
 }
 
+/// Whether a session gets only its own temporary directory: a tenant's
+/// attempts, and pinned servers, which two tenants may both use.
+pub fn closed(p: &PolicyFile, exec: bool, server: Option<&str>) -> bool {
+    !p.tenant.is_empty() && (exec || server.is_some())
+}
+
 /// What a session does not see: every tenant's root, but for its own
-/// writable directories in them, and for a tenant's attempt the temporary
-/// directory all of the user's programs share. `write` is what the session
+/// writable directories in them, and, with `closed`, the temporary directory
+/// all of the user's programs share. `write` is what the session
 /// may write besides its own directories; `server` is the pinned MCP
 /// server's name when it is one.
 pub fn hidden(
     p: &PolicyFile,
-    exec: bool,
+    closed: bool,
     server: Option<&str>,
     write: &[PathBuf],
     shared_tmp: &Path,
@@ -125,8 +147,10 @@ pub fn hidden(
         }
     }
     let mut out: Vec<PathBuf> = roots.into_iter().map(|(_, r)| r).collect();
-    // On Linux a session has a /tmp of its own.
-    if exec && !(cfg!(target_os = "linux") && shared_tmp.starts_with("/tmp")) {
+    // On Linux a session has a /tmp of its own; elsewhere other sessions'
+    // directories lie beside its own.
+    let linux = cfg!(target_os = "linux");
+    if (closed || linux) && !(linux && shared_tmp.starts_with("/tmp")) {
         out.push(shared_tmp.to_path_buf());
     }
     Ok(out)

@@ -207,6 +207,9 @@ pub fn placeholder_file(p: &Path) -> Option<&'static str> {
 /// Returns the paths quarantined.
 pub fn quarantine_new_nested_git(root: &Path, at_launch: &[PathBuf], tag: &str) -> Vec<PathBuf> {
     let mut moved = Vec::new();
+    if !is_itself(root) {
+        return moved; // It leads elsewhere now: that is not the session's.
+    }
     for g in nested_git(root).into_iter().filter(|g| !at_launch.contains(g)) {
         let to = g.with_file_name(format!(".git.broker-quarantine-{tag}"));
         if std::fs::symlink_metadata(&to).is_err() && std::fs::rename(&g, &to).is_ok() {
@@ -491,5 +494,7 @@ pub fn text_prefix(p: &Path, prefix: &Path) -> bool {
 }
 
 mod hidden;
+mod pinned;
+pub use pinned::is_itself;
 #[cfg(test)]
 mod tests;

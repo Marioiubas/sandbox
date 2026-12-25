@@ -79,6 +79,11 @@ fn path_rules(kind: &str, paths: &[PathBuf]) -> Result<String, String> {
     Ok(out)
 }
 
+/// This session's writable roots in the shared temp dir.
+fn own_scratch(fs: &CompiledFsPolicy, prefix: &Path) -> Vec<PathBuf> {
+    fs.writable.iter().filter(|w| crate::fs_compile::text_prefix(w, prefix)).cloned().collect()
+}
+
 pub fn generate(i: &SbplInputs) -> Result<String, String> {
     let wm = match i.tag {
         Some(t) if t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'-') => {
@@ -116,7 +121,7 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
         let shown = i.fs.shown();
         let _ = writeln!(
             s,
-            "; somebody else's directories (ADR-085)\n(deny file-read*{}{wm})",
+            "; somebody else's directories (ADR-085)\n(deny file-read* process-exec*{}{wm})",
             path_rules("subpath", &i.fs.hidden)?
         );
         if !shown.is_empty() {
@@ -128,7 +133,16 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
             let way: std::collections::BTreeSet<PathBuf> = shown.iter().flat_map(above).collect();
             let way: Vec<PathBuf> = way.into_iter().collect();
             let _ = writeln!(s, "(allow file-read-metadata{})", path_rules("literal", &way)?);
-            let _ = writeln!(s, "(allow file-read*{})", path_rules("subpath", &shown)?);
+            let _ = writeln!(s, "(allow file-read* process-exec*{})", path_rules("subpath", &shown)?);
+        }
+    }
+    for prefix in &i.fs.shared_scratch {
+        // Other sessions' scratch (R16), before the secrets for the same reason.
+        let re = regex_prefix(prefix).ok_or_else(|| format!("unrepresentable path {}", prefix.display()))?;
+        let _ = writeln!(s, "; other sessions' scratch (R16)\n(deny file-read* process-exec* (regex #\"{re}\"){wm})");
+        let own = own_scratch(i.fs, prefix);
+        if !own.is_empty() {
+            let _ = writeln!(s, "(allow file-read* process-exec*{})", path_rules("subpath", &own)?);
         }
     }
     if !i.fs.deny_read.is_empty() {
@@ -173,11 +187,9 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
         // mandatory deny-write, which still wins.
         let re = regex_prefix(prefix).ok_or_else(|| format!("unrepresentable path {}", prefix.display()))?;
         let _ = writeln!(s, "; other sessions' scratch (R16)\n(deny file-write* (regex #\"{re}\"){wm})");
-        let _ = writeln!(s, "(deny file-read* (regex #\"{re}\"){wm})");
-        let own: Vec<PathBuf> =
-            i.fs.writable.iter().filter(|w| crate::fs_compile::text_prefix(w, prefix)).cloned().collect();
+        let own = own_scratch(i.fs, prefix);
         if !own.is_empty() {
-            let _ = writeln!(s, "(allow file-write*{0})\n(allow file-read*{0})", path_rules("subpath", &own)?);
+            let _ = writeln!(s, "(allow file-write*{})", path_rules("subpath", &own)?);
         }
     }
     if !i.fs.deny_write.is_empty() {
@@ -193,6 +205,17 @@ pub fn generate(i: &SbplInputs) -> Result<String, String> {
             "; entries that may not be renamed or replaced\n(deny file-write*{}{wm})",
             path_rules("literal", &i.fs.deny_entry)?
         );
+    }
+    let (roots, way) = (i.fs.pinned_roots(), i.fs.pinned_way());
+    if !roots.is_empty() {
+        let _ = writeln!(
+            s,
+            "; what a rule above names stays where it is (ADR-085)\n(deny file-write-unlink file-write-create{}{wm})",
+            path_rules("literal", &roots)?
+        );
+    }
+    if !way.is_empty() {
+        let _ = writeln!(s, "(deny file-write-unlink{}{wm})", path_rules("literal", &way)?);
     }
     s.push_str("; network: only the broker's per-session loopback port (TB3)\n");
     let _ = writeln!(s, "(allow network-outbound (remote ip \"localhost:{}\"))", i.broker_port);
@@ -241,11 +264,26 @@ mod tests {
         f.deny_read = vec!["/srv/a/x/ws1/.ssh".into()];
         let p = generate(&SbplInputs { fs: &f, broker_port: 1, tty: None, tag: None, marker: None }).unwrap();
         let at = |needle: &str| p.find(needle).unwrap_or_else(|| panic!("{needle} missing:\n{p}"));
-        let closed = at(r#"(deny file-read* (subpath "/srv/a") (subpath "/srv/b"))"#);
+        let closed = at(r#"(deny file-read* process-exec* (subpath "/srv/a") (subpath "/srv/b"))"#);
         let way = at(r#"(allow file-read-metadata (literal "/srv/a") (literal "/srv/a/x"))"#);
-        let own = at(r#"(allow file-read* (subpath "/srv/a/x/ws1"))"#);
+        let own = at(r#"(allow file-read* process-exec* (subpath "/srv/a/x/ws1"))"#);
         let secret = at(r#"(deny file-read* (subpath "/srv/a/x/ws1/.ssh"))"#);
         assert!(closed < way && way < own && own < secret, "{p}");
+        // Another session's scratch is closed the same way, and the
+        // workspace can be neither moved away nor replaced.
+        f.writable.push("/T/broker-1".into());
+        f.shared_scratch = vec!["/T/broker-".into()];
+        f.deny_read.push("/T/broker-1/x/key".into());
+        let p = generate(&SbplInputs { fs: &f, broker_port: 1, tty: None, tag: None, marker: None }).unwrap();
+        let at = |needle: &str| p.find(needle).unwrap_or_else(|| panic!("{needle} missing:\n{p}"));
+        let closed = at(r#"(deny file-read* process-exec* (regex #"^/T/broker-"))"#);
+        let own = at(r#"(allow file-read* process-exec* (subpath "/T/broker-1"))"#);
+        let secret = at(r#"(deny file-read* (subpath "/srv/a/x/ws1/.ssh") (subpath "/T/broker-1/x/key"))"#);
+        assert!(closed < own && own < secret, "{p}");
+        let pinned =
+            at(r#"(deny file-write-unlink file-write-create (literal "/srv/a/x/ws1") (literal "/T/broker-1"))"#);
+        assert!(pinned > p.rfind("(allow file-write*").unwrap(), "{p}");
+        at(r#"(deny file-write-unlink (literal "/T/broker-1/x"))"#);
     }
 
     /// ADR-046: no `.git` may be written below the repository root.

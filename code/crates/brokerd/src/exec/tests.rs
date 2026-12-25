@@ -217,6 +217,7 @@ fn a_revocation_on_record_before_the_result_decides_it() {
             stopped: false,
             usage: None,
             copy: None,
+            workspace: None,
             unread: false,
         };
         result(&r, &end, None, None)
@@ -400,6 +401,7 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         stopped: false,
         usage: Some(usage),
         copy: None,
+        workspace: None,
     };
     let res = result(&r, &end, None, None);
     assert_eq!((res.state, res.failure.unwrap().reason), (State::Failed, FailureReason::MemoryLimit));
