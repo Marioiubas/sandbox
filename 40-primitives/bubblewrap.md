@@ -9,7 +9,7 @@ status: verified
 confidence: high
 milestone: M0
 created: 2026-09-24
-updated: 2026-12-22
+updated: 2026-12-25
 related: ["[[seccomp-bpf]]", "[[Landlock]]", "[[Sandbox Launcher]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[OpenAI Codex CLI]]", "[[Claude Code and sandbox-runtime]]", "[[Risk Register]]", "[[Filesystem Control and Rollback]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[Git Smart-HTTP Adapter]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[I5 Config Outside Writable Mounts]]", "[[MCP Guard]]", "[[Tech Stack]]", "[[M0 Contained Run]]", "[[Conformance Probe Matrix]]"]
 ---
 
@@ -124,3 +124,5 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 
 - 2026-09-24: the `linux-native` backend is built on bwrap ([[Sandbox Launcher]]); recipe as proposed plus `--unshare-ipc --unshare-uts --unshare-cgroup-try --cap-drop ALL`, a private tmpfs `/tmp`, a masked `$XDG_RUNTIME_DIR`, and `.git` bound onto itself. The installer AppArmor profile is `code/packaging/apparmor/broker-bwrap` (grants `userns` to `/usr/bin/bwrap` only).
 - 2026-09-24: GitHub's Ubuntu 22.04 runner exposes `kernel.apparmor_restrict_unprivileged_userns` but with value 0; its AppArmor 3.x has no `abi/4.0`, so the broker profile cannot load there (and is not needed). Ubuntu 24.04 runners work with the profile. CI installs the profile only when the gate is 1.
+- 2026-12-25: secrets that lie inside a writable root are now masked after the root is bound. Before, the bind showed them again and the launch was refused by its own check. By reading, not measured. Hidden directories of tenants are covered first ([[ADR-085 Tenants on One Host]]).
+- 2026-12-25: a mount point cannot be renamed, but the directory above it can, and the mask goes with it. On the host the secret then has a new name, which the next session's mask does not cover. Each directory between a writable root and something protected is now bound onto itself. By reading and type-check; CI runs it ([[ADR-085 Tenants on One Host]]).

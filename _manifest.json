@@ -3902,7 +3902,8 @@
       "ADR-078 Ends Do Not Wait for Other Work",
       "ADR-079 One Daemon per State Directory",
       "ADR-080 What Is Left of an Attempt That Is Over",
-      "ADR-083 What Runs Is What the Request Names"
+      "ADR-083 What Runs Is What the Request Names",
+      "ADR-085 Tenants on One Host"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5800,6 +5801,37 @@
       "procargs",
       "process-info",
       "sysctl allowlist"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-085 Tenants on One Host.md",
+    "title": "ADR-085 Tenants on One Host",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A host's `broker.toml` can list tenants: whose workspaces it runs, the one directory they live in, and which grants, credentials and MCP servers each may name. A `broker exec` request outside its tenant is refused `tenant_denied`. No session reads or lists a tenant's directory except its own workspace in it. Tenants still share one user and one kernel, so this is not a boundary for hostile code.",
+    "links_to": [
+      "I1 No Secrets in the Sandbox",
+      "bubblewrap",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-059 Writable MCP Server Directories and the NeuralSurgeon Integration",
+      "ADR-075 Jailed Firecracker on a Copied Workspace",
+      "ADR-084 What the Default Denial Does Not Cover on macOS",
+      "I2 Fail-Closed Launch",
+      "I3 Probabilistic Components Only Narrow",
+      "I4 Repo Policy Only Narrows",
+      "I5 Config Outside Writable Mounts",
+      "Seatbelt",
+      "Sandbox Launcher",
+      "Threat Model Non-Goals",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-085",
+      "tenant isolation",
+      "tenants",
+      "tenant_denied"
     ],
     "sources": []
   }

@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/mcp, topic/integration, invariant/i3, 
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-25
 summary: "An [mcp.NAME] server may name `writable` directories. Each is resolved when the command is pinned, recorded in the approved manifest (a change revokes it), and refused if the agent can write to it, if it holds an agent-writable mount, or if it holds a file of the pinned command. tools/list shows only the tools the policy allows. Per-call approvals of calls with float arguments are recorded as exact JSON text. The real NeuralSurgeon MCP server runs end to end in CI: read-only diagnostics, exact surgery approvals that expire, and NeuralSurgeon's own surgery policy still applied."
 related: ["[[ADR-047 MCP Pin Covers What Reaches the Agent]]", "[[ADR-051 MCP Tool Allowlists and Per-Call Approvals]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[MCP Guard]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I5 Config Outside Writable Mounts]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[MOC Decisions]]"]
 sources: []
@@ -80,3 +80,4 @@ Three smaller gaps showed up in the same run:
   - code: `McpServerConfig.writable` (`crates/policy/src/mcp.rs`), `writable_dirs` and `Gate::check` (`crates/brokerd/src/mcp/command.rs`), the manifest diff (`crates/mcpguard/src/manifest.rs`), the `tools/list` filter (`crates/brokerd/src/mcp/relay.rs`) and `audit_subject` (`crates/brokerd/src/approvals.rs`);
   - tests: `writable_directories_are_pinned_and_never_overlap_the_agent_or_the_command`, `allow_lists_and_per_call_approvals`, `a_call_with_float_arguments_can_be_approved_and_is_recorded`, and `m5_neuralsurgeon`'s two tests (`read_only_diagnostics_work_and_only_allowed_tools_are_listed`, `surgery_needs_an_exact_approval_that_expires_and_the_server_policy_still_applies`), which pass on macOS 26.
 - 2026-12-20: built; CI green on Linux and macOS at bc6b832 (https://github.com/Marioiubas/sandbox/actions/runs/50605618357).
+- 2026-12-25: [[ADR-085 Tenants on One Host]]: a server with its own directories serves one tenant only, with those directories inside that tenant's root.

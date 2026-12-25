@@ -71,7 +71,8 @@ credentials stay in the broker and reach the workload as sentinels.
 `data_policy_rejected`, `executable_missing`, `nonzero_exit`,
 `signalled`, `deadline`, `cancelled`, `revoked`, `superseded`,
 `lease_expired`, `memory_limit`, `workspace_copy_required`,
-`workspace_copy_unsupported`, `workspace_too_large`, `broker_unavailable`.
+`workspace_copy_unsupported`, `workspace_too_large`, `tenant_denied`,
+`broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
 a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on error.
@@ -417,6 +418,45 @@ request below it with `isolation_unavailable`, with no fallback. A request
 is refused with `launch_refused` when governance is present but untrusted or
 unparseable. A session that would launch under different governance than
 admission read is refused with `effective_policy_mismatch`.
+
+## Tenants (ADR-085, feature `tenants/v1`)
+
+A host's `broker.toml` can list tenants. Then every request must belong to
+one, by its `workspace_id`:
+
+```toml
+[tenant.acme]
+workspaces = ["acme-*"]          # ids, or the start of one and a final *
+root = "/srv/tenants/acme"       # every workspace of acme lies inside it
+network = ["pypi", "acme-api"]   # ids of [[egress]] entries
+credentials = ["acme-token"]
+mcp_servers = ["runs-acme"]
+min_isolation = "microvm"        # optional
+
+[mcp.runs-acme]                  # one per tenant: it keeps files
+command = ["/opt/neuralsurgeon/bin/neuralsurgeon", "mcp", "/srv/tenants/acme/runs"]
+writable = ["/srv/tenants/acme/runs"]
+```
+
+A request is refused `tenant_denied`, and nothing runs, when:
+- its `workspace_id` is no tenant's;
+- its `workspace` is not a directory inside the tenant's `root`;
+- it names a grant, credential or MCP server the tenant does not list (an
+  absent list allows none), or a server whose files a link has led out of
+  the tenant's `root`;
+- its `isolation` is weaker than `min_isolation`;
+- its program, or that program's interpreter, lies in a tenant's directory
+  outside this workspace.
+
+A workload can neither read, list nor run anything in any tenant's `root`,
+its own tenant's included, except in its workspace. Every `root` must exist,
+or no session starts on the host. Keep workspaces beside each other, not one
+inside another. The host does not know who sent a
+request: give each one the right `workspace_id`. A host without tenants
+behaves as before.
+
+Tenants share one user and one kernel. For code you do not trust, set
+`min_isolation = "microvm"`, and read the limits below.
 
 ## Limits of what this gives you
 
