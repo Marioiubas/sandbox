@@ -14,6 +14,7 @@ pub mod config;
 pub mod doh;
 pub mod egress;
 pub mod exporters;
+pub mod fleet;
 #[cfg(feature = "gates")]
 pub mod gates;
 pub mod github;

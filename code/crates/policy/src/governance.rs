@@ -56,6 +56,14 @@ pub struct File {
     /// Who issued it (an IT or security team), for the audit trail.
     pub issuer: String,
     pub id: String,
+    /// Higher in every new edition: a host refuses one that is older than it
+    /// has had from this issuer (ADR-086). Without it, no order is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<u64>,
+    /// Unix seconds. From then on every session is refused until a newer file
+    /// arrives (ADR-086).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<i64>,
     #[serde(default)]
     pub approvals: ApprovalRules,
     #[serde(default)]
@@ -117,6 +125,10 @@ pub struct Floors {
     /// `[trifecta] deny_public_sinks_after_untrusted_input`.
     #[serde(default)]
     pub deny_public_sinks_after_untrusted_input: bool,
+    /// A fleet revocation list (ADR-086): without one every session is
+    /// refused.
+    #[serde(default)]
+    pub revocations: bool,
 }
 
 /// A parsed governance file: its rules, exact digest and compiled forbids.
@@ -128,7 +140,7 @@ pub struct Governance {
     pub(crate) policies: Vec<Compiled>,
 }
 
-fn text_ok(s: &str) -> bool {
+pub(crate) fn text_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_TEXT && s.chars().all(|c| c.is_ascii_graphic() || c == ' ')
 }
 
@@ -161,6 +173,7 @@ impl Governance {
                 return Err(format!("governance {name} must be 1-{MAX_TEXT} printable ASCII characters"));
             }
         }
+        crate::fleet::check_edition(file.serial, file.valid_until).map_err(|e| format!("governance {e}"))?;
         let a = &file.approvals;
         actions("require", &a.require)?;
         actions("forbid", &a.forbid)?;

@@ -18,6 +18,7 @@ use crate::lease::Leases;
 use crate::proto::Exited;
 use crate::revocation::{Subject, Watch};
 use execspec::{ExecutionRequest, State};
+use policy::fleet::Target;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, TryLockError};
@@ -36,6 +37,8 @@ pub enum Cause {
     Revoked,
     /// By a revocation that could not be recorded (ADR-077).
     Stopped,
+    /// By the fleet's revocation list (ADR-086).
+    Fleet,
     /// A newer attempt of its workload took the fence (ADR-068).
     Superseded,
     LeaseLapsed,
@@ -53,6 +56,7 @@ impl Cause {
         match self {
             Cause::Revoked => "revoked",
             Cause::Stopped => crate::revocation::STOPPED,
+            Cause::Fleet => "revoked by the fleet's revocation list",
             Cause::Superseded => "superseded by a newer attempt",
             Cause::LeaseLapsed => "its lease lapsed",
             Cause::Deadline(_) => "its deadline passed",
@@ -70,6 +74,10 @@ pub struct Terms {
     exec: Option<ExecutionRequest>,
     /// Its capability and that one's ancestors (ADR-057).
     held: Vec<String>,
+    /// Its verified user, `(issuer, subject)`, and the digest of the
+    /// governance it started under, which the fleet may revoke (ADR-086).
+    principal: Option<(String, String)>,
+    governance: Option<String>,
     leases: Arc<Leases>,
     /// When its lease lapses, as last seen: the attempt gives the lease back
     /// when it ends, and what still works for it ends by then all the same.
@@ -87,7 +95,18 @@ impl Terms {
         leases: Arc<Leases>,
     ) -> Terms {
         let lease_ends = AtomicI64::new(exec.as_ref().and_then(|r| r.lease_expires_at).unwrap_or(i64::MAX));
-        Terms { watch, session_id: session_id.into(), exec, held, leases, lease_ends, serves: None }
+        let (principal, governance) = (None, None);
+        Terms {
+            watch,
+            session_id: session_id.into(),
+            exec,
+            held,
+            principal,
+            governance,
+            leases,
+            lease_ends,
+            serves: None,
+        }
     }
 
     /// These terms, for a server that works for `session` alone: what ends
@@ -102,16 +121,33 @@ impl Terms {
         Terms { held, ..self }
     }
 
+    /// These terms, for this user and under this governance.
+    pub fn known_as(self, principal: Option<(String, String)>, governance: Option<String>) -> Terms {
+        Terms { principal, governance, ..self }
+    }
+
+    fn target(&self) -> Target<'_> {
+        let r = self.exec.as_ref();
+        Target {
+            exec: r.map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str())),
+            principal: self.principal.as_ref().map(|(i, s)| (i.as_str(), s.as_str())),
+            governance: self.governance.as_deref(),
+        }
+    }
+
     /// Why nothing may go on under these terms, whether or not its process
     /// has ended.
     pub fn over(&self) -> Option<Cause> {
         let r = self.exec.as_ref();
-        let ids = r.map(|r| (r.workspace_id.as_str(), r.workload_id.as_str(), r.attempt_id.as_str()));
-        let subject = Subject { session_id: &self.session_id, exec: ids };
+        let target = self.target();
+        let subject = Subject { session_id: &self.session_id, exec: target.exec };
         if self.watch.saw(&subject, &self.held) {
             return Some(Cause::Revoked);
         }
-        if self.watch.stopped(&subject, &self.held) {
+        if self.watch.fleet(&target) {
+            return Some(Cause::Fleet);
+        }
+        if self.watch.stopped(&subject, &self.held) || self.watch.fleet_stopped(&target) {
             return Some(Cause::Stopped);
         }
         if let Some(c) = self.serves.as_ref().and_then(|s| s.over()) {
@@ -192,6 +228,16 @@ impl Session {
 
     fn process(&self) -> MutexGuard<'_, Process> {
         self.process.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Whether the fleet's revocation list ends it, whatever else did.
+    pub fn by_fleet(&self) -> bool {
+        self.terms.watch.fleet(&self.terms.target())
+    }
+
+    /// The same for a list that could not be recorded.
+    pub fn stopped_by_fleet(&self) -> bool {
+        self.terms.watch.fleet_stopped(&self.terms.target())
     }
 
     /// Why nothing may go on for it, if that is so.

@@ -97,7 +97,7 @@ impl Lab {
         self.server.daemon.kill_all_sessions();
         crate::revocation::forget(&self.dirs);
         self.server = serve(&self.dirs);
-        drop(self.server.bind().unwrap());
+        drop(self.bind().unwrap());
     }
 
     fn request(&self, attempt: &str) -> Value {
@@ -468,7 +468,7 @@ async fn a_daemon_starts_with_what_its_audit_record_revoked() {
     let unreadable = AuditEvent::new(EventKind::SessionRevoked).detail("scope", json!({"planet": "mars"}));
     lab.server.daemon.recorder.append(&unreadable).unwrap();
     lab.server = serve(&lab.dirs);
-    let e = lab.server.bind().unwrap_err().to_string();
+    let e = lab.bind().unwrap_err().to_string();
     assert!(e.contains("cannot be put in force"), "{e}");
 }
 
@@ -487,6 +487,7 @@ async fn removing_an_unreadable_revocation_file_lifts_nothing_on_record() {
     lab.start("a2", None).await.map(|_| ()).expect("and only what is on record");
 }
 
+mod fleet;
 mod on_time;
 mod over;
 mod reaped;

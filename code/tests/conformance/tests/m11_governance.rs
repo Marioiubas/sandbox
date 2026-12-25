@@ -115,6 +115,13 @@ fn governance_holds_forbids_and_rules_every_approval() {
         assert_ne!(r.code, 0, "{why}: {r:?}");
     }
     assert!(!h.events().iter().any(|e| e.kind == EventKind::ApprovalGranted), "nothing was granted yet");
+    // Nor while the fleet's revocation list cannot be used (ADR-086).
+    let list = gov.path().join("revocations.json");
+    std::fs::write(&list, "{").unwrap();
+    let r = h.broker(&["approve", &id, "--yes", "--reason", "CHG-7"]);
+    assert!(r.code != 0 && r.stderr.contains("revocation list"), "{r:?}");
+    std::fs::remove_file(&list).unwrap();
+    assert!(!h.events().iter().any(|e| e.kind == EventKind::ApprovalGranted), "still nothing was granted");
     let r = h.broker(&["approve", &id, "--yes", "--reason", "CHG-7 release review"]);
     assert_eq!(r.code, 0, "{r:?}");
     std::fs::write(h.repo_path().join("approved"), b"").unwrap();

@@ -102,3 +102,4 @@ None is weakened. [[I1 No Secrets in the Sandbox]] and [[I5 Config Outside Writa
 
 - 2026-12-25: measured, decided and built. An AI review of the first version found four serious holes on macOS (the moved workspace, the moved hooks, running another tenant's program, a tenant's server offered to `broker run`) and several smaller ones. They were repaired the same day, each with a test.
 - 2026-12-25: a second AI review, of the repairs, found that a file `deny_read` names inside the repository could still be read after one rename on macOS, that Linux had the same fault across two sessions, that a checked file was opened again by its path, that one link left by a workload could stop every tenant, and two tests that would have failed on Linux. Repaired. The Linux part was read and type-checked, not run on this machine.
+- 2026-12-25: merged with [PR 29](https://github.com/Marioiubas/sandbox/pull/29) as `adea5f8`, on the owner's word and with CI green at `1a846e6`.

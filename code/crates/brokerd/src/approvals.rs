@@ -279,11 +279,16 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     };
     // Managed governance (ADR-066) decides how approvals may be granted.
     // One that cannot be trusted grants nothing.
-    let governance = crate::governance::load().map_err(|e| format!("governance: {e}; no approval is granted"))?;
+    let governance = crate::fleet::governance(d).map_err(|e| format!("governance: {e}; no approval is granted"))?;
     let ttl = match &governance {
         Some(g) => g.check_grant(scope, requested_ttl, DEFAULT_GRANT_SECS, reason.as_deref())?,
         None => requested_ttl.unwrap_or(DEFAULT_GRANT_SECS),
     };
+    // Nor while the fleet's revocation list cannot be used (ADR-086). What it
+    // names is over, and asked for below.
+    let nobody = policy::fleet::Target::default();
+    let listed = governance.as_ref().is_some_and(|g| g.file.require.revocations);
+    crate::fleet::admit(d, listed, &nobody).map_err(|r| format!("{}; no approval is granted", r.message))?;
     // From the checks below to the grant, no revocation completes (ADR-076).
     let _deciding = crate::revocation::deciding();
     let _one_at_a_time = d.approvals.granting.lock().unwrap_or_else(|p| p.into_inner());

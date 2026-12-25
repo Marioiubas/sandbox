@@ -14,6 +14,7 @@ pub mod enforcer;
 pub mod exec;
 pub mod fence;
 pub mod fetch;
+pub mod fleet;
 pub mod governance;
 pub mod harden;
 pub mod identity;

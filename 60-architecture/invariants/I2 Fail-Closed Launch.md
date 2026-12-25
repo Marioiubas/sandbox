@@ -7,9 +7,9 @@ tags: [sandbox/architecture, concept, invariant/i2, topic/isolation, control/iso
 status: built
 confidence: high
 created: 2026-09-24
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "Launch fails closed if any isolation layer or the proxy cannot start; no convenience mode mounts docker.sock or host paths."
-related: ["[[Sandbox Launcher]]", "[[Claude Code and sandbox-runtime]]", "[[M0 Contained Run]]", "[[Core Trait Contracts]]", "[[Container Runtimes and Escape History]]", "[[Gemini CLI Prefix Allowlist Bypass]]", "[[sandbox-runtime Empty Allowlist Bypass]]", "[[SandboxEscapeBench]]", "[[Landlock]]", "[[Broker CLI and Daemon]]", "[[Netguard Ingress]]", "[[I8 No Flag Disables Isolation]]", "[[Conformance Probe Matrix]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]"]
+related: ["[[Sandbox Launcher]]", "[[Claude Code and sandbox-runtime]]", "[[M0 Contained Run]]", "[[Core Trait Contracts]]", "[[Container Runtimes and Escape History]]", "[[Gemini CLI Prefix Allowlist Bypass]]", "[[sandbox-runtime Empty Allowlist Bypass]]", "[[SandboxEscapeBench]]", "[[Landlock]]", "[[Broker CLI and Daemon]]", "[[Netguard Ingress]]", "[[I8 No Flag Disables Isolation]]", "[[Conformance Probe Matrix]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-086 Fleet Revocation and Editions of Managed Files]]"]
 sources: ["https://code.claude.com/docs/en/sandboxing", "https://github.com/anthropic-experimental/sandbox-runtime", "https://www.aisi.gov.uk/blog/can-ai-agents-escape-their-sandboxes-a-benchmark-for-safely-measuring-container-breakout-capabilities", "https://tracebit.com/blog/code-exec-deception-gemini-ai-cli-hijack", "https://github.com/advisories/GHSA-9gqj-5w7c-vx47", "https://docs.kernel.org/userspace-api/landlock.html"]
 milestone: M0
 code: ["code/crates/brokerd/src/session/launch.rs", "code/crates/launcher/src", "code/tests/conformance/tests/invariants.rs"]
@@ -113,3 +113,4 @@ Landlock is the inner layer on Linux; its ABI must be probed at runtime ([Landlo
 - 2026-12-20: Phase 10: no layer relaxed for accelerators; `m10_accelerators` shows a session reaches no GPU (macOS) and has no accelerator node (Linux); see [[ADR-065 Accelerator Reporting Without Device Exposure]].
 - 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: a daemon that cannot put the revocations on its audit record in force does not serve (`agreement_tests::a_daemon_starts_with_what_its_audit_record_revoked`).
 - 2026-12-24: [[ADR-078 Ends Do Not Wait for Other Work]]: a session whose end could not be enforced on time, because the enforcing thread cannot start, is not launched.
+- 2026-12-25: [[ADR-086 Fleet Revocation and Editions of Managed Files]]: a fleet revocation list or governance that is untrusted, unreadable, older than one seen before or past its time refuses every start (`m20_fleet`, `fleet::tests::a_start_needs_a_list_that_can_be_used`).

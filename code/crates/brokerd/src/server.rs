@@ -64,6 +64,7 @@ impl Server {
     pub async fn run(self: Arc<Self>, listener: UnixListener) -> anyhow::Result<()> {
         let my_uid = nix::unistd::getuid().as_raw();
         let mut last_busy = Instant::now();
+        crate::fleet::follow(&self.daemon)?;
         let mut tick = tokio::time::interval(Duration::from_millis(500));
         let mut last_retry = Instant::now();
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -139,7 +140,8 @@ impl Server {
                 json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "sessions": d.active_sessions(),
                        "backend": d.backend.name(), "audit_db": d.dirs.audit_db(),
                        // From its memory too; null: the file cannot be read.
-                       "revocations": crate::revocation::status(&d.dirs, crate::exec::now()).ok()}),
+                       "revocations": crate::revocation::status(&d.dirs, crate::exec::now()).ok(),
+                       "fleet": crate::fleet::status_json(d)}),
             ),
             "daemon.shutdown" => {
                 if d.busy_sessions() > 0 {
@@ -149,11 +151,17 @@ impl Server {
                     proto::ok(id, json!({"stopping": true}))
                 }
             }
-            "daemon.capabilities" => proto::ok(id, crate::exec::capabilities(&d.dirs, d.backend.as_ref())),
+            "daemon.capabilities" => proto::ok(id, crate::fleet::capabilities(d)),
             "exec.plan" => match req.params.get("request").cloned().map(serde_json::from_value) {
                 Some(Ok(r)) => proto::ok(
                     id,
-                    crate::exec::plan(&d.dirs, &r, crate::exec::now(), crate::exec::tier_of(d.backend.as_ref())),
+                    crate::exec::plan(
+                        &d.dirs,
+                        &r,
+                        crate::exec::now(),
+                        crate::exec::tier_of(d.backend.as_ref()),
+                        crate::fleet::start(d, Some(&r), None).map(|_| ()),
+                    ),
                 ),
                 _ => proto::err(id, codes::INVALID_PARAMS, "exec.plan needs a broker.exec/v1 request", None),
             },
@@ -260,6 +268,7 @@ impl Server {
 
         // Its process is waited for at the end of its teardown (ADR-081).
         let (waiter, pid) = (running.guard.session(), running.child_pid());
+        let me = waiter.clone();
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         tokio::task::spawn_blocking(move || {
             let _ = tx.send(waiter.wait(pid));
@@ -304,7 +313,9 @@ impl Server {
                 || (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
                 || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
                 || superseded_now()
+                || me.by_fleet()
         };
+        let stopped_now = || watch.stopped(&subject, &held) || me.stopped_by_fleet();
         let lease = running.lease.take();
         let mut revocations = self.daemon.revocations.subscribe();
         // Check once at the start too: a revocation recorded between
@@ -322,7 +333,7 @@ impl Server {
                         revoked = true;
                         ended_by = Some(execspec::State::Cancelled);
                         running.kill_all();
-                    } else if ended_by.is_none() && watch.stopped(&subject, &held) {
+                    } else if ended_by.is_none() && stopped_now() {
                         (ended_by, stopped) = (Some(execspec::State::Cancelled), true);
                         running.kill_all();
                     }
@@ -368,7 +379,9 @@ impl Server {
             running.guard.ended_early();
         }
         match running.guard.cause().filter(|_| ended_by.is_none()) {
-            Some(Cause::Revoked | Cause::Superseded) => (ended_by, revoked) = (Some(execspec::State::Cancelled), true),
+            Some(Cause::Revoked | Cause::Fleet | Cause::Superseded) => {
+                (ended_by, revoked) = (Some(execspec::State::Cancelled), true)
+            }
             Some(Cause::Stopped) => (ended_by, stopped) = (Some(execspec::State::Cancelled), true),
             Some(Cause::LeaseLapsed) => (ended_by, lapsed) = (Some(execspec::State::Expired), true),
             Some(Cause::Deadline(state)) => ended_by = Some(state),
@@ -387,7 +400,8 @@ impl Server {
             let looks = crate::exec::Looks {
                 revoked: &revoked_now,
                 superseded: &superseded_now,
-                stopped: &|| watch.stopped(&subject, &held),
+                fleet: &|| me.by_fleet(),
+                stopped: &stopped_now,
                 lapsed: &|| lease.as_ref().is_some_and(|l| l.lapsed()),
             };
             crate::exec::conclude(r, end, &looks, running, &self.daemon, &exited, |res| {
@@ -397,7 +411,9 @@ impl Server {
                 out.drain(..sent);
             });
         } else {
-            running.end(&self.daemon, &exited, stopped.then_some(crate::revocation::STOPPED));
+            let why =
+                if me.by_fleet() { Some(Cause::Fleet.why()) } else { stopped.then_some(crate::revocation::STOPPED) };
+            running.end(&self.daemon, &exited, why);
         }
         drop(concluding);
         if !client_gone {

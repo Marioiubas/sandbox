@@ -7,9 +7,9 @@ tags: [sandbox/architecture, concept, invariant/i3, topic/policy, topic/learning
 status: proposal
 confidence: high
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2026-12-25
 summary: "Probabilistic components (LLM policy drafts, explainers, detectors) may only narrow authority, never widen it; an LLM may explain a diff but never merge it."
-related: ["[[The Attacker Moves Second]]", "[[Progent]]", "[[Policy Learning Loop]]", "[[SymCC CI Gates]]", "[[ADR-011 Verified Policy Learning Loop]]", "[[AgentSpec]]", "[[Conseca]]", "[[AWS AgentCore]]", "[[Policy Engine and Entity Builder]]", "[[Trifecta Session Labels]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[AgentSentinel]]", "[[Policy Miner Safeguards]]", "[[I4 Repo Policy Only Narrows]]"]
+related: ["[[The Attacker Moves Second]]", "[[Progent]]", "[[Policy Learning Loop]]", "[[SymCC CI Gates]]", "[[ADR-011 Verified Policy Learning Loop]]", "[[AgentSpec]]", "[[Conseca]]", "[[AWS AgentCore]]", "[[Policy Engine and Entity Builder]]", "[[Trifecta Session Labels]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[AgentSentinel]]", "[[Policy Miner Safeguards]]", "[[I4 Repo Policy Only Narrows]]", "[[ADR-086 Fleet Revocation and Editions of Managed Files]]"]
 sources: ["https://arxiv.org/html/2510.09023", "https://arxiv.org/html/2504.11703", "https://arxiv.org/abs/2503.18666", "https://arxiv.org/html/2501.17070v3", "https://aws.amazon.com/blogs/security/why-policy-in-amazon-bedrock-agentcore-chose-cedar-for-securing-agentic-workflows/", "https://arxiv.org/abs/2606.26479", "https://arxiv.org/html/2509.07764v1"]
 milestone: M2
 ---
@@ -105,3 +105,4 @@ The report calls principle 1 ("Enforce outside the model, and allow probabilisti
 - 2026-09-24 (M2): the learner is deterministic and never applies anything; `broker suggest` runs the formal gates on every proposal and shows each widening as the requests it newly permits (the narrowing gate is soft: human approval), while the ceiling, confinement, never-errors and deny-live gates are hard ([[ADR-024 Formal Gates as Built]]). No LLM component exists yet. Tests: C3 assertions in `m2_learn::c1_learned_policy_passes_the_task_and_c2_seeded_injection_is_blocked`, `gates::tests::a_learned_widening_shows_counterexamples_and_a_narrowing_is_proved`.
 - 2026-12-20: delegated capabilities ([[ADR-057 Delegated Capabilities and Bound Approvals]]): only the host user issues (widens); a delegated capability holds a subset of its parent's grants, ceilings, tiers and validity with fewer delegation steps (property-tested and fuzzed); agents cannot reach the control socket, and a request field claiming approval or authority is refused. Tests: `execspec::capability::tests::delegation_only_narrows`, `m5_delegation::*`.
 - 2026-12-20: managed governance ([[ADR-066 Managed Governance and Approval Rules]]) compiles only to forbids, added through `Engine::with_forbids` (which refuses anything else), and to floors that only switch protections on. Property tests: `policy::governance::tests::{governance_only_narrows, floors_only_raise}`.
+- 2026-12-25: a fleet revocation list only takes away ([[ADR-086 Fleet Revocation and Editions of Managed Files]]). Property tests: `policy::fleet::tests::a_longer_list_stops_no_less` and `what_is_added_decides_for_who_went_on`.

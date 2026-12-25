@@ -44,8 +44,11 @@ pub const TIERS: &str = "tiers/v1";
 /// `[tenant.<name>]` in the host's policy decides whose workspaces it runs;
 /// a request outside its tenant is refused `tenant_denied` (ADR-085).
 pub const TENANTS: &str = "tenants/v1";
+/// `fleet_revocations` in capabilities: a `broker.revocations/v1` list ends
+/// and refuses what it names, `revoked` (ADR-086).
+pub const FLEET_REVOCATIONS: &str = "fleet_revocations/v1";
 /// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 15] = [
+pub const ALL: [&str; 16] = [
     EFFECTIVE_POLICY,
     CAPABILITY,
     RESTRICTIONS_V2,
@@ -61,4 +64,5 @@ pub const ALL: [&str; 15] = [
     WORKSPACE_COPY,
     TIERS,
     TENANTS,
+    FLEET_REVOCATIONS,
 ];

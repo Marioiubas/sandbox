@@ -1,0 +1,13 @@
+{
+  "version": "broker.revocations/v1",
+  "issuer": "acme-it",
+  "serial": 42,
+  "valid_until": 1893456000,
+  "revoked": [
+    { "kind": "workspace", "workspace_id": "acme-web" },
+    { "kind": "workload", "workspace_id": "acme-ml", "workload_id": "train-7" },
+    { "kind": "workload", "workspace_id": "acme-ml", "workload_id": "eval-3", "attempt_id": "2" },
+    { "kind": "principal", "issuer": "https://idp.example.com", "subject": "00u1example" },
+    { "kind": "governance", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+  ]
+}

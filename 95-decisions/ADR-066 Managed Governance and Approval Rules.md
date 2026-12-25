@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/policy, topic/approval, topic/identity
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-25
 summary: "Roadmap Phase 11 (enterprise governance, use case 3 of the independent review). The organisation installs broker.governance/v1 through device management in a root-owned system path (/Library/Application Support/Broker or /etc/broker). It names actions that always need a human approval, actions no approval can allow (reason governance_forbidden), how approvals may be granted (TTL cap, single use only, a recorded reason), an isolation floor for broker exec, and protections broker.toml may not leave off. It compiles to Cedar forbids and floors that only narrow (I3). Governance that is untrusted or unparseable refuses every session and grants no approval. Approvals are bound to the governance digest; capabilities and the effective-policy identity name it (feature governance/v1). Trust comes from file ownership, not signatures (G-CRYPTO); the approver is still the host user; multi-party approval waits for a remote mode."
-related: ["[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-058 Restrictive Policy Composition]]", "[[ADR-037 Step-Up Approvals as Built]]", "[[ADR-014 Apache-2.0 Endpoint with Commercial ee]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Control Plane and Policy Bundles]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[I2 Fail-Closed Launch]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I5 Config Outside Writable Mounts]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
+related: ["[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-058 Restrictive Policy Composition]]", "[[ADR-037 Step-Up Approvals as Built]]", "[[ADR-014 Apache-2.0 Endpoint with Commercial ee]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Control Plane and Policy Bundles]]", "[[Fatigue-Resistant Approval Interfaces]]", "[[I2 Fail-Closed Launch]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I5 Config Outside Writable Mounts]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-086 Fleet Revocation and Editions of Managed Files]]"]
 sources: []
 superseded_by:
 code: ["code/crates/policy/src/governance.rs", "code/crates/brokerd/src/governance.rs", "code/crates/brokerd/src/approvals.rs", "code/crates/broker-cli/src/cmd/governance.rs", "code/tests/conformance/tests/m11_governance.rs", "code/tests/fuzz/fuzz_targets/governance.rs"]
@@ -167,3 +167,4 @@ The `approval.granted` row records `governance` (the digest) and `approval_reaso
   - fuzz smoke of `governance` clean: 968,309 runs in 61 s.
 - 2026-12-20: fixed a doc comment in `config.rs` that was already breaking rustdoc (unescaped `[A]`).
 - 2026-12-21: merged into main as PR #13 (`990fb79`); CI green on macOS 15/26 and Ubuntu 22.04/24.04, including fuzz-smoke. Status set to built.
+- 2026-12-25: `serial`, `valid_until` and `require.revocations` are new and optional ([[ADR-086 Fleet Revocation and Editions of Managed Files]]). An older edition is refused, and a revocation list lies beside this file.

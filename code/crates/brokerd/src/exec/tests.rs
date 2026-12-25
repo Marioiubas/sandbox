@@ -214,11 +214,7 @@ fn a_revocation_on_record_before_the_result_decides_it() {
             revoked,
             superseded,
             lease_lapsed,
-            stopped: false,
-            usage: None,
-            copy: None,
-            workspace: None,
-            unread: false,
+            ..Default::default()
         };
         result(&r, &end, None, None)
     };
@@ -393,15 +389,8 @@ fn aggregate_limits_are_refused_without_delegation_and_reported_with_it() {
         started_at: 1,
         code: None,
         signal: Some(9),
-        ended_by: None,
-        revoked: false,
-        superseded: false,
-        lease_lapsed: false,
-        unread: false,
-        stopped: false,
         usage: Some(usage),
-        copy: None,
-        workspace: None,
+        ..Default::default()
     };
     let res = result(&r, &end, None, None);
     assert_eq!((res.state, res.failure.unwrap().reason), (State::Failed, FailureReason::MemoryLimit));
@@ -441,6 +430,7 @@ fn a_request_runs_only_in_the_tier_it_names() {
         },
         now(),
         Some(Isolation::Broker),
+        Ok(()),
     );
     assert!(!p.admitted, "plan answers for the host's tier too");
 }

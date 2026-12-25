@@ -125,7 +125,10 @@ impl Daemon {
         // Managed governance (ADR-066), read for every session: untrusted or
         // unparseable refuses it. Its floors switch protections on in the
         // user policy before anything is compiled from it.
-        let governance = crate::governance::load().map_err(|e| format!("governance: {e}"))?;
+        // Nor does anything start that the fleet has revoked (ADR-086); what is
+        // revoked from here on, the session's watch sees.
+        let crate::fleet::Start { governance, list: fleet } =
+            crate::fleet::start(self, params.execution.as_ref(), identity)?;
         if let Some(g) = &governance {
             g.apply_floors(&mut user_policy);
         }
@@ -271,6 +274,9 @@ impl Daemon {
                 a.forbid.len(),
                 g.digest
             ));
+        }
+        if let Some(l) = &fleet {
+            grants.push(format!("fleet revocations: {} ({} entries, {})", l.name(), l.file.revoked.len(), l.digest));
         }
         if repo_status != crate::repo_policy::Status::Absent {
             grants.push(format!("repo policy: {}", repo_status.describe()));

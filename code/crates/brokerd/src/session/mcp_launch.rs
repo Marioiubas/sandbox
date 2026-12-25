@@ -130,6 +130,7 @@ impl Daemon {
         let assembled = self
             .assemble_layers(id, &params, &dir, &u.name, profile, layer, SessionKind::McpServer(&serves.labels), None)
             .map_err(McpStartError::Failed)?;
+        let terms = terms.known_as(None, assembled.governance_digest.clone());
         // Last step before the exec: the command by content, against the
         // approval and the agent session's writable mounts (ADR-047).
         let (argv, cwd, writable) = (params.argv.clone(), dir.clone(), cfg.writable.clone());

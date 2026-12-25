@@ -37,7 +37,7 @@ pub fn dir() -> PathBuf {
 
 /// The owner a managed path must have: root, or in a debug build pointed
 /// elsewhere, the user running the tests.
-fn expected_owner() -> u32 {
+pub(crate) fn expected_owner() -> u32 {
     #[cfg(debug_assertions)]
     if std::env::var_os("BROKER_GOVERNANCE_DIR").is_some_and(|d| !d.is_empty()) {
         return nix::unistd::geteuid().as_raw();
@@ -72,26 +72,46 @@ pub enum State {
     Present(Box<Governance>),
 }
 
-/// Read the governance file, or why it cannot be trusted.
-pub fn read_from(dir: &Path, uid: u32) -> Result<State, String> {
-    let file = dir.join(FILE);
+/// The bytes of a managed file, `None` when there is none, or why it cannot
+/// be trusted. At most one byte more than `max` is read, for the parser to
+/// refuse.
+pub(crate) fn read_managed(dir: &Path, uid: u32, name: &str, max: usize) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Read;
+    let file = dir.join(name);
     match std::fs::symlink_metadata(&file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(State::Absent),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{}: {e}", file.display())),
         Ok(_) => {}
     }
     if let Some(why) = untrusted(dir, uid, true).or_else(|| untrusted(&file, uid, false)) {
-        return Err(format!("governance is not trusted: {why}"));
+        return Err(why);
     }
-    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    Governance::parse(&bytes).map(|g| State::Present(Box::new(g)))
+    let mut bytes = Vec::new();
+    std::fs::File::open(&file)
+        .and_then(|f| f.take(max as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(Some(bytes))
 }
 
-/// The governance this machine enforces, if any.
+/// Read the governance file, or why it cannot be trusted.
+pub fn read_from(dir: &Path, uid: u32) -> Result<State, String> {
+    let bytes = read_managed(dir, uid, FILE, policy::governance::MAX_BYTES)
+        .map_err(|why| format!("governance is not trusted: {why}"))?;
+    match bytes {
+        None => Ok(State::Absent),
+        Some(b) => Governance::parse(&b).map(|g| State::Present(Box::new(g))),
+    }
+}
+
+/// The governance this machine enforces, if any. One that is no longer valid
+/// refuses like one that cannot be trusted (ADR-086).
 pub fn load() -> Result<Option<Governance>, String> {
     match read_from(&dir(), expected_owner())? {
         State::Absent => Ok(None),
-        State::Present(g) => Ok(Some(*g)),
+        State::Present(g) => {
+            policy::fleet::current(g.file.valid_until, crate::exec::now())?;
+            Ok(Some(*g))
+        }
     }
 }
 

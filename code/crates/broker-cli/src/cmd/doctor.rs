@@ -111,6 +111,8 @@ fn lifecycle_records(dirs: &brokerd::dirs::BrokerDirs) {
     let now = brokerd::exec::now();
     let asked = ctl::call(dirs, "daemon.status", serde_json::Value::Null).ok().and_then(|r| r.result);
     println!("revocations: {}", revocations(asked.as_ref(), brokerd::revocation::status(dirs, now)));
+    let fleet = asked.as_ref().and_then(|r| r.get("fleet").cloned()).unwrap_or_else(brokerd::fleet::show_json);
+    println!("{}", super::governance::list_line(&fleet));
     match brokerd::fence::status(dirs, now) {
         Ok(n) => println!("fences: held for {n} workload(s)"),
         Err(e) => println!("fences: UNREADABLE, every `broker exec` is refused: {e}"),
