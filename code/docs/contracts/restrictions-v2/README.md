@@ -116,6 +116,10 @@ One obligation encodes as `S(decimal part) ‖ S(kind) ‖ O(L(S(category)…)) 
 | `part-manifest` | `L(S(id) ‖ S(digest) …)` in manifest order |
 | `obligations` | `L(obligation …)` of the effective obligations |
 | `decision-history` | `L(S(id) ‖ S(authority) ‖ S(decision_format) ‖ S(policy_digest) ‖ S(destination) ‖ S(route) ‖ O(S(from)) ‖ L(obligation …) …)`, from the direct decision to the final one |
+| `exec-evidence` | `S(workspace_id) ‖ S(workload_id) ‖ S(attempt_id) ‖ O(S(session_id)) ‖ L(S(argument) …) ‖ O(executable) ‖ L(S(path) ‖ S(sha256) …) ‖ O(S(effective_policy_digest)) ‖ S(state) ‖ O(S(decimal exit code)) ‖ O(S(decimal signal)) ‖ L(S(path) ‖ S(sha256) ‖ S(decimal size) …)` (first the inputs, last the outputs) |
+| `exec-receipt` | `S(version) ‖ S(workspace_id) ‖ S(workload_id) ‖ S(attempt_id) ‖ O(S(session_id)) ‖ S(state) ‖ O(S(failure reason)) ‖ O(S(evidence_digest)) ‖ O(S(challenge)) ‖ S(genesis) ‖ S(decimal seq) ‖ S(hash) ‖ S(broker_version) ‖ L()` |
+
+The last two are not part of this interface. They belong to Sandbox's `broker.exec/v1` results and `broker.receipt/v1` receipts, use the same encoding, and are listed here so that no other use takes their names. In `exec-evidence`, an executable encodes as `S(path) ‖ S(sha256) ‖ O(S(interpreter path) ‖ S(interpreter sha256))`; the arguments and inputs are the request's, everything else is the result's.
 
 The reference implementation is [`reference/digest.py`](reference/digest.py), written independently of the Rust one and using only Python's standard library. Cross-language test vectors are in [`reference/digest-vectors.json`](reference/digest-vectors.json). Sandbox's Rust implementation must reproduce every vector, and CI checks that the Python reference does too. A new encoding gets a new scheme name; v1 never changes.
 

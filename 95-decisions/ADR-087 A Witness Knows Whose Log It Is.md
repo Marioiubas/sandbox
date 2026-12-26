@@ -4,10 +4,10 @@ aliases: ["ADR-087", "Phase 21 execution evidence", "broker witness", "broker.wi
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/audit, topic/identity, invariant/i9]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 summary: "broker witness runs on another machine and follows the audit logs of the hosts its operator enrols. It asks a host over a channel the operator trusts, such as ssh, for its log's tree head and a proof that the log only grew, and keeps both the answer and the time by its own clock. A log that was replaced, shortened or rewritten contradicts what was witnessed; that is remembered for good, and receipts from that host are then refused. broker receipt verify --witnessed --host checks a receipt against this and says whose log has it and since when. Nothing is signed: what a signature has to cover is written down for the G-CRYPTO decision."
 related: ["[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[ADR-067 Merkle Proofs over the Audit Log]]", "[[ADR-060 Execution Evidence and Training Workloads]]", "[[ADR-086 Fleet Revocation and Editions of Managed Files]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Audit Recorder and Event Schema]]", "[[Open Questions and Unverified Claims]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]"]
 sources: []
@@ -21,7 +21,7 @@ code: ["code/crates/execspec/src/witness.rs", "code/crates/broker-cli/src/cmd/wi
 
 ## Status
 
-Built on branch `phase21-witness` (roadmap Phase 21). Reviewed by an AI agent. No person has reviewed it.
+Built (roadmap Phase 21); merged with PR 31 (`5db559e`, 2026-12-26) on the owner's word. AI agents wrote and reviewed it. No person has reviewed it.
 
 ## Context
 
@@ -90,3 +90,4 @@ For the owner and AegisQ, before G-CRYPTO is decided. Nothing of this is built.
 - 2026-12-25: built on branch `phase21-witness`.
 - 2026-12-25: an AI review found nine faults; eight are repaired and the ninth, which is only suspected, is a limit above (loss of power on macOS). The worst: `receipt verify --witnessed D --host H --audit L` dropped the first two options without a word and checked only the log it was given, because clap waives a required option that conflicts with one that is present.
 - 2026-12-25: checked on macOS 26.5.2 at `afa917e`: 80 test binaries, 822 passed, 0 failed, 2 ignored; `witness_log` ran 2,744,878 times in 60 s without a crash; 21 deliberate breaks, all noticed. One of them showed first that no test failed when lines were allowed after a contradiction; that test was added. The Linux code was type-checked and not run here.
+- 2026-12-26: merged (PR 31, `5db559e`) on the owner's word, with CI green on macOS and Linux at `3b5dbc5`.

@@ -1073,6 +1073,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Fuzzing hours.** `execspec` changed, so the hours of the targets that reach it restart once this is merged. There is one more target, 38 in all. The running campaign was not touched.
 - **Next.** A draft pull request and its CI. The owner decides about the merge.
 
+### 2026-12-26: PR 31 merged; the contract's table of digests
+
+- **Merged.** [PR 31](https://github.com/Marioiubas/sandbox/pull/31) as `5db559e`, on the owner's word and with CI green at `3b5dbc5`. [[ADR-087 A Witness Knows Whose Log It Is]] is built.
+- **Contract `restrictions-v2`.** Its table of digest domains now lists `exec-evidence` and `exec-receipt` too ([[ADR-060 Execution Evidence and Training Workloads]], [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]). No encoding changed. A second small encoder, written from the table alone, reproduces the four vectors of these two domains.
+- **Removed:** a compiled Python file that was tracked by mistake.
+- **Next.** The copy of this contract in IntelligenceOS follows once this is merged.
+
 ### 2026-12-26: three more faults found by the Chronos session (T19 to T21)
 
 - **Base.** The work started from `00c5bc8`, not from `4ede5de` as asked, because Phases 19 and 20 changed the same files. `4ede5de` is contained in it.
