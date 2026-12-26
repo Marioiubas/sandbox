@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/lifecycle, invariant/i9, invariant/i2,
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-24
+updated: 2026-12-25
 summary: "Roadmap Phase 8. The Chronos lifecycle model (Chronos ADR-0055, proposed) found five candidate races at ee6ab8b, and a real SIGKILL confirmed the first. (1) On macOS a workload outlived a killed brokerd while the CLI reported 'the session was stopped'. (2) The next attempt could run beside that orphan. (3) A revoked attempt could be reported succeeded. (4) An approval could be granted after its session was revoked. (5) An approval.granted row could be written for a grant that never took effect. Four fixes: the CLI sweeps a lost session before it reports, and says only what it found; a starting daemon sweeps sessions earlier ones left; a revocation on record when the result is written decides it; a grant checks scoped revocation and cannot be split from its row by the session ending. Each fix has a test that fails without it. The real system matches the model's predictions for 8 replayable scenarios."
-related: ["[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]"]
+related: ["[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[Chronos Lifecycle Model]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-088 In Force from the Row On]]"]
 sources: []
 superseded_by:
 ---
@@ -75,6 +75,7 @@ Each change below is a semantic change, stated here before the code.
    - `grant_json` refuses an approval whose session is revoked by any scope. `Binding` now carries the execution's workspace, workload and attempt IDs.
    - `Registry::unregister` (session end) takes the same `granting` lock that `grant_json` holds from its checks through the row to `grant_until`. The lock order is the same everywhere: `granting` first.
    - A grant lost to a daemon crash after its row goes with the session, which ended with the daemon.
+   - The lock covers the end of a session, not its start: a session that runs but is not ready yet cannot be granted anything. Until 2026-12-25 the row was written before that was found out, so the promise did not hold there. It is now asked before the row ([[ADR-088 In Force from the Row On]]).
 
 **Not changed, and documented as limits** (the model's hypotheses):
 
@@ -108,7 +109,7 @@ Each change below is a semantic change, stated here before the code.
 
 ## Invariants and notes affected
 
-- [[I9 Hash-Chained Audit Outside the Sandbox]] is strengthened. An `approval.granted` row always has its grant, and no `succeeded` follows a `session.revoked` that covers it.
+- [[I9 Hash-Chained Audit Outside the Sandbox]] is strengthened. An `approval.granted` row always has its grant (since [[ADR-088 In Force from the Row On]] also while the session starts), and no `succeeded` follows a `session.revoked` that covers it.
 - [[I2 Fail-Closed Launch]] is unchanged. The start sweep runs after the single-instance check and never relaxes a launch.
 - No invariant is weakened.
 - Notes updated: [[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]], [[ADR-050 Execution Contract for Schedulers]], [[ADR-057 Delegated Capabilities and Bound Approvals]], [[ADR-061 Console Interfaces for IntelligenceOS]], [[Chronos Lifecycle Model]], and `code/docs/contracts/execution-v1/README.md`.
@@ -177,3 +178,4 @@ A sandbox whose brokerd died before `bwrap` armed its signal finishes its setup;
 - 2026-12-22: the first version was checked on Linux 7.0 arm64 from a clean build: `launcher` tests, `m8_launch_crash`, `m8_lifecycle` (8), `m5_exec` (10), `invariants` (14), `m0_categories` (9), `m13_fencing` (5), `m4_kernel_denials` (2), `m4_teardown`, `m15_leases` (2). The gVisor build passes the same apart from its two listed `m4_kernel_denials` differences.
 - 2026-12-24: decision 3 left a window: the outputs are hashed after that last look, so a revocation could still be followed by `succeeded`. [[ADR-076 The Audit Record Decides What Is Revoked]] makes the last look, the row and the answer one step.
 - 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: a CLI that died while its session was starting left the session without supervision, and on macOS its workload running. The session now ends as with any other lost client. A starting daemon sweeps before it does anything that can fail.
+- 2026-12-25: point 4 had a gap at the start of a session (T21, found by the Chronos session). Repaired: [[ADR-088 In Force from the Row On]].

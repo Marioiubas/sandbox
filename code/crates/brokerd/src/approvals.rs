@@ -69,7 +69,7 @@ pub struct Registry {
     sessions: Mutex<HashMap<String, (Arc<EgressPolicy>, audit::AuditEvent)>>,
     bindings: Mutex<HashMap<String, Binding>>,
     pending: Mutex<HashMap<String, Pending>>,
-    /// Held from the check to the grant in `grant_json`, so two concurrent
+    /// Held from the checks to the grant in `grant_json`, so two concurrent
     /// grants of one approval write one `approval.granted` row, not two;
     /// and by `unregister`, so a session cannot end between a grant's row
     /// and the grant itself (ADR-063).
@@ -186,18 +186,27 @@ impl Registry {
     pub fn grant_until(&self, id: &str, scope: Scope, not_after: Option<i64>) -> Result<Pending, String> {
         let p =
             self.get(id).ok_or_else(|| format!("no pending approval {id} (expired, granted, or its session ended)"))?;
-        let policy = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        let policy = self.policy(&p)?;
+        self.settle(&p, &policy, scope, not_after);
+        Ok(p)
+    }
+
+    /// The policy `p` would be granted into. There is none before its session
+    /// is on record as ready, though it may ask for approvals by then.
+    fn policy(&self, p: &Pending) -> Result<Arc<EgressPolicy>, String> {
+        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let (policy, _) = sessions
             .get(&p.session)
-            .map(|(policy, _)| policy.clone())
-            .ok_or_else(|| format!("the session of {id} is no longer running"))?;
+            .ok_or_else(|| format!("the session of {} is not ready yet, or no longer running", p.id))?;
+        Ok(policy.clone())
+    }
+
+    /// The grant itself, which cannot fail: its row may be written before.
+    fn settle(&self, p: &Pending, policy: &EgressPolicy, scope: Scope, not_after: Option<i64>) {
         for k in &p.keys {
             policy.approvals().grant_until(k.clone(), scope, not_after);
         }
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
-        Ok(p)
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&p.id);
     }
 }
 
@@ -328,6 +337,9 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     if let Some(c) = d.enforcer.over(p.session.as_str()) {
         return Err(format!("the session of {id} is over ({}); it cannot be granted", c.why()));
     }
+    // Everything the grant needs, before its row: that says it was granted
+    // (ADR-088).
+    let policy = d.approvals.policy(&p)?;
     let not_after = binding.not_after.map_or(now() + ttl, |end| end.min(now() + ttl));
     let session = audit::SessionId::try_from(p.session.clone()).map_err(|e| e.to_string())?;
     let approver = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
@@ -366,7 +378,7 @@ pub fn grant_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Res
     if let Some(hook) = d.approvals.after_grant_row.lock().unwrap_or_else(|p| p.into_inner()).take() {
         hook();
     }
-    let p = d.approvals.grant_until(id, scope, Some(not_after))?;
+    d.approvals.settle(&p, &policy, scope, Some(not_after));
     Ok(serde_json::json!({ "approval": p.id, "scope": scope.as_str(), "keys": p.keys, "not_after": not_after,
                            "principal": binding.principal, "policy_digest": binding.policy_digest }))
 }

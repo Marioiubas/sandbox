@@ -3904,7 +3904,8 @@
       "ADR-080 What Is Left of an Attempt That Is Over",
       "ADR-083 What Runs Is What the Request Names",
       "ADR-085 Tenants on One Host",
-      "ADR-086 Fleet Revocation and Editions of Managed Files"
+      "ADR-086 Fleet Revocation and Editions of Managed Files",
+      "ADR-088 In Force from the Row On"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5198,7 +5199,8 @@
       "ADR-061 Console Interfaces for IntelligenceOS",
       "Chronos Lifecycle Model",
       "I9 Hash-Chained Audit Outside the Sandbox",
-      "MOC Decisions"
+      "MOC Decisions",
+      "ADR-088 In Force from the Row On"
     ],
     "source_hints": "code/crates/brokerd/src/leftovers.rs; code/crates/brokerd/src/exec.rs (settle); code/crates/brokerd/src/approvals.rs; Chronos ADR-0055 (Marioiubas/chronos#3).",
     "aliases": [
@@ -5864,6 +5866,32 @@
       "broker.revocations/v1",
       "fleet_revocations/v1",
       "revocations.json"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-088 In Force from the Row On.md",
+    "title": "ADR-088 In Force from the Row On",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Three places where the audit record and the broker still disagreed for a while. A revocation took effect only once its state file was replaced; it now does from its row on. An approval could be on record as granted for a session that was not ready yet, and was not granted; that is now asked before the row. An attempt refused after its process had started left its MCP server the 20 s of a normal end; it no longer does. A daemon that gave up on a session after 10 s now writes its stop row when the process goes after all.",
+    "links_to": [
+      "ADR-063 Lifecycle Races Found by the Chronos Model",
+      "ADR-076 The Audit Record Decides What Is Revoked",
+      "ADR-078 Ends Do Not Wait for Other Work",
+      "ADR-079 One Daemon per State Directory",
+      "ADR-080 What Is Left of an Attempt That Is Over",
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "I2 Fail-Closed Launch",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-088",
+      "T19",
+      "T20",
+      "T21"
     ],
     "sources": []
   }

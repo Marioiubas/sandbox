@@ -34,7 +34,7 @@ The Chronos session found three things that outlived an attempt. All reproduce o
 ## Decision
 
 1. **What ends an attempt ends its MCP servers.** A server's session is tied to the agent session it serves. The thread of [[ADR-078 Ends Do Not Wait for Other Work]] kills the server in the same look in which it kills the agent, for a revocation, a stop that could not be recorded, the end of the lease and a higher fence.
-2. **So do a deadline, a time limit, a cancellation and a caller that is gone.** The owner's rule is that only a normal end keeps the window, and these are not normal ends.
+2. **So do a deadline, a time limit, a cancellation and a caller that is gone.** The owner's rule is that only a normal end keeps the window, and these are not normal ends. Nor is an attempt that is refused after its process has started, because its `session.ready` row could not be written ([[ADR-088 In Force from the Row On]]).
 3. **A normal end keeps the 20 s, and no more authority than the attempt had.** A call may finish after the agent's process has ended by itself. A revocation, the time the lease would have lapsed, a higher fence or `not_after` still ends it in that window. A lease that was given back counts until the time it was last extended to. The window ends after 20 s whatever the server does ([[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]; until then a server that did not read its input could prolong it).
 4. **The next attempt waits for the servers too.** A server holds its workload's slot (ADR-068) from before it starts until it is torn down. An attempt with a higher fence launches only when the older attempt and its servers are gone. A server is not started for an attempt that is already over.
 5. **An attempt that is over is granted no approval.** `broker approve` asks the enforcement thread's own question: was the attempt revoked since before its admission, stopped, superseded, or is it past its lease or its deadline? This also decides the open question for superseded attempts and lapsed leases: **refused**. A grant could only widen what an attempt may do that must do nothing any more. The same holds for a call held in the session of an MCP server that works for such an attempt.
@@ -88,6 +88,7 @@ None is weakened. [[ADR-038 MCP Server Sessions Share Agent Labels]] point 7 is 
 - extends:: [[ADR-076 The Audit Record Decides What Is Revoked]]
 - extends:: [[ADR-078 Ends Do Not Wait for Other Work]]
 - extended by:: [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]
+- extended by:: [[ADR-088 In Force from the Row On]]
 
 ## Build log
 
@@ -95,3 +96,4 @@ None is weakened. [[ADR-038 MCP Server Sessions Share Agent Labels]] point 7 is 
 - 2026-12-24, macOS (arm64) only: 73 test binaries, 717 tests passed, 1 failed, 2 ignored. The failure was a time limit inside `m17_over`: the machine was overloaded, and the test waited only 60 s for three other requests to be hashed. With smaller files and a longer limit all 7 of its tests pass, and all 7 fail on `5b294e4`. Library tests with the microVM feature, three clippy builds and fmt are clean.
 - Not run: Linux, KVM, cvc5, CI.
 - A break that went unnoticed led to a stronger test, and that test found a fault in this repair: a renewal less than 250 ms before a normal end was forgotten, so a call was cut off at the old time (too early, never too late). Fixed.
+- 2026-12-25: the MCP server of an attempt that was refused after its start got the 20 s of a normal end (T19, found by the Chronos session). Repaired: [[ADR-088 In Force from the Row On]].

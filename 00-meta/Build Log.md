@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-25
+updated: 2026-12-26
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -1061,3 +1061,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Measured:** a running session ended 0.5 s and 1.0 s after the file changed (two measurements, a debug build).
 - **Fuzzing hours.** `policy` and `brokerd` changed, so the hours of the targets that reach them restart once this is merged. There is one more target, 37 in all. The running campaign was not touched.
 - **Next.** A draft pull request and its CI. The owner decides about the merge.
+
+### 2026-12-26: three more faults found by the Chronos session (T19 to T21)
+
+- **Base.** The work started from `00c5bc8`, not from `4ede5de` as asked, because Phases 19 and 20 changed the same files. `4ede5de` is contained in it.
+- **Repaired** ([[ADR-088 In Force from the Row On]]). The MCP server of an attempt that was refused after its start no longer works on for 20 s. A revocation ends what runs once its row is written, not once its file is. No approval is on record as granted before its session is ready.
+- **Ending daemons.** A session given up after 10 s still gets its stop row when its process goes. `brokerd.pid` is there from the lock on. [[ADR-079 One Daemon per State Directory]] now says when it is left behind.
+- **Tests.** One existing test got a real time instead of a made-up one; what it asserts is unchanged. The test program `brokerd-held` ends with its test.
+- **Tested on Linux by the Chronos session** at `e0d1d84`: 835 passed, one failed that cannot pass as root and passes as a normal user. The three faults show on `00c5bc8` and are gone. With `main` at `5db559e` merged in: 853 passed, the same one failed. Its review was made by an AI agent and found nothing that blocks the change.
+- **After that:** a start of `broker exec` without a fence no longer waits for the file of one, and two tests were added for the moment when a revocation is in force.
+- **Next.** A draft pull request. The Chronos session tests its last commit on Linux, and the owner decides about the merge.

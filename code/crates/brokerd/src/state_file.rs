@@ -39,10 +39,10 @@ pub fn store<T: Serialize>(p: &Path, value: &T) -> Result<(), String> {
     std::fs::rename(&tmp, p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// What is on the audit record and could not be written to a state file
-/// (ADR-076), by file. Every read of the file adds it, so it is in force;
-/// the next successful replacement writes it; and a daemon that starts
-/// reads it from the audit record again.
+/// What is on the audit record and not in a state file yet, or could not be
+/// written there (ADR-076), by file. Every read of the file adds it, so it is
+/// in force from its row on; the next successful replacement writes it; and a
+/// daemon that starts reads it from the audit record again.
 pub struct Unfiled<T>(Mutex<BTreeMap<PathBuf, Vec<T>>>);
 
 impl<T: Clone> Default for Unfiled<T> {
@@ -69,15 +69,18 @@ impl<T: Clone> Unfiled<T> {
         self.lock().remove(p);
     }
 
-    /// `items` are on the audit record: with `stored`'s outcome, either in
-    /// the file now (with everything kept before) or kept here.
-    pub fn settle(&self, p: &Path, stored: Result<(), String>, items: Vec<T>) {
+    /// `items` are on the audit record. Before the file is written, which may
+    /// take as long as the disk does.
+    pub fn hold(&self, p: &Path, items: Vec<T>) {
+        self.lock().entry(p.to_path_buf()).or_default().extend(items);
+    }
+
+    /// With `stored`'s outcome, the first `n` held are in the file now, or stay
+    /// here with those that came after them. One writer of the file at a time.
+    pub fn settle(&self, p: &Path, stored: Result<(), String>, n: usize) {
         match stored {
-            Ok(()) => drop(self.lock().remove(p)),
-            Err(e) => {
-                eprintln!("brokerd: {e}; what is on the audit record stays in force");
-                self.lock().entry(p.to_path_buf()).or_default().extend(items);
-            }
+            Ok(()) => drop(self.lock().get_mut(p).map(|held| held.drain(..n))),
+            Err(e) => eprintln!("brokerd: {e}; what is on the audit record stays in force"),
         }
     }
 }

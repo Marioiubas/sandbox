@@ -254,6 +254,70 @@ fn a_caller_that_dies_ends_the_attempts_mcp_call() {
     lab.silent_after("its caller's death", now());
 }
 
+/// Nor is it a normal end when the attempt is refused after all, because the
+/// row that says it is ready could not be written. By then it runs, and what
+/// it has asked for waits for the same log.
+#[test]
+fn an_attempt_refused_for_want_of_its_ready_row_leaves_no_server() {
+    let lab = Lab::new(&[]).with_server();
+    // Only the call: a caller that waits for an answer first never sends it.
+    let all = std::fs::read_to_string(lab.ws.join("call.jsonl")).unwrap();
+    std::fs::write(lab.ws.join("call.jsonl"), all.lines().last().unwrap().to_string() + "\n").unwrap();
+    let shown = (0..6).any(|n| refused_for_want_of_its_ready_row(&lab, &format!("a{n}")));
+    assert!(shown, "the log was never free between the two rows with a call waiting: this shows nothing");
+    lab.h.verify_audit().unwrap();
+}
+
+/// A row waits 5 s for the log. The attempt's ready row has to give up, and
+/// the later one for its call must not have: `false` if a busy machine made
+/// it otherwise.
+fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str) -> bool {
+    let log = rusqlite::Connection::open(lab.h.audit_db()).unwrap();
+    log.busy_timeout(Duration::from_secs(5)).unwrap();
+    let rows = |kind: EventKind| -> i64 {
+        log.query_row("SELECT count(*) FROM events WHERE kind = ?1", [kind.as_str()], |r| r.get(0)).unwrap()
+    };
+    // Sessions that have started and have no last row.
+    let left = || -> i64 {
+        let [start, stop, refused] =
+            [EventKind::SessionStart, EventKind::SessionStop, EventKind::LaunchRefused].map(|k| k.as_str());
+        let q = "SELECT count(*) FROM events s WHERE kind = ?1 AND NOT EXISTS
+                 (SELECT 1 FROM events e WHERE e.session = s.session AND e.kind IN (?2, ?3))";
+        log.query_row(q, [start, stop, refused], |r| r.get(0)).unwrap()
+    };
+    until("nothing runs", || left() == 0);
+    let [starts, ready] = [EventKind::SessionStart, EventKind::SessionReady].map(rows);
+    let [alive, asks] = ["alive", "asks"].map(|f| lab.ws.join(format!("{attempt}.{f}")));
+    let touched = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).map_or(0.0, secs);
+    let script = format!(
+        "(while :; do echo > {attempt}.alive; sleep 0.05; done) & sleep 3; echo > {attempt}.asks; {}",
+        lab.caller()
+    );
+    let mut run = lab.start(attempt, &script, json!({"mcp_servers": ["work"]}));
+    until("it is on record as started", || rows(EventKind::SessionStart) > starts);
+    log.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(rows(EventKind::SessionReady), ready, "it was ready before the log was locked: this shows nothing");
+    // It is killed once its row has given up.
+    until("it runs", || alive.exists());
+    within(30, "it is killed", || now() - touched(&alive) > 0.5);
+    let (freed, asked) = (now(), touched(&asks));
+    log.execute_batch("ROLLBACK").unwrap();
+    wait_until(freed + 5.0);
+    // The other row is that of the server its call was waiting for.
+    let waited = rows(EventKind::SessionStart) == starts + 2;
+    if asked == 0.0 || freed - asked > 4.5 || rows(EventKind::SessionReady) > ready || !waited {
+        let _ = run.0.kill();
+        let _ = run.0.wait();
+        return false;
+    }
+    assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::LaunchRefused));
+    let worked = lab.beat();
+    assert!(worked < freed, "its server worked until {:.1} s after the log was free (or longer)", worked - freed);
+    // The server's own session, if it was started, was ended at once.
+    assert_eq!(left(), 0, "a server is left");
+    true
+}
+
 /// After a normal end a call may finish (ADR-038), but not past what would
 /// have ended the attempt.
 #[test]

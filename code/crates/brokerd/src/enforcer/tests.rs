@@ -70,6 +70,35 @@ fn session(terms: Terms) -> Arc<Session> {
     Arc::new(Session { terms, process, began, ended: OnceLock::new(), cause: OnceLock::new() })
 }
 
+/// A launch that is refused after its process has started lets go of it: that
+/// is no normal end, so what works for it gets no time after it (ADR-080).
+#[test]
+fn only_a_session_that_ended_by_itself_leaves_time_to_what_works_for_it() {
+    let d = tempfile::tempdir().unwrap();
+    let enforcer = Arc::new(Enforcer::default());
+    let terms = |id| {
+        let watch = crate::revocation::watch(&crate::dirs::BrokerDirs::rooted(d.path()));
+        Terms::new(watch, id, None, Vec::new(), Default::default())
+    };
+    for (by_itself, over) in [(true, None), (false, Some(Cause::Refused))] {
+        let mut child = std::process::Command::new("sleep").arg(if by_itself { "0" } else { "60" }).spawn().unwrap();
+        let pid = child.id();
+        let guard = enforcer.guard(terms("agent")).unwrap();
+        guard.arm(pid, move || {
+            // SAFETY: plain kill(2) on this test's own child, not waited for yet.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        });
+        let agent = guard.session();
+        if by_itself {
+            agent.wait(pid);
+        }
+        guard.disarm();
+        drop(guard);
+        child.wait().unwrap();
+        assert_eq!(session(terms("server").serving(agent)).over(), over, "by itself: {by_itself}");
+    }
+}
+
 /// ADR-081: whatever its relay waits for, and not before.
 #[test]
 fn what_works_for_a_session_ends_20_s_after_it() {

@@ -193,6 +193,43 @@ fn daemon() -> (tempfile::TempDir, Arc<crate::session::Daemon>) {
     (d, Arc::new(daemon))
 }
 
+/// An attempt runs, and may ask, before it is on record as ready and its
+/// policy can be granted into. Until then nothing is granted, and no row says
+/// that it was; the approval can be granted once the session is ready.
+#[test]
+fn nothing_is_on_record_as_granted_before_its_session_is_ready() {
+    let (_d, daemon) = daemon();
+    let s = audit::SessionId::new().to_string();
+    let policy = Arc::new(EgressPolicy::default());
+    daemon.approvals.bind(&s, binding("local:alice"));
+    let k = vec!["mcp.call_tool work work args=sha256:x".to_string()];
+    let a = daemon.approvals.request(&s, &s, "req-1", Reason::NeedsApproval, k.clone(), None).unwrap();
+    let e = grant_json(&daemon, &serde_json::json!({"approval": a})).unwrap_err();
+    assert!(e.contains("not ready yet"), "{e}");
+    assert_eq!(granted_rows(&daemon), 0, "on record, and not granted");
+    daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    grant_json(&daemon, &serde_json::json!({"approval": a})).unwrap();
+    assert_eq!(granted_rows(&daemon), 1);
+    assert!(policy.approvals().is_approved(&k[0]));
+}
+
+/// Nor does it matter what becomes of the pending approval once its grant is
+/// on record: it may run out while the row waits for the log.
+#[test]
+fn a_grant_on_record_takes_effect_though_its_approval_ran_out_meanwhile() {
+    let (_d, daemon) = daemon();
+    let s = audit::SessionId::new().to_string();
+    let policy = Arc::new(EgressPolicy::default());
+    daemon.approvals.register(&s, policy.clone(), audit::AuditEvent::new(audit::EventKind::SessionStart));
+    daemon.approvals.bind(&s, binding("local:alice"));
+    let k = vec!["github pr.create github.com/acme/web".to_string()];
+    let a = daemon.approvals.request(&s, &s, "req-1", Reason::RuleOfTwo, k.clone(), None).unwrap();
+    let (d, id) = (daemon.clone(), a.clone());
+    *daemon.approvals.after_grant_row.lock().unwrap() = Some(Box::new(move || d.approvals.cancel(&id)));
+    let ok = grant_json(&daemon, &serde_json::json!({"approval": a})).is_ok();
+    assert_eq!((granted_rows(&daemon), ok, policy.approvals().is_approved(&k[0])), (1, true, true));
+}
+
 /// ADR-057: an approval is bound to the principal, session and policy
 /// identity it was asked under, and lasts only as long as granted.
 #[test]

@@ -68,7 +68,9 @@ impl BrokerDirs {
     pub fn ctl_sock(&self) -> PathBuf {
         self.run_dir.join("ctl.sock")
     }
-    /// The daemon's number, for as long as it is there (ADR-079).
+    /// The number of the daemon that holds `brokerd.lock`: written as soon as
+    /// it does and removed when it ends by itself, not when it is killed
+    /// (ADR-079).
     pub fn pid_file(&self) -> PathBuf {
         self.run_dir.join("brokerd.pid")
     }
