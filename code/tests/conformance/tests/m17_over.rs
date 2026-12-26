@@ -267,8 +267,11 @@ fn an_attempt_refused_for_want_of_its_ready_row_leaves_no_server() {
     // SQLite adds up its short sleeps, and on a slow machine they take longer.
     let mut row_waits = 5.0;
     let mut missed = Vec::new();
-    let shown = (0..6).any(|n| {
-        refused_for_want_of_its_ready_row(&lab, &format!("a{n}"), &mut row_waits).map_err(|e| missed.push(e)).is_ok()
+    // When in that time to call. Early suits a slow machine. Late is for a ready
+    // row behind another (Linux: a refused system call's): they share a commit.
+    let shown = [0.4, 0.75].repeat(3).into_iter().enumerate().any(|(n, part)| {
+        let r = refused_for_want_of_its_ready_row(&lab, &format!("a{n}"), &mut row_waits, part);
+        r.map_err(|e| missed.push(e)).is_ok()
     });
     assert!(shown, "the log was never free between the two rows with a call waiting: this shows nothing: {missed:#?}");
     lab.h.verify_audit().unwrap();
@@ -276,7 +279,7 @@ fn an_attempt_refused_for_want_of_its_ready_row_leaves_no_server() {
 
 /// The attempt's ready row has to give up on the log, and the later one for its
 /// call must not have: an error if a busy machine made it otherwise.
-fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f64) -> Result<(), String> {
+fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f64, part: f64) -> Result<(), String> {
     let log = rusqlite::Connection::open(lab.h.audit_db()).unwrap();
     log.busy_timeout(Duration::from_secs(5)).unwrap();
     let rows = |kind: EventKind| -> i64 {
@@ -291,12 +294,18 @@ fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f
         log.query_row(q, [start, stop, refused], |r| r.get(0)).unwrap()
     };
     until("nothing runs", || left() == 0);
-    let [starts, ready] = [EventKind::SessionStart, EventKind::SessionReady].map(rows);
+    let starts = rows(EventKind::SessionStart);
+    // The attempt's own row: a server that is left writes one too.
+    let is_ready = || {
+        let q = "SELECT count(*) FROM events WHERE kind = 'session.ready' AND session =
+                 (SELECT session FROM events WHERE kind = 'session.start' ORDER BY seq LIMIT 1 OFFSET ?1)";
+        log.query_row(q, [starts], |r| r.get::<_, i64>(0)).unwrap() > 0
+    };
     let [alive, asks] = ["alive", "asks"].map(|f| lab.ws.join(format!("{attempt}.{f}")));
     let touched = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).map_or(0.0, secs);
     // The call has the rest of that time to arrive, and the log has to be free
     // again less than this after the first row gave up.
-    let wait = *row_waits * 0.4;
+    let wait = *row_waits * part;
     let script = format!(
         "(while :; do echo > {attempt}.alive; sleep 0.05; done) & sleep {wait:.1}; echo > {attempt}.asks; {}",
         lab.caller()
@@ -312,7 +321,7 @@ fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f
         eprintln!("missed: {why}");
         Err(why)
     };
-    if rows(EventKind::SessionReady) > ready {
+    if is_ready() {
         log.execute_batch("ROLLBACK").unwrap();
         return over(run, "it was ready before the log was locked".into());
     }
@@ -326,10 +335,10 @@ fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f
     // The other row is that of the server its call was waiting for: so that one
     // had not given up when the log was free, however long either took.
     let waited = rows(EventKind::SessionStart) == starts + 2;
-    let was_ready = rows(EventKind::SessionReady) > ready;
+    let was_ready = is_ready();
     if asked == 0.0 || was_ready || !waited {
-        let asked =
-            if asked == 0.0 { "never".into() } else { format!("{:.1} s before the log was free", freed - asked) };
+        let ago = format!("{:.1} s before the log was free", freed - asked);
+        let asked = if asked == 0.0 { "never" } else { &ago };
         return over(run, format!("it called {asked}; that waited: {waited}; the attempt was ready: {was_ready}"));
     }
     assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::LaunchRefused));
