@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "outputs-revoked-after-reading",
+  "model": "sandbox-authority-169912a",
+  "scenario": "outputs-revoked-after-reading",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","work":25,"outputs":20}},
+    {"at":65,"node":"n1","revoke":{"attempt":"a1"}},
+    {"at":125,"node":"n1","start":{"attempt":"a1","work":25}}
+  ],
+  "faults": [
+    {"at":5,"kind":"kill","node":"n1","before":"ready-row"}
+  ],
+  "description": "Not tried. Generated from the space sandbox-outputs: revoked-after-reading, events kill:n1/before/ready-row@5. Checks predicted to fail, and the trial that showed such a failure before, or new: none at b5bd38c; none at 4ede5de; none at 169912a."
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "leases-revoked-then-renewed-2",
+  "model": "sandbox-authority-169912a",
+  "scenario": "leases-revoked-then-renewed-2",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","fence":1,"lease":100,"work":200}},
+    {"at":65,"node":"n1","revoke":{"attempt":"a1","ticks":50}},
+    {"at":95,"node":"n1","renew":{"fence":1,"ttl":80}}
+  ],
+  "faults": [
+    {"at":65,"kind":"kill","node":"n1","before":"stop-row"},
+    {"at":35,"kind":"log-down","node":"n1","ticks":45}
+  ],
+  "description": "Not tried. Generated from the space sandbox-leases: revoked-then-renewed, events kill:n1/before/stop-row@65 log-down:n1@35+45. Checks predicted to fail, and the trial that showed such a failure before, or new: b10 (T5) at b5bd38c; b10 (T5) at 4ede5de; b10 (T5) at 169912a."
+}

@@ -2,19 +2,23 @@ name: chronos authority harness
 
 # Kills the real daemon, holds it up and takes its log and state files away, at three pinned commits, and keeps what
 # it left. See code/tests/chronos-authority/README.md. It judges whether the faults struck, not whether results are good.
+# The label chronos-campaign runs the scenarios in code/tests/chronos-campaign/ instead, ten times each.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "code/tests/chronos-authority/**"
+      - "code/tests/chronos-campaign/**"
       - ".github/workflows/chronos-authority.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: chronos-authority-${{ github.ref }}
-  cancel-in-progress: true
+  # A push does not stop a campaign that is under way.
+  group: chronos-authority-${{ github.ref }}-${{ github.event.action == 'labeled' && 'campaign' || 'known' }}
+  cancel-in-progress: ${{ github.event.action != 'labeled' }}
 
 defaults:
   run:
@@ -22,18 +26,20 @@ defaults:
     working-directory: code
 
 env:
-  RUNS: 3
+  RUNS: ${{ github.event.action == 'labeled' && 10 || 3 }}
   # 30 days by default, 90 for a milestone.
-  RETENTION_DAYS: 30
+  RETENTION_DAYS: ${{ github.event.action == 'labeled' && 90 || 30 }}
 
 jobs:
   harness:
+    name: ${{ github.event.action == 'labeled' && 'campaign' || 'harness' }} (${{ matrix.commit }})
+    if: github.event.action != 'labeled' || github.event.label.name == 'chronos-campaign'
     strategy:
       fail-fast: false
       matrix:
         commit: [b5bd38c, 4ede5de, 169912a]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     steps:
       # The branch itself, with its history: observations name the last commit that changed the harness.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -57,14 +63,29 @@ jobs:
           tests/chronos-authority/build.sh ${{ matrix.commit }} "$RUNNER_TEMP/build" | tail -12
           cp "$RUNNER_TEMP/build/build.json" "$RUNNER_TEMP/results/"
       - name: Check the harness
-        if: matrix.commit != 'b5bd38c'
+        if: github.event.action != 'labeled' && matrix.commit != 'b5bd38c'
         run: |
           python3 -I tests/chronos-authority/check_harness.py "$RUNNER_TEMP/build" "$RUNNER_TEMP/results/check" \
             | tee "$RUNNER_TEMP/results/check.txt"
+      # The predictions were made for these scenarios and these programs. Nothing runs if one differs.
+      - name: Check the campaign's scenarios and program
+        if: github.event.action == 'labeled'
+        run: |
+          (cd tests/chronos-campaign && sha256sum --check --strict --quiet SHA256SUMS)
+          [ "$(ls tests/chronos-campaign/scenarios | wc -l)" = 46 ]
+          grep -Fqx "${{ matrix.commit }} $(sha256sum "$RUNNER_TEMP/build/brokerd" | cut -d' ' -f1)" tests/chronos-campaign/BROKERD
       # Fails if a run did not happen as its scenario says. All of them run first. A run in which the machine stood still is repeated.
       - name: Run the scenarios
         run: |
-          python3 -I tests/chronos-authority/harness.py "$RUNNER_TEMP/build" "$RUNNER_TEMP/results/runs" --runs "$RUNS" \
+          scenarios=()
+          if [ "${{ github.event.action }}" = labeled ]; then
+            scenarios=(tests/chronos-campaign/scenarios/*.json)
+            # Chronos's model of this commit has no MCP servers.
+            if [ "${{ matrix.commit }}" = b5bd38c ]; then
+              scenarios=($(printf '%s\n' "${scenarios[@]}" | grep -v '/servers-'))
+            fi
+          fi
+          python3 -I tests/chronos-authority/harness.py "$RUNNER_TEMP/build" "$RUNNER_TEMP/results/runs" "${scenarios[@]}" --runs "$RUNS" \
             | tee "$RUNNER_TEMP/results/runs.txt"
       - name: Collect the results
         if: always()

@@ -1,0 +1,20 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "leases-renewed-by-another-fence",
+  "model": "sandbox-authority-169912a",
+  "scenario": "leases-renewed-by-another-fence",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","fence":2,"lease":100,"work":200}},
+    {"at":65,"node":"n1","renew":{"fence":1,"ttl":80}},
+    {"at":125,"node":"n1","start":{"attempt":"a2","fence":3,"work":25}}
+  ],
+  "faults": [
+    {"at":65,"kind":"kill","node":"n1","before":"start-row"},
+    {"at":5,"kind":"slow","node":"n1","before":"start-row","ticks":15}
+  ],
+  "description": "Not tried. Generated from the space sandbox-leases: renewed-by-another-fence, events kill:n1/before/start-row@65 slow:n1/start-row@5+15. Checks predicted to fail, and the trial that showed such a failure before, or new: none at b5bd38c; none at 4ede5de; none at 169912a."
+}

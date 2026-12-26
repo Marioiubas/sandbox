@@ -1,0 +1,21 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "revocations-revoked-twice",
+  "model": "sandbox-authority-169912a",
+  "scenario": "revocations-revoked-twice",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","work":200}},
+    {"at":65,"node":"n1","revoke":{"attempt":"a1","ticks":50}},
+    {"at":95,"node":"n1","revoke":{"attempt":"a1"}},
+    {"at":155,"node":"n1","start":{"attempt":"a1","work":25}}
+  ],
+  "faults": [
+    {"at":5,"kind":"log-down","node":"n1","ticks":45},
+    {"at":65,"kind":"records-down","node":"n1","ticks":45}
+  ],
+  "description": "Not tried. Generated from the space sandbox-revocations: revoked-twice, events log-down:n1@5+45 records-down:n1@65+45. Checks predicted to fail, and the trial that showed such a failure before, or new: b2 (T1, T2 or T6) at b5bd38c; none at 4ede5de; none at 169912a."
+}

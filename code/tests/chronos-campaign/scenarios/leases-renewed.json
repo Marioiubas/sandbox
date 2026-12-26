@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "leases-renewed",
+  "model": "sandbox-authority-169912a",
+  "scenario": "leases-renewed",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","fence":1,"lease":100,"work":200}},
+    {"at":65,"node":"n1","renew":{"fence":1,"ttl":80}}
+  ],
+  "faults": [
+    {"at":35,"kind":"kill","node":"n1","before":"stop-row"},
+    {"at":65,"kind":"log-down","node":"n1","ticks":15}
+  ],
+  "description": "Not tried. Generated from the space sandbox-leases: renewed, events kill:n1/before/stop-row@35 log-down:n1@65+15. Checks predicted to fail, and the trial that showed such a failure before, or new: b3 (T3), b4 (T3), b7 (T3) at b5bd38c; none at 4ede5de; none at 169912a."
+}
