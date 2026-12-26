@@ -9,7 +9,7 @@ status: verified
 confidence: high
 milestone: M0
 created: 2026-09-24
-updated: 2026-12-25
+updated: 2026-12-26
 related: ["[[Apple Virtualization Framework]]", "[[ADR-013 Seatbelt for macOS MVP with VZ Hedge]]", "[[Sandbox Launcher]]", "[[Topology-Forced Egress]]", "[[Two-Tier Isolation Design]]", "[[Risk Register]]", "[[Claude Code and sandbox-runtime]]", "[[Netguard Ingress]]", "[[Sentinel Swap Pattern]]", "[[Open Questions and Unverified Claims]]", "[[I5 Config Outside Writable Mounts]]", "[[M0 Contained Run]]", "[[ADR-084 What the Default Denial Does Not Cover on macOS]]"]
 ---
 
@@ -121,3 +121,4 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 - 2026-12-25: measured on macOS 26.5.2: `(deny default)` does not cover `process-info*` or `iokit-get-properties`, so `(allow process-info* (target same-sandbox))` alone restricts nothing. Only a `(deny process-info*)` before it does, and that also closes `sysctl(KERN_PROCARGS2)`, which a list of `sysctl-name`s does not. `ipc-sysv*` is closed by `(deny default (with message …))` and partly open under the bare `(deny default)` ([[ADR-084 What the Default Denial Does Not Cover on macOS]]).
 - 2026-12-25: a rule holds for a path, not for the file that was there. Moving a directory above it takes the file out of the rule. `(deny file-write-unlink (literal ...))` on the directory stops that and leaves its contents free ([[ADR-085 Tenants on One Host]]). `(deny file-read*)` does not stop a program from being executed, and what runs can be read from inside with an injected library: `process-exec*` has to be denied too.
 - 2026-12-25: `(deny file-read* (subpath X))` does not keep X where it is. Renamed, it is readable. A rule against reading inside a writable directory needs `(deny file-write* (subpath X))` beside it; `literal` is not enough, because a file in X can be moved out ([[ADR-085 Tenants on One Host]]).
+- 2026-12-26: measured on macOS 26.5.2: `(deny default)` refuses a connection to a driver only after the driver was asked. `(deny iokit-open-service)` refuses it before; `(deny iokit-open)` and `(deny iokit*)` do not. The profile names it: [[ADR-089 Accelerators Stay Out of Reach]].

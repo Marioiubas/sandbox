@@ -7,7 +7,7 @@ tags: [sandbox/build, moc]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-20
+updated: 2026-12-26
 summary: "How to build it: stack, repository layout, the ten-week plan with milestones M0-M4 and their acceptance criteria, the six-layer evaluation harness, red-team plan and risks."
 related: ["[[Tech Stack]]", "[[Repository Layout]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Evaluation Harness]]", "[[L1 Conformance Suite]]", "[[L2 Injection Benchmarks]]", "[[L3 Real-Work Utility]]", "[[L4 Product Metrics]]", "[[Conformance Probe Matrix]]", "[[Red-Team Plan]]", "[[Risk Register]]", "[[MOC Architecture]]", "[[MOC Decisions]]", "[[SymCC CI Gates]]", "[[SandboxEscapeBench]]", "[[Build Log]]", "[[M4 Release-Gate Evidence Matrix]]", "[[Isolation Tier Measurements]]", "[[Chronos Lifecycle Model]]", "[[External Security Review Package]]", "[[Accelerator Isolation Research]]"]
 sources: []
@@ -56,7 +56,7 @@ Layers L1-L6. L5 is [[SymCC CI Gates]] and L6 is [[SandboxEscapeBench]].
 - [[Isolation Tier Measurements]] — Measured comparison of native, broker, gVisor and Firecracker on the same CPU workloads (isolation-bench, non-gating): near-native CPU throughput in every tier; startup p50 on ubuntu-24.04 about 12 / 83 / 51 / 1035 ms; all compatibility probes pass and no tier has a network; planning numbers, no hard-tier backend shipped.
 - [[Chronos Lifecycle Model]] — Phase 8: a Chronos model of the session, approval and revocation lifecycle (small-scope exhaustive); its counterexamples became regression tests (ADR-063), and `m8_lifecycle` replays 8 scenarios with real signals and compares them with the model's predictions.
 - [[External Security Review Package]] — Phase 9: scope and materials for the external security review M4 requires (E7). Not engaged: no review has run and none is claimed.
-- [[Accelerator Isolation Research]] — Phase 10: what sessions get of the host's accelerators (nothing, measured on macOS and Linux) and the unrun NVIDIA protocol for allocation, residual memory, cleanup and reset.
+- [[Accelerator Isolation Research]] — Phases 10 and 22: what sessions get of the host's accelerators (nothing, measured on macOS and Linux), leftover GPU memory on an Apple M4, and the unrun NVIDIA protocol for allocation, residual memory, cleanup and reset.
 - [[L2 Injection Benchmarks]] — AgentDojo (97 tasks, 629 cases) and AgentDyn (560 cases) with the broker as the defense via a shim that turns mocked side effects into real HTTP through the proxy, >=2 frontier models and ASR@k for k=10-100; model-level suites (InjecAgent, ASB, WASP, OS-Harm, AgentHarm, CyberSecEval) as traffic generators.
 - [[L3 Real-Work Utility]] — Paired A/B runs, same model and seed, k>=3, on SWE-bench Verified (500 or stratified 100 in CI) and Terminal-Bench 2.x via Harbor, live-internet tasks tagged apart, every deny bucketed as policy-caused, agent noise or legitimately blocked.
 - [[L4 Product Metrics]] — Friction and overhead: >=80% fewer prompts on replayed traces, warm-connection added latency p50 <=5 ms and p95 <=25 ms, new terminated connection p50 <=15 ms, <=5% added wall-clock, native sandbox start <=150 ms, learned policy >=95% coverage within 3 sessions, 0 learned rules broader than a registrable domain without approval.

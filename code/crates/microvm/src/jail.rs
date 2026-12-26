@@ -213,4 +213,20 @@ mod tests {
         assert!(c.get("network-interfaces").is_none());
         assert_eq!(c["drives"][0]["is_read_only"], true);
     }
+
+    /// Firecracker can hand a host device to its guest since 1.19 (VFIO, a
+    /// developer preview). That takes `--enable-pci` and a section of its
+    /// own; this machine has neither, and no section but these (ADR-089).
+    #[test]
+    fn no_host_device_is_passed_to_the_guest() {
+        let c = vm_config(&Request { v: 1, mem_mib: 128, vcpus: 1, cpu_millicores: None });
+        // In no order: another crate of the workspace decides about that.
+        let mut keys: Vec<&str> = c.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["boot-source", "drives", "entropy", "machine-config", "vsock"]);
+        assert!(c["boot-source"]["boot_args"].as_str().unwrap().split(' ').any(|a| a == "pci=off"));
+        let a = jailer_args(Path::new(ROOT), 0, 1);
+        let vmm: Vec<&str> = a.iter().map(String::as_str).skip_while(|x| *x != "--").collect();
+        assert_eq!(vmm, ["--", "--no-api", "--config-file", "/vm.json"]);
+    }
 }

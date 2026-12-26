@@ -129,6 +129,24 @@ fn no_privilege_is_granted_and_the_command_goes_through_the_shim() {
     assert_eq!(ns, ["pid", "network", "ipc", "uts", "mount"]);
 }
 
+/// A device named here would be served by the host's driver without any flag
+/// (runsc registers VFIO and TPU drivers for what the list names), and a
+/// hook is how a GPU toolkit adds one (ADR-089).
+#[test]
+fn no_host_device_is_named_to_the_guest() {
+    let v = build("/bin/sh");
+    let keys = |v: &Value| {
+        let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+        k.sort_unstable();
+        k
+    };
+    assert_eq!(keys(&v), ["hostname", "linux", "mounts", "ociVersion", "process", "root"]);
+    assert_eq!(keys(&v["linux"]), ["namespaces"]);
+    for (dst, src, _) in table(&v) {
+        assert!(!src.starts_with("/dev"), "{dst} shows the guest {src}");
+    }
+}
+
 #[test]
 fn the_boundary_flags_are_constant() {
     let a = runsc_args(Path::new("/s/runsc"), Path::new("/s/bundle"), "ID");

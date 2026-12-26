@@ -4,6 +4,8 @@
 //!   denies by default and never allows `iokit-open`, so the GPU's IOKit
 //!   user client is unreachable. The same probe on the host finds the GPU
 //!   and allocates on it (recorded, not required: a CI VM may have none).
+//!   Metal needs more than the driver, so this alone does not show that the
+//!   driver is closed; `m22_accelerators` asks the drivers themselves.
 //! - Linux: the session's `/dev` is bubblewrap's minimal one, so no
 //!   accelerator device node (`nvidia*`, `dri`, `kfd`, `accel`) exists in it,
 //!   whatever the host has.

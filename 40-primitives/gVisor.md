@@ -9,7 +9,7 @@ status: verified
 confidence: medium
 milestone: phase2
 created: 2026-09-24
-updated: 2026-12-22
+updated: 2026-12-26
 related: ["[[Firecracker]]", "[[Container Runtimes and Escape History]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Cursor and Gemini CLI]]", "[[Cloud Sandbox Runtimes]]", "[[Open Questions and Unverified Claims]]", "[[I6 Single Canonicaliser]]", "[[Sandbox Launcher]]", "[[M3 CI Identity and MCP]]", "[[SandboxEscapeBench]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]"]
 ---
 
@@ -113,6 +113,8 @@ See `sources:` in the frontmatter; every URL is cited inline above.
   - **Inside the guest:** no Landlock by default, no seccomp user notification, no io_uring. Resource limits for CPU time, file size, open files and address space are enforced.
   - **Parent death.** `runsc run` does not die with its parent, although its children die with it. A supervisor must set the parent-death signal itself.
   - **Signals.** Attached `runsc run` does not forward signals; a SIGTERM to it ends the guest at once. `runsc kill` reaches the guest's init, rootless too (about 70 ms on a busy host).
+
+- 2026-12-26: **GPUs.** `--nvproxy` stays off: it hands calls on to the host's NVIDIA driver, and the exact arguments are pinned by `the_boundary_flags_are_constant`. A device listed in the container's description would need no flag, so that list is pinned too (`no_host_device_is_named_to_the_guest`). gVisor ignores `nodev`: a device node opens only if gVisor implements the device itself. Why it is ruled out: [[ADR-089 Accelerators Stay Out of Reach]].
 
 ## Build log
 

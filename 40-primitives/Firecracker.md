@@ -9,7 +9,7 @@ status: verified
 confidence: high
 milestone: phase2
 created: 2026-09-24
-updated: 2026-12-22
+updated: 2026-12-26
 related: ["[[Two-Tier Isolation Design]]", "[[Cloud Hypervisor]]", "[[gVisor]]", "[[Sandbox Launcher]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[Filesystem Control and Rollback]]", "[[Core Trait Contracts]]", "[[Topology-Forced Egress]]", "[[Open Questions and Unverified Claims]]", "[[I2 Fail-Closed Launch]]", "[[Tech Stack]]", "[[SandboxEscapeBench]]", "[[Vercel Sandbox]]", "[[M0 Contained Run]]", "[[L4 Product Metrics]]", "[[Risk Register]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[Isolation Tier Measurements]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]"]
 ---
 
@@ -123,6 +123,8 @@ See `sources:` in the frontmatter; every URL is cited inline above.
   - **vsock without a NIC is enough.** The guest connects to CID 2 and a port; Firecracker connects that to a Unix socket named `<uds_path>_<port>` on the host. Control, output and egress each use one port.
   - **No shared directory.** The workspace goes in as an ext4 image; declared outputs come back as bytes over vsock. The host never mounts what the guest wrote.
   - **Snapshots:** Firecracker's documentation calls resuming one snapshot more than once insecure without a mechanism that restores uniqueness. A warm pool needs that solved first.
+
+- 2026-12-26: **device passthrough.** v1.19.0 (2026-12-17) passes PCI devices with VFIO, as a developer preview: it takes `--enable-pci`, an IOMMU and the whole IOMMU group, pins all guest memory, and allows no snapshot ([documentation](https://github.com/firecracker-microvm/firecracker/blob/main/docs/device-passthrough.md)). The prototype uses none of it, and a test pins that: [[ADR-089 Accelerators Stay Out of Reach]].
 
 ## Build log
 
