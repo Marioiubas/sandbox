@@ -258,16 +258,13 @@ pub fn revoke(
         hook();
     }
     let out = serde_json::json!({ "scope": entry.scope, "not_after": entry.not_after });
-    let made = || Made::Scope(entry.scope.clone(), Term { asked, not_after: entry.not_after });
     // It is in force from its row on, and the file may take a while (ADR-088):
     // what is admitted from here on reads it there, and what runs ends now.
+    // Held first: who begins to watch too late to be told looks there next.
     UNFILED.hold(&path(dirs), vec![entry.clone()]);
-    note(dirs, made());
+    note(dirs, Made::Scope(entry.scope, Term { asked, not_after: entry.not_after }));
     drop(gate);
     file(dirs, now);
-    // Again, for who began to watch meanwhile. Admission refuses them already,
-    // unless it ran out between the two.
-    note(dirs, made());
     Ok(out)
 }
 
@@ -397,22 +394,24 @@ mod tests {
         assert!(!is_revoked(&dirs, &a1, 150), "and it still expires");
     }
 
-    /// Who starts to watch before the file is replaced sees it, however long
-    /// that takes: admission's look at the record, and the watch.
+    /// Who starts before the file is replaced is refused, however long that
+    /// takes: by admission's look at the record, which follows its watch.
     #[test]
-    fn a_watch_taken_before_the_file_is_replaced_sees_the_revocation() {
+    fn who_starts_before_the_file_is_replaced_is_refused() {
         let d = tempfile::tempdir().unwrap();
         let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
         dirs.ensure().unwrap();
         let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
-        let _earlier = watch(&dirs);
-        let (d2, seen) = (dirs.clone(), std::sync::Arc::new(std::sync::Mutex::new(None)));
-        let s2 = seen.clone();
-        BEFORE_FILE.set(Some(Box::new(move || *s2.lock().unwrap() = Some(watch(&d2)))));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d2 = dirs.clone();
+        BEFORE_FILE.set(Some(Box::new(move || {
+            let _watch = watch(&d2);
+            let job = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
+            tx.send(is_revoked(&d2, &job, crate::exec::now())).unwrap();
+        })));
         let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
         revoke(&dirs, &rec, scope, None, "local:u", 60, crate::exec::now()).unwrap();
-        let w = seen.lock().unwrap().take().unwrap();
-        assert!(w.saw(&Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) }, &[]));
+        assert!(rx.try_recv().unwrap(), "it was let in while the file was slow");
     }
 
     /// Its file may take longer than it lasts. Who began before it was asked
