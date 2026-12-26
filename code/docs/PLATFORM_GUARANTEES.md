@@ -41,7 +41,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 - **No tier gives a session a GPU or other accelerator.**
   - `broker capabilities` lists the host's devices and reports `exposure: none` for each tier (ADR-065).
   - A request with `limits.gpus > 0` is refused.
-  - On macOS a session cannot even ask a driver of the host for a connection (ADR-089).
+  - On macOS a session's request for an IOKit connection is refused before a driver of the host is asked (ADR-089).
   - The microVM prototype passes no host device, although Firecracker can since v1.19.0.
 - **On Linux a session can read the host's PCI device list in `/sys`.** That is device metadata, not access.
 - **What the broker does not claim:**

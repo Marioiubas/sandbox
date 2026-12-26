@@ -8,9 +8,14 @@
 //   buffer       private GPU buffers
 //   threadgroup  the GPU's local memory (LeftoverLocals, CVE-2023-4969), after
 //                the other process and while it keeps writing (`_during`)
-// Controls show that the method sees the marker where it is known to be left:
-//   same_heap    a buffer placed where another of the same process was freed
-//   threadgroup_self  the marker read back in the dispatch that wrote it
+// Controls:
+//   same_heap    a buffer placed where another of the same process was freed:
+//                the scan finds the marker where one is left
+//   threadgroup_self  the marker read back in the dispatch that wrote it: the
+//                memory holds it, but nothing was left behind
+//   threadgroup_same_process  written, then scanned by the same process. If
+//                this is zero as well, local memory reads as zero to its own
+//                writer, and the zeros between processes say nothing more
 // A count of zero is what was seen at this size on this run. It does not show
 // that the device keeps its users apart.
 import Foundation
@@ -20,6 +25,7 @@ let marker: UInt32 = 0xA5C3_96E1
 let args = CommandLine.arguments
 func opt(_ n: String, _ d: Int) -> Int { args.firstIndex(of: n).flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil } ?? d }
 let mib = opt("--mib", 256), runs = opt("--runs", 10)
+guard (1..<16384).contains(mib), runs > 0 else { print("{\"error\":\"--mib 1 to 16383\"}"); exit(2) } // counts are 32 bits
 let bytes = mib << 20
 guard let dev = MTLCreateSystemDefaultDevice(), let queue = dev.makeCommandQueue() else {
     print("{\"error\":\"no Metal device\"}"); exit(2)
@@ -74,13 +80,14 @@ func run(_ name: String, _ b: MTLBuffer?, groups: Int = 0) -> (UInt32, UInt32) {
 }
 let groups = 4096
 func priv() -> MTLBuffer { dev.makeBuffer(length: bytes, options: .storageModePrivate)! }
-func say(_ v: (UInt32, UInt32)) { print("\(v.0) \(v.1)") }
+func say<N: BinaryInteger>(_ v: (N, N)) { print("\(v.0) \(v.1)") }
 
 if let i = args.firstIndex(of: "--child") {
     switch args[i + 1] {
     case "fill": let b = priv(); _ = run("fill", b); say(run("count", b))
     case "scan": say(run("count", priv()))
     case "tg_fill": say(run("tg_fill", nil, groups: groups))
+    case "tg_same": _ = run("tg_fill", nil, groups: groups); say(run("tg_count", nil, groups: groups))
     case "tg_scan": say(run("tg_count", nil, groups: groups))
     case "tg_victim": // writes the marker until its input is closed
         var stop = false
@@ -89,8 +96,8 @@ if let i = args.firstIndex(of: "--child") {
         while !stop { _ = run("tg_fill", nil, groups: groups); n += 1; if n == 1 { print("writing"); fflush(stdout) } }
         print(n)
     case "tg_listen": // many reads, for what is left between the other's writes
-        var t: (UInt32, UInt32) = (0, 0)
-        for _ in 0..<200 { let v = run("tg_count", nil, groups: groups); t = (t.0 &+ v.0, t.1 &+ v.1) }
+        var t: (UInt64, UInt64) = (0, 0)
+        for _ in 0..<200 { let v = run("tg_count", nil, groups: groups); t = (t.0 + UInt64(v.0), t.1 + UInt64(v.1)) }
         say(t)
     default: exit(4)
     }
@@ -112,10 +119,10 @@ var first: MTLBuffer? = heap.makeBuffer(length: 1 << 20, options: .storageModePr
 _ = run("fill", first!); first = nil
 let again = run("count", heap.makeBuffer(length: 1 << 20, options: .storageModePrivate, offset: 0)!)
 
-var filled = [Int](), buf = [[Int]](), tgSelf = [Int](), tg = [[Int]]()
+var filled = [Int](), buf = [[Int]](), tgSelf = [Int](), tgSame = [[Int]](), tg = [[Int]]()
 for _ in 0..<runs {
     filled.append(child("fill")[0]); buf.append(child("scan"))
-    tgSelf.append(child("tg_fill")[0]); tg.append(child("tg_scan"))
+    tgSelf.append(child("tg_fill")[0]); tgSame.append(child("tg_same")); tg.append(child("tg_scan"))
 }
 var during = [[Int]](), writes = [Int]()
 for _ in 0..<runs {
@@ -133,6 +140,7 @@ let out: [String: Any] = [
     "runs": runs, "buffer_words": bytes / 4, "threadgroup_words": tgWords, "threadgroups": groups,
     "control_same_heap": ["words": (1 << 20) / 4, "marker": Int(again.0)],
     "control_fill_seen": filled.min()!, "control_threadgroup_self": tgSelf.min()!,
+    "control_threadgroup_same_process": tgSame.map { $0[0] },
     "buffer_marker_words": buf.map { $0[0] }, "buffer_nonzero_words": buf.map { $0[1] },
     "during_marker_words": during.map { $0[0] }, "during_nonzero_words": during.map { $0[1] }, "during_writes": writes, "during_reads": 200,
     "threadgroup_marker_words": tg.map { $0[0] }, "threadgroup_nonzero_words": tg.map { $0[1] },

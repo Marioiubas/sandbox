@@ -20,7 +20,7 @@ The measurements here check that claim, and they collect evidence for any future
 
 ## Leftover GPU memory on a Mac
 
-`metal_residue.swift` looks for what one process leaves in GPU memory for the next, outside any session. It covers private buffers and the GPU's local memory (LeftoverLocals, CVE-2023-4969), the latter also while the other process keeps writing. It counts a marker and never prints contents. Two controls show that it finds the marker where one is known to be left.
+`metal_residue.swift` looks for what one process leaves in GPU memory for the next, outside any session. It covers private buffers and the GPU's local memory (LeftoverLocals, CVE-2023-4969), the latter also while the other process keeps writing. It counts a marker and never prints contents. For buffers a control shows that it finds a marker that is left. For local memory there is none: on the M4 it reads as zero even to the process that wrote it (`control_threadgroup_same_process`), so zeros between processes are no evidence of separation there.
 
 ```bash
 swiftc -O metal_residue.swift -o /tmp/metal_residue && /tmp/metal_residue --mib 64 --runs 5

@@ -5,7 +5,7 @@
 //!   caller; OpenCL; a hardware video encoder. The drivers are not even
 //!   asked: the refusal is the sandbox's, not theirs.
 //! - Linux: no device node anywhere, not only in `/dev`: every other mount
-//!   is `nodev`, so a node on a disk does not open a device.
+//!   it can reach is `nodev`, so a node on a disk does not open a device.
 //!
 //! What this does not show, and ADR-089 does not claim: anything about how
 //! an accelerator keeps its users apart. No session is given one.
@@ -43,33 +43,58 @@ fn a_session_reaches_no_accelerator_driver_or_service() {
     for (name, r) in drivers {
         assert!(r == "absent" || r == NOT_PERMITTED, "a session reached the driver {name}: {r}");
     }
+    // 1100: refused by the sandbox. One that does not exist answers 1102.
     for (name, rc) in v["services"].as_object().unwrap() {
-        assert_ne!(rc, 0, "a session reached the service {name}");
+        assert_eq!(rc, 1100, "a session may ask for the service {name}");
     }
     assert_eq!(v["opencl_gpus"], 0, "{v}");
-    assert_ne!(v["encoder"], 0, "a session got a hardware video encoder: {v}");
+    // A virtual machine may have no encoder at all; then this shows nothing.
+    if host["encoder"] == 0 {
+        assert_ne!(v["encoder"], 0, "a session got a hardware video encoder: {v}");
+    }
 }
+
+/// Per mount point, whether device nodes are dead on it. It asks the kernel
+/// about the path as it is seen here: the table still lists the host's
+/// mounts that the session's own `/dev` and `/proc` cover.
+#[cfg(target_os = "linux")]
+const NODEV: &str = r#"
+import os
+points = [l.split(" ")[4].encode().decode("unicode_escape") for l in open("/proc/self/mountinfo")]
+for p in sorted(set(points + ["/", ".", "/tmp"])):
+    try:
+        f = os.statvfs(p).f_flag
+    except OSError:
+        continue  # covered, or not to be reached from here
+    print(int(bool(f & os.ST_NODEV)), p)
+"#;
 
 #[cfg(target_os = "linux")]
 #[test]
 fn no_mount_of_a_session_opens_a_device_node() {
     let h = Harness::new("version = 1\n");
-    let r = h.sh("cat /proc/self/mountinfo");
+    std::fs::write(h.repo_path().join("nodev.py"), NODEV).unwrap();
+    // The control: the host's own /dev is a mount where nodes work.
+    let out = std::process::Command::new("python3").args(["-I", "nodev.py"]).current_dir(h.repo_path()).output();
+    let host = String::from_utf8(out.unwrap().stdout).unwrap();
+    assert!(host.lines().any(|l| l == "0 /dev"), "the control shows nothing: {host}");
+
+    let r = h.sh("python3 -I nodev.py && echo --- && ls -A /dev");
     assert_eq!(r.code, 0, "{r:?}");
-    let mut seen = 0;
-    for l in r.stdout.lines() {
-        // id parent major:minor root mount-point options ...
-        let f: Vec<&str> = l.split(' ').collect();
-        if f[4].starts_with("/dev/") {
-            // bubblewrap's own few: null, zero, full, random, urandom, tty,
-            // the terminals and shared memory.
-            let n = f[4].split('/').nth(2).unwrap();
-            let own = ["null", "zero", "full", "random", "urandom", "tty", "pts", "shm", "console", "mqueue"];
-            assert!(own.contains(&n), "a node of the host in a session: {l}");
-        } else {
-            assert!(f[5].split(',').any(|o| o == "nodev"), "device nodes work under {}: {l}", f[4]);
-            seen += 1;
-        }
+    let (mounts, dev) = r.stdout.split_once("---").unwrap();
+    println!("session mounts:\n{mounts}session /dev:{}", dev.replace('\n', " "));
+    for point in ["/", ".", "/tmp"] {
+        assert!(mounts.lines().any(|l| l == format!("1 {point}")), "device nodes work on {point}: {mounts}");
     }
-    assert!(seen > 0, "{r:?}");
+    for l in mounts.lines().filter(|l| l.starts_with("0 ")) {
+        // bubblewrap's own few nodes are mounts of their own.
+        assert!(l.starts_with("0 /dev/"), "device nodes work on a mount of a session: {l}");
+    }
+    let own = [
+        "null", "zero", "full", "random", "urandom", "tty", "console", "ptmx", "pts", "shm", "fd", "stdin", "stdout",
+        "stderr", "core",
+    ];
+    for n in dev.split_whitespace() {
+        assert!(own.contains(&n), "a node that is not bubblewrap's own: /dev/{n}");
+    }
 }

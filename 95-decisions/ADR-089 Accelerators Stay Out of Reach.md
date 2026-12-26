@@ -8,7 +8,7 @@ status: proposal
 confidence: medium
 created: 2026-12-26
 updated: 2026-12-26
-summary: "Roadmap Phase 22, research only. No tier gives a session an accelerator, and none is designed here. Three ways to give one were compared on published evidence: a device node, a forwarding driver such as gVisor's nvproxy, and a whole device passed to a microVM. The first two are ruled out, because the host's GPU driver stays within the workload's reach. The third is the only one worth validating, and this note says what it would have to show first. What was built: on macOS a session no longer reaches any driver of the host before it is refused, the microVM tier is pinned to no host device, and both are tested. Leftover GPU memory was measured on an Apple M4: none found, which proves nothing about isolation."
+summary: "Roadmap Phase 22, research only. No tier gives a session an accelerator, and none is designed here. Three ways to give one were compared on published evidence: a device node, a forwarding driver such as gVisor's nvproxy, and a whole device passed to a microVM. The first two are ruled out, because the host's GPU driver stays within the workload's reach. The third is the only one worth validating, and this note says what it would have to show first. What was built: on macOS a request for an IOKit connection is refused before a driver of the host is asked, the microVM tier is pinned to no host device, and both are tested. Leftover GPU memory was measured on an Apple M4: none found, which proves nothing about isolation."
 related: ["[[ADR-065 Accelerator Reporting Without Device Exposure]]", "[[Accelerator Isolation Research]]", "[[ADR-084 What the Default Denial Does Not Cover on macOS]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]", "[[ADR-075 Jailed Firecracker on a Copied Workspace]]", "[[Firecracker]]", "[[gVisor]]", "[[Seatbelt]]", "[[I2 Fail-Closed Launch]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[MOC Decisions]]"]
 sources: ["https://arxiv.org/abs/2609.16546", "https://gputhor.com/", "https://gpubreach.ca/", "https://gpuhammer.com/", "https://arxiv.org/html/2507.08166v1", "https://blog.trailofbits.com/2024/01/16/leftoverlocals-listening-to-llm-responses-through-leaked-gpu-local-memory/", "https://kb.cert.org/vuls/id/446598", "https://gvisor.dev/docs/user_guide/gpu/", "https://docs.cloud.google.com/kubernetes-engine/docs/concepts/sandbox-pods", "https://github.com/firecracker-microvm/firecracker/blob/main/docs/device-passthrough.md", "https://docs.kernel.org/driver-api/vfio.html", "https://docs.nvidia.com/datacenter/tesla/mig-user-guide/concepts.html", "https://nvd.nist.gov/vuln/detail/CVE-2025-23266", "https://nvd.nist.gov/vuln/detail/CVE-2024-0132"]
 superseded_by:
@@ -41,7 +41,7 @@ The owner's directive for Phase 22: secure accelerator access is wanted in the e
 | Fact | Source |
 |---|---|
 | An unprivileged GPU program can get a root shell on the host by flipping bits in the GPU's memory, with the IOMMU on. The way there is memory-safety faults in the NVIDIA kernel driver. | [GPUBreach](https://gpubreach.ca/), IEEE S&P 2026 |
-| The same with ECC on, which was the recommended defence. Shown on RTX A4000, A4500, A5000 and A6000 (GDDR6). | [GPUThor](https://arxiv.org/abs/2609.16546), CCS 2026 |
+| The same with ECC on, which NVIDIA recommends as a defence. Shown on an RTX A6000. On the A4000, A4500 and A5000 bits were flipped too, but with ECC off: the cloud provider gave no way to turn it on. | [GPUThor](https://arxiv.org/abs/2609.16546), CCS 2026 |
 | Their first attack saw no flips on an A100 with HBM memory. The authors do not call that immunity. | [GPUHammer](https://gpuhammer.com/) |
 | On some AMD, Apple, Qualcomm and Imagination GPUs one process could read what another left in local memory. Apple says the M3 and A17 have fixes. NVIDIA says it is not affected. | [Trail of Bits](https://blog.trailofbits.com/2024/01/16/leftoverlocals-listening-to-llm-responses-through-leaked-gpu-local-memory/), [CERT VU#446598](https://kb.cert.org/vuls/id/446598) |
 | gVisor's `nvproxy` hands allowed calls on to the host's NVIDIA kernel driver. Its documentation says it is much less effective against faults in that driver and adds no isolation of the hardware. | [gVisor](https://gvisor.dev/docs/user_guide/gpu/) |
@@ -54,7 +54,7 @@ The owner's directive for Phase 22: secure accelerator access is wanted in the e
 ## Decision
 
 1. **No session gets an accelerator, in any tier.** `exposure` stays `none`, its only value, and `limits.gpus > 0` stays refused. There is no option for it.
-2. **The macOS profile names `iokit-open-service`** among what the default denial does not cover. A session's request ends at the sandbox and no driver of the host is asked.
+2. **The macOS profile names `iokit-open-service`** among what the default denial does not cover. A session's request for an IOKit connection ends at the sandbox and no driver of the host is asked.
 3. **The microVM tier is pinned to no host device.** A test holds the whole list of sections in Firecracker's configuration and every argument it gets. gVisor's arguments were pinned already, without `--nvproxy`.
 4. **Ruled out: every way that leaves the host's GPU driver within the workload's reach.** That is a device node in the standard tier, `iokit-open` on macOS, and `nvproxy`. GPUBreach gets to the host through that driver, with the IOMMU on.
 5. **Ruled out: one device for two sessions at the same time**, whether by time slices, MPS or MIG. For MIG the evidence is missing rather than bad.
@@ -96,7 +96,8 @@ The owner's directive for Phase 22: secure accelerator access is wanted in the e
 - **Setting a driver's properties** was refused by the sandbox without a rule of its own, for the two drivers tried.
 - **Finding a driver is still possible.** A session can learn that a driver exists, as it can read the machine's model.
 - **On Linux** the new test looks at mounts, not at a real GPU. No host with one was available.
-- **Leftover memory on the M4** ([[Accelerator Isolation Research]]): none was found, one machine, one driver version. Apple names the M3 and A17 as fixed; that later chips are is our reading, and it fits.
+- **The rule is about IOKit connections.** Drivers that are files in `/dev` on macOS are not covered by it. What a session may open there is as before and was not looked at in this phase.
+- **Leftover memory on the M4** ([[Accelerator Isolation Research]]): none was found, one machine, one driver version. For buffers a control shows that the method finds what is left. For local memory there is no such control: it reads as zero even to the process that wrote it, so those zeros say nothing about separation. Apple names the M3 and A17 as fixed; that later chips are is our reading, and it fits.
 
 ## Invariants affected
 
@@ -112,4 +113,5 @@ The owner's directive for Phase 22: secure accelerator access is wanted in the e
 
 - 2026-12-26: created and implemented.
   - **Tests:** `m22_accelerators::a_session_reaches_no_accelerator_driver_or_service` (macOS), `m22_accelerators::no_mount_of_a_session_opens_a_device_node` (Linux), `jail::tests::no_host_device_is_passed_to_the_guest`.
+  - **An AI review of this change** confirmed the rule and found faults in the evidence, all repaired: the Linux test read a table that also lists covered mounts and would have failed on ordinary Ubuntu hosts; the local-memory measurement had no control that finds a leftover; the ECC result was credited to four GPUs instead of one; the checks of services and of the encoder could pass on a machine that has none.
   - **Deliberate breaks, all noticed:** the rule removed; a profile that allows the drivers; a passed device in Firecracker's configuration; `--enable-pci` among its arguments.
