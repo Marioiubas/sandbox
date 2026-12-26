@@ -226,6 +226,103 @@ async fn a_revocation_on_record_ends_its_attempt_while_every_worker_is_busy() {
     drop(held);
 }
 
+/// On record is in force: neither what runs nor what asks to start waits for
+/// the file that is about to be replaced, however long that takes (ADR-088).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_revocation_on_record_ends_its_attempt_before_its_file_is_there() {
+    let t = Timed::new(None);
+    let att = json!({"principal": "agent:a", "network": [], "ttl_secs": 3600});
+    let cap = t.lab.rpc("capability.issue", json!({ "attenuation": att })).unwrap()["id"].clone();
+    let runs = [("a1", json!({})), ("a2", json!({ "capability": cap }))].map(|(a, with)| t.start(a, BUSY, with));
+    t.until_supervised(2);
+    let calls = [
+        ("session.revoke", json!({"workspace_id": "ws", "workload_id": "a1"})),
+        ("capability.revoke", json!({ "capability": cap })),
+    ];
+    for ((method, params), (_c, pid)) in calls.into_iter().zip(&runs) {
+        let (dirs, pid, cap) = (t.lab.dirs.clone(), *pid, cap.as_str().unwrap().to_string());
+        let looked = Arc::new(Mutex::new(false));
+        let l = looked.clone();
+        crate::revocation::BEFORE_FILE.set(Some(Box::new(move || {
+            let subject = crate::revocation::Subject { session_id: "01S", exec: Some(("ws", "a1", "a1")) };
+            let refused = match method {
+                "session.revoke" => crate::revocation::is_revoked(&dirs, &subject, crate::exec::now()),
+                _ => crate::delegation::lookup(&dirs, &cap, crate::exec::now()).is_err(),
+            };
+            assert!(refused, "{method}: it is on record and admits an attempt");
+            on_time(method, wall(), pid);
+            *l.lock().unwrap() = true;
+        })));
+        t.lab.rpc(method, params).unwrap();
+        assert!(*looked.lock().unwrap(), "{method}: this showed nothing");
+    }
+}
+
+/// Nor does a revocation wait for the file of another one or of a capability.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_revocation_waits_for_no_other_ones_file() {
+    let t = Timed::new(None);
+    let att = json!({"principal": "agent:a", "network": [], "ttl_secs": 3600});
+    let [slow, c2, c3] = [(); 3].map(|_| {
+        t.lab.rpc("capability.issue", json!({ "attenuation": att })).unwrap()["id"].as_str().unwrap().to_string()
+    });
+    let caps = [c2, c3];
+    let runs = [
+        ("a1", json!({})),
+        ("a2", json!({})),
+        ("a3", json!({"capability": caps[0]})),
+        ("a4", json!({"capability": caps[1]})),
+    ]
+    .map(|(a, with)| t.start(a, BUSY, with));
+    t.until_supervised(4);
+    let calls = [
+        ("session.revoke", json!({"workspace_id": "ws", "workload_id": "other"})),
+        ("capability.revoke", json!({ "capability": slow })),
+    ];
+    for (k, (method, params)) in calls.into_iter().enumerate() {
+        let (dirs, rec) = (t.lab.dirs.clone(), t.lab.server.daemon.recorder.clone());
+        let pids = [runs[k].1, runs[k + 2].1];
+        let (attempt, cap) = (format!("a{}", k + 1), caps[k].clone());
+        let looked = Arc::new(Mutex::new(None));
+        let l = looked.clone();
+        crate::revocation::BEFORE_FILE.set(Some(Box::new(move || {
+            let log = rec.clone();
+            let rows = || {
+                let of = |kind| log.all_of(kind).unwrap().len();
+                [of(EventKind::SessionRevoked), of(EventKind::CapabilityRevoked)]
+            };
+            let before = rows();
+            let others = std::thread::spawn(move || {
+                let scope = json!({"workspace_id": "ws", "workload_id": attempt});
+                let scope = crate::revocation::Scope::from_params(&scope).unwrap();
+                let now = crate::exec::now();
+                std::thread::scope(|s| {
+                    s.spawn(|| crate::revocation::revoke(&dirs, &*rec, scope, None, "local:u", 60, now).unwrap());
+                    s.spawn(|| crate::delegation::revoke(&dirs, &*rec, &cap, "local:u", now).unwrap());
+                });
+            });
+            // Tests that run beside this one share its gate, and may hold it
+            // for the 5 s that a row waits.
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while rows() != before.map(|n| n + 1) {
+                assert!(Instant::now() < deadline, "{method}: the others wait for its file");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            pids.into_iter().for_each(|pid| on_time(method, wall(), pid));
+            *l.lock().unwrap() = Some(others);
+        })));
+        t.lab.rpc(method, params).unwrap();
+        looked.lock().unwrap().take().expect("this showed nothing").join().unwrap();
+        // They were on record while the first file was written, and are filed.
+        crate::revocation::forget(&t.lab.dirs);
+        crate::delegation::forget(&t.lab.dirs);
+        let (a, now) = (format!("a{}", k + 1), crate::exec::now());
+        let subject = crate::revocation::Subject { session_id: "01S", exec: Some(("ws", &a, &a)) };
+        assert!(crate::revocation::is_revoked(&t.lab.dirs, &subject, now), "{a}: lost");
+        assert!(crate::delegation::lookup(&t.lab.dirs, &caps[k], now).is_err(), "its capability: lost");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lease_ends_on_time_while_operators_wait_for_the_log() {
     let t = Timed::new(None);

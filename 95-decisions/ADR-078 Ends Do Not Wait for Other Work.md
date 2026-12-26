@@ -68,7 +68,7 @@ ADR-071's promise is not changed.
 
 - **The kill is on time; the result may be late.** A result still waits for its hashes and its row. A scheduler that waits for the lease and not for the result is not affected.
 - **During the launch itself** nothing is enforced until the launcher has returned the process. An attempt whose lease lapses in that time is killed as soon as it returns.
-- **A revocation counts once its row is written.** Its request may still wait up to 5 s for a locked log, and for the rows of attempts that are ending (ADR-076, Limits).
+- **A revocation counts once its row is written.** The sessions it ends notice within 250 ms, also while its state file is slow. Until 2026-12-25 they were told only after the file was replaced, which contradicted point 2 ([[ADR-088 In Force from the Row On]]). Its request may still wait up to 5 s for a locked log, and for the rows of attempts that are ending (ADR-076, Limits).
 - **A stopped or starved `brokerd`** enforces nothing: a machine with no processor time left, a suspended host, or a killed daemon (ADR-071 and ADR-063 state these).
 - **At most 512 rows of the proxy and the relay can wait at once.** `block_in_place` takes its threads from a pool of tokio's that holds 512. With a locked log and about 600 refused connections at once, `daemon.status` took 8 to 9 s; with 450 it took 0.01 s (Chronos, Linux). Leases still end on time, because the enforcing thread is not one of them.
 - **The list of revocations and fences in memory grows** with every revocation and every fenced start (`revocation/watch.rs`). An entry is dropped once every session that was open when it was made has ended. So one session that stays open for weeks keeps all entries of those weeks; each is a few short strings.
@@ -108,6 +108,7 @@ Elsewhere:
 - extends:: [[ADR-076 The Audit Record Decides What Is Revoked]]
 - extended by:: [[ADR-080 What Is Left of an Attempt That Is Over]]
 - extended by:: [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]
+- extended by:: [[ADR-088 In Force from the Row On]]
 
 ## Build log
 
@@ -117,3 +118,4 @@ Elsewhere:
 - One deliberate break went unnoticed at first (the guard set after the ready row): on a busy machine the test chose a lease longer than the time the log was locked. The test now accepts only a lease that ends in that time.
 - Latency (`m4_latency`, debug build, three runs each in turns with `5b294e4`, on a machine that was also fuzzing): no difference beyond the spread between runs. First byte through the broker, median of the p50: 24.7 → 23.1 ms (splice), 29.9 → 32.2 ms (terminated), 30.0 → 29.5 ms (Nagle upstream). This shows only that nothing got much slower.
 - 2026-12-25: the Chronos session tested `0c6b0cf` on Linux. All cases of T7 hold. It found T12 to T15; the repairs are in [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]] and [[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]. Decisions 1, 6 and 7 and the Limits are corrected here.
+- 2026-12-25: a revocation waited for its state file after all (T20, found by the Chronos session). Repaired: [[ADR-088 In Force from the Row On]].

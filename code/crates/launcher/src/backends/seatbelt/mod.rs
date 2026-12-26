@@ -25,6 +25,8 @@ pub(crate) const CANARY: &str = "canary";
 /// that allows reading everything allows both). The sandbox is inherited
 /// and cannot be left, so this holds after `setsid()`, a double fork or
 /// reparenting to launchd. Asked without producing a denial report.
+/// `false` once the directory is being removed: of a file that is gone the
+/// kernel says that nobody may read it, a stranger included.
 #[cfg(target_os = "macos")]
 pub fn in_session_sandbox(pid: i32, session_dir: &Path) -> bool {
     use std::ffi::{CString, c_char, c_int};
@@ -44,11 +46,13 @@ pub fn in_session_sandbox(pid: i32, session_dir: &Path) -> bool {
     let op = c"file-read-data";
     // SAFETY: sandbox_check(3) only reads its arguments; the path filter
     // takes one NUL-terminated string.
-    unsafe {
+    let member = unsafe {
         sandbox_check(pid, std::ptr::null(), 0) == 1
             && sandbox_check(pid, op.as_ptr(), FILTER_PATH | NO_REPORT, marker.as_ptr()) == 0
             && sandbox_check(pid, op.as_ptr(), FILTER_PATH | NO_REPORT, canary.as_ptr()) == 1
-    }
+    };
+    // Looked at last: nothing puts it back, so it was there when asked about.
+    member && session_dir.join(CANARY).symlink_metadata().is_ok()
 }
 
 pub struct SeatbeltBackend {
@@ -66,13 +70,27 @@ fn layer(name: &str, required: bool, ok: bool, detail: impl Into<String>) -> Lay
     LayerStatus { name: name.into(), required, ok, detail: detail.into() }
 }
 
+/// A new directory for one probe alone: sessions that start together probe
+/// together, and each removes its own when it is done.
+fn own_temp_dir() -> std::io::Result<PathBuf> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let template = std::env::temp_dir().join("broker-probe-XXXXXX");
+    let mut path = std::ffi::CString::new(template.as_os_str().as_bytes())?.into_bytes_with_nul();
+    // SAFETY: a NUL-terminated buffer of ours, which mkdtemp(3) changes in
+    // place and does not lengthen.
+    if unsafe { libc::mkdtemp(path.as_mut_ptr().cast()) }.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    path.pop();
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(path)))
+}
+
 impl SeatbeltBackend {
     /// Apply a tiny profile that denies reading a canary file and check the
     /// denial actually happens (fail closed if Seatbelt silently no-ops).
     fn canary_check(&self) -> Result<(), String> {
-        let dir = std::env::temp_dir().join(format!("broker-probe-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let canary = dir.join("canary").canonicalize().unwrap_or_else(|_| dir.join("canary"));
+        let dir = own_temp_dir().map_err(|e| format!("no directory for the probe: {e}"))?;
+        let canary = dir.join("canary");
         let result = (|| {
             std::fs::write(&canary, "canary").map_err(|e| e.to_string())?;
             let canary = canary.canonicalize().map_err(|e| e.to_string())?;
@@ -89,7 +107,11 @@ impl SeatbeltBackend {
             if out.status.success() || String::from_utf8_lossy(&out.stdout).contains("canary") {
                 return Err("a Seatbelt deny rule was not enforced".into());
             }
-            Ok(())
+            // Nothing to read is no denial.
+            match std::fs::read(&canary) {
+                Ok(c) if c == b"canary" => Ok(()),
+                _ => Err("the canary was gone: this shows no denial".into()),
+            }
         })();
         let _ = std::fs::remove_dir_all(&dir);
         result
@@ -219,4 +241,69 @@ pub(crate) fn check_outside_writable(shim: &Path, writable: &[PathBuf]) -> anyho
         anyhow::bail!("the sandbox shim {} is inside writable root {} (I5)", shim.display(), w.display());
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// Sessions that start at the same moment probe at the same moment.
+    #[test]
+    fn probes_at_the_same_time_do_not_disturb_each_other() {
+        let failed: Vec<String> = std::thread::scope(|s| {
+            let probes: Vec<_> = (0..8)
+                .map(|_| s.spawn(|| (0..10).filter_map(|_| SeatbeltBackend::default().canary_check().err()).collect()))
+                .collect();
+            probes.into_iter().flat_map(|p| -> Vec<String> { p.join().unwrap() }).collect()
+        });
+        assert!(failed.is_empty(), "{} of 80 failed: {failed:?}", failed.len());
+    }
+
+    /// Every teardown looks at every process of this user while a session's
+    /// directory may be going. One in another sandbox that may read it (of
+    /// another state directory, or another product's) is no member then.
+    #[test]
+    fn a_stranger_is_no_member_while_the_directory_goes() {
+        let d = tempfile::tempdir().unwrap();
+        let mut stranger =
+            Command::new(SANDBOX_EXEC).args(["-p", "(version 1)(allow default)", "/bin/sleep", "60"]).spawn().unwrap();
+        let pid = stranger.id() as i32;
+        std::thread::sleep(Duration::from_millis(300));
+        let end = std::time::Instant::now() + Duration::from_secs(3);
+        let (mut taken, mut asked) = (0, 0);
+        for n in 0.. {
+            if std::time::Instant::now() > end {
+                break;
+            }
+            let dir = d.path().join(n.to_string());
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join(MARKER), b"").unwrap();
+            std::fs::write(dir.join(CANARY), b"c").unwrap();
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    std::thread::sleep(Duration::from_micros(n % 100));
+                    std::fs::remove_file(dir.join(CANARY)).unwrap();
+                });
+                while dir.join(CANARY).exists() {
+                    asked += 1;
+                    taken += usize::from(in_session_sandbox(pid, &dir));
+                }
+            });
+        }
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        assert_eq!(taken, 0, "a stranger was taken for a member {taken} times of {asked}");
+    }
+
+    /// A read that fails because there is nothing to read is no denial.
+    #[test]
+    fn a_canary_that_is_gone_shows_no_denial() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let fake = d.path().join("sandbox-exec");
+        std::fs::write(&fake, "#!/bin/sh\n/bin/mv \"$4\" \"$4.gone\"\nexit 1\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let err = SeatbeltBackend { sandbox_exec: fake }.canary_check().unwrap_err();
+        assert!(err.contains("shows no denial"), "{err}");
+    }
 }

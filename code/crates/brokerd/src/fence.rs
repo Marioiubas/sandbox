@@ -93,12 +93,13 @@ pub fn check(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> Result<(), 
 /// carries a higher one). Returns whether a fence was taken, so running
 /// attempts it supersedes can be told.
 pub fn claim(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> Result<bool, Refusal> {
-    // An older attempt's result is on record before this, or superseded.
-    let _revoking = req.fence.map(|_| crate::revocation::revoking());
+    // Without a fence it takes nothing, so it waits for nobody's file
+    // (ADR-088). A fence taken right after this look ends it: it watches and
+    // has its place in [`slots`] already.
+    let Some(fence) = req.fence else { return check(dirs, req, now).map(|()| false) };
     let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut book = load(dirs).map_err(unreadable)?;
     admissible(&book, req, now)?;
-    let Some(fence) = req.fence else { return Ok(false) };
     book.marks.retain(|m| m.keep_until > now);
     book.marks.retain(|m| !(m.workspace_id == req.workspace_id && m.workload_id == req.workload_id));
     if book.marks.len() >= MAX_WORKLOADS {
@@ -115,8 +116,13 @@ pub fn claim(dirs: &BrokerDirs, req: &ExecutionRequest, now: i64) -> Result<bool
         at: now,
         keep_until: now.saturating_add(FENCE_HORIZON_SECS),
     });
+    #[cfg(test)]
+    crate::revocation::before_file();
     crate::state_file::store(&path(dirs), &book).map_err(unreadable)?;
     let taken = Made::Fence(req.workspace_id.clone(), req.workload_id.clone(), fence);
+    // An older attempt's result is on record before this, or superseded. Only
+    // now: nothing that ends waits for the file (ADR-088).
+    let _revoking = crate::revocation::revoking();
     crate::revocation::note(dirs, taken);
     Ok(true)
 }

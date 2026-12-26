@@ -41,9 +41,18 @@ impl Server {
         }
     }
 
+    /// Returns once the daemon is stopping.
+    pub(super) async fn stops(&self) {
+        while !self.daemon.stopping() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     /// Kill every running session (again as starting ones register) until
-    /// none is left or `grace` has passed; each session's task writes its
-    /// `session.stop` as it tears down.
+    /// none is left; each session's task writes its `session.stop` as it tears
+    /// down. A start gets `grace` to end. A session whose process does not go
+    /// has no such limit: this process stays for as long as that one anyway,
+    /// so the session's end is put on the record when it has one (I9, ADR-088).
     pub(super) async fn end_sessions(&self, grace: Duration) {
         self.daemon.stop();
         let deadline = Instant::now() + grace;
@@ -51,8 +60,13 @@ impl Server {
             self.daemon.kill_all_sessions();
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        // Nothing runs in these any more; they end on the record (I9).
-        while self.concluding.load(Ordering::SeqCst) > 0 {
+        let mut again = Instant::now();
+        while self.daemon.supervised.load(Ordering::SeqCst) > 0 {
+            // Seldom: each look goes through all processes of this host.
+            if again <= Instant::now() {
+                again = Instant::now() + Duration::from_secs(1);
+                self.daemon.kill_all_sessions();
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }

@@ -26,6 +26,7 @@ mod replaced_tests;
 mod running;
 
 pub use mcp_launch::{McpProcess, McpStartError, Serves};
+pub(crate) use running::Supervised;
 
 use assemble::{Assembled, SessionKind};
 use running::{Listener, accept_loop};
@@ -45,6 +46,9 @@ pub struct Daemon {
     /// Sessions between `session.start` and registration: the daemon may
     /// not exit while one is starting (it would leave the sandbox behind).
     pub(crate) starting: std::sync::atomic::AtomicUsize,
+    /// Sessions whose end somebody waits for, to put it on the record. The
+    /// daemon ends after that, however long it takes (ADR-088).
+    pub(crate) supervised: std::sync::atomic::AtomicUsize,
     hash_cache: Mutex<HashMap<(PathBuf, u64, i64, u64), String>>,
     /// Identity token issuers' key sets (M3 CI identity).
     pub jwks: crate::identity::JwksCache,
@@ -82,6 +86,7 @@ impl Daemon {
             shim,
             sessions: Mutex::new(HashMap::new()),
             starting: Default::default(),
+            supervised: Default::default(),
             stopping: Default::default(),
             hash_cache: Mutex::new(HashMap::new()),
             jwks: Default::default(),

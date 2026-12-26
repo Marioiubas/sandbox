@@ -46,6 +46,8 @@ pub enum Cause {
     Deadline(State),
     /// By its caller: cancelled, or gone.
     Caller,
+    /// By the broker: its launch was refused after its process had started.
+    Refused,
     /// It worked for a session that ended [`AFTER_END`] ago.
     Served,
 }
@@ -61,6 +63,7 @@ impl Cause {
             Cause::LeaseLapsed => "its lease lapsed",
             Cause::Deadline(_) => "its deadline passed",
             Cause::Caller => "cancelled by its caller, or its caller is gone",
+            Cause::Refused => "its launch was refused",
             Cause::Served => "the session it worked for has ended",
         }
     }
@@ -417,8 +420,14 @@ impl Guard {
     }
 
     /// Its process has ended or is about to be waited for: `kill` whatever
-    /// is left of it a last time, while its pid is still its own.
+    /// is left of it a last time, while its pid is still its own. One that had
+    /// not ended by itself is ended early by this, whoever calls it and why:
+    /// only after a normal end may what works for it go on (ADR-080).
     pub fn disarm(&self) {
+        if self.session.ended.get().is_none() {
+            // Others have said why before they came here.
+            self.end_by(Cause::Refused);
+        }
         self.session.let_go();
     }
 
@@ -434,7 +443,11 @@ impl Guard {
     /// It did not end by itself: what works for it ends with it. By its
     /// caller, unless its terms say more.
     pub fn ended_early(&self) {
-        let _ = self.session.cause.set(self.session.terms.over().unwrap_or(Cause::Caller));
+        self.end_by(Cause::Caller);
+    }
+
+    fn end_by(&self, cause: Cause) {
+        let _ = self.session.cause.set(self.session.terms.over().unwrap_or(cause));
         self.enforcer.wake();
     }
 

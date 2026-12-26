@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// One writer at a time within the daemon.
+/// One writer of the file at a time within the daemon. Taken before the gate of
+/// [`crate::revocation`], never while holding it.
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// Revoked IDs on the audit record that the file does not have yet.
@@ -182,8 +183,8 @@ fn keep(dirs: &BrokerDirs, rec: &dyn Recorder, book: Book, c: Capability, now: i
 /// capabilities holds, though a daemon died before it was in the file.
 /// Returns how many revocations the file did not have.
 pub fn recover(dirs: &BrokerDirs, rec: &SqliteRecorder, now: i64) -> Result<usize, String> {
-    let _revoking = crate::revocation::revoking();
     let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _revoking = crate::revocation::revoking();
     let text = |e: &AuditEvent| e.detail.get("capability").and_then(|v| v.as_str()).unwrap_or_default().to_string();
     let mut revoked: Vec<String> = Vec::new();
     for row in on_record(rec, EventKind::CapabilityRevoked)? {
@@ -198,7 +199,8 @@ pub fn recover(dirs: &BrokerDirs, rec: &SqliteRecorder, now: i64) -> Result<usiz
         // While the file is unreadable no capability is usable, and what is
         // on record as revoked stays so once it can be read.
         Err(e) => {
-            UNFILED.settle(&path(dirs), Err(e), revoked);
+            UNFILED.hold(&path(dirs), revoked);
+            UNFILED.settle(&path(dirs), Err(e), 0);
             return Ok(0);
         }
     };
@@ -217,7 +219,8 @@ pub fn recover(dirs: &BrokerDirs, rec: &SqliteRecorder, now: i64) -> Result<usiz
     revoked.retain(|id| !book.revoked.contains(id) && book.capabilities.iter().any(|c| c.id == *id));
     if !revoked.is_empty() {
         book.revoked.extend(revoked.iter().cloned());
-        UNFILED.settle(&path(dirs), store(dirs, book, now), revoked.clone());
+        UNFILED.hold(&path(dirs), revoked.clone());
+        UNFILED.settle(&path(dirs), store(dirs, book, now), UNFILED.of(&path(dirs)).len());
     }
     Ok(revoked.len())
 }
@@ -250,10 +253,14 @@ pub fn delegate(
     now: i64,
 ) -> Result<Capability, String> {
     let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    // Its parent is not revoked between the check and the row. A revocation
+    // after it covers the new one too: its chain names its ancestors.
+    let gate = crate::revocation::deciding();
     let p = lookup(dirs, parent, now)?;
     let c = p.delegate(new_id(), a, now)?;
     let mut book = load(dirs)?;
     record(rec, EventKind::CapabilityDelegated, &c, serde_json::json!({ "parent": p.id }))?;
+    drop(gate);
     book.capabilities.push(c.clone());
     keep(dirs, rec, book, c, now)
 }
@@ -263,9 +270,9 @@ pub fn delegate(
 /// refused; once on record it holds. If the audit log cannot be written, what
 /// runs under any of them is stopped all the same (ADR-077).
 pub fn revoke(dirs: &BrokerDirs, rec: &dyn Recorder, id: &str, by: &str, now: i64) -> Result<Vec<String>, String> {
-    let _revoking = crate::revocation::revoking();
-    let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let mut book = load(dirs)?;
+    // Not `LOCK`: whoever has it may be waiting for the disk (ADR-088).
+    let gate = crate::revocation::revoking();
+    let book = load(dirs)?;
     let c = book.capabilities.iter().find(|c| c.id == id).cloned().ok_or_else(|| format!("no capability {id}"))?;
     let ids: Vec<String> =
         book.capabilities.iter().filter(|x| x.id == id || x.chain.contains(&c.id)).map(|x| x.id.clone()).collect();
@@ -274,13 +281,17 @@ pub fn revoke(dirs: &BrokerDirs, rec: &dyn Recorder, id: &str, by: &str, now: i6
         note(dirs, Made::StoppedCapabilities(ids));
         return Err(format!("{e}; {}", crate::revocation::NOT_RECORDED));
     }
-    for i in &ids {
-        if !book.revoked.contains(i) {
-            book.revoked.push(i.clone());
-        }
-    }
-    UNFILED.settle(&path(dirs), store(dirs, book, now), ids.clone());
+    // In force from its row on, as in `revocation::revoke` (ADR-088).
+    UNFILED.hold(&path(dirs), ids.clone());
     note(dirs, Made::Capabilities(ids.clone()));
+    drop(gate);
+    {
+        let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        #[cfg(test)]
+        crate::revocation::before_file();
+        let n = UNFILED.of(&path(dirs)).len();
+        UNFILED.settle(&path(dirs), load(dirs).and_then(|book| store(dirs, book, now)), n);
+    }
     Ok(ids)
 }
 

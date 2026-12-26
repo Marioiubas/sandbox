@@ -18,7 +18,7 @@ use crate::dirs::BrokerDirs;
 use crate::labels::LabelOwner;
 use crate::pipeline::{Outcome, PipelineCtx};
 use crate::proto::Exited;
-use crate::session::{Daemon, McpStartError, Serves};
+use crate::session::{Daemon, McpStartError, Serves, Supervised};
 use audit::{Dest, Reason, RequestId};
 use command::{Gate, Refusal};
 use netguard::CanonicalHost;
@@ -111,6 +111,7 @@ where
             (refused_pin(&m.dirs, &name, approved, why), serde_json::Value::Null, String::new())
         }
         Ok((d, mut p)) => {
+            let supervised = Supervised::new(&d);
             let sid = p.running.id.to_string();
             let command = std::mem::take(&mut p.command);
             let io = (
@@ -142,7 +143,7 @@ where
                             serde_json::Value::Null,
                         ),
                     };
-                    server = Some((w, r, d, p.running, p.workdir));
+                    server = Some((w, r, d, p.running, p.workdir, supervised));
                     (pin, init, sid)
                 }
                 _ => {
@@ -227,7 +228,7 @@ where
     }
     use tokio::io::AsyncWriteExt;
     let _ = agent_w.shutdown().await;
-    if let Some((w, r, d, running, workdir)) = server {
+    if let Some((w, r, d, running, workdir, _supervised)) = server {
         drop((w, r));
         // Its own terms or its agent session's ended it: it was killed, and
         // that ended the loop above.

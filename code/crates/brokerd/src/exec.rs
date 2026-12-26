@@ -38,7 +38,7 @@ impl Refusal {
             Cause::Superseded => FailureReason::Superseded,
             Cause::LeaseLapsed => FailureReason::LeaseExpired,
             Cause::Deadline(_) => FailureReason::Expired,
-            Cause::Stopped | Cause::Caller | Cause::Served => FailureReason::Cancelled,
+            Cause::Stopped | Cause::Caller | Cause::Refused | Cause::Served => FailureReason::Cancelled,
         };
         match c {
             Cause::LeaseLapsed => Refusal::new(reason, "the scheduler's lease lapsed before the launch"),
