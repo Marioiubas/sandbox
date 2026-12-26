@@ -12,6 +12,8 @@
  *               outputs LENGTH                                        a MiB of a declared output takes that long to read
  *               server LENGTH                                         an MCP server's program takes that long to open, once
  *               lie WORD                                              for check_harness.py only: do not do what is said
+ *             A STEP is one that a command of the scenario takes. The rows of MCP servers are none, and neither is what a
+ *             daemon writes into its files while it starts.
  *   events    what happened, one line each: TIME PID WORD ...
  *   last-row  the number of the newest row that was let through
  *   struck-ID made when that strike happens, so that a second brokerd does not repeat it
@@ -44,8 +46,17 @@ static int active;
 static pid_t self;
 static unsigned char kinds[FDS];
 static long long bytes_read[FDS], read_since[FDS], pace[FDS];
-/* The step whose write this thread has done and not yet synced. */
-static __thread const char *unsynced;
+static char output[FDS][32];
+/* Whether this process has let the row of a revocation through: only then does it write the file for a command. */
+static int revokes;
+
+struct row {
+    long long number;
+    char kind[40], session[40], agent[64];
+};
+/* The rows this thread has written and not yet synced. */
+static __thread struct row unsynced[64];
+static __thread int unsynced_rows;
 
 static int (*real_open)(const char *, int, ...);
 static int (*real_openat)(int, const char *, int, ...);
@@ -100,6 +111,11 @@ static int lies(const char *text, const char *word) {
     return strstr(text, line) != NULL;
 }
 
+static int ends(const char *path, const char *end) {
+    size_t n = strlen(path), m = strlen(end);
+    return n >= m && !strcmp(path + n - m, end);
+}
+
 static void wait_ns(long long length) {
     struct timespec t = {length / 1000000000LL, length % 1000000000LL};
     while (length > 0 && nanosleep(&t, &t) && errno == EINTR) {}
@@ -114,24 +130,28 @@ static int first(const char *id) {
     return fd >= 0;
 }
 
-/* A step is about to be taken, or was: strikes if a fault is due there. check_harness.py has it called elsewhere. */
-static void strike(const char *side, const char *step) {
+/* A step is about to be taken, or was: strikes if a fault is due there. check_harness.py has it called elsewhere. For a
+ * step on the log, `number` and `agent` say which row it is; for one on a file they are 0 and "-". */
+static void strike(const char *side, const char *step, long long number, const char *agent) {
     char text[4096], *rest = text;
     plan(text, sizeof text);
-    int shorter = lies(text, "short");
+    int shorter = lies(text, "short"), longer = lies(text, "long");
     if (lies(text, "nothing")) return;
+    /* An MCP server is started by the path of its program. */
+    if (ends(agent, "/chronos-server") && !lies(text, "any-row")) return;
+    if (!strcmp(step, "store-book") && !revokes && !lies(text, "any-store")) return;
     for (char *line; (line = strsep(&rest, "\n"));) {
         char id[32], what[8], when[8], name[32];
         long long from, length;
         if (sscanf(line, "strike %31s %7s %7s %31s %lld %lld", id, what, when, name, &from, &length) != 6) continue;
         if (strcmp(when, side) || strcmp(name, step) || now() < from) continue;
         if (!first(id)) continue;
-        event("struck %s %s %s", id, side, step);
+        event("struck %s %s %s %lld %s", id, side, step, number, agent);
         if (!strcmp(what, "kill")) {
             syscall(SYS_kill, self, SIGKILL);
             for (;;) pause();
         }
-        wait_ns(shorter ? length / 10 : length);
+        wait_ns(shorter ? length / 10 : longer ? length * 3 : length);
         event("went-on %s", id);
     }
 }
@@ -190,11 +210,6 @@ static long long last_row(long long set) {
     syscall(SYS_close, fd);
     return last;
 }
-
-struct row {
-    long long number;
-    char kind[40], session[40], agent[64];
-};
 
 static void copy(char *to, size_t size, const unsigned char *from, size_t n) {
     if (n > size - 1) n = size - 1;
@@ -263,40 +278,35 @@ static int rows(const unsigned char *page) {
     int cells = page[3] << 8 | page[4], refuse = 0;
     if (cells > (PAGE - 8) / 2) return 0;
     long long last = last_row(0), newest = last;
-    const char *step = NULL;
     for (int i = 0; i < cells; i++) {
         struct row row;
         if (!row_at(page, i, &row) || row.number <= last) continue;
-        step = step_of(row.kind);
+        const char *step = step_of(row.kind);
         if (lying("next-row")) {
             /* The fault named for a ready row strikes at the start row. */
-            if (!strcmp(step, "start-row")) strike("before", "ready-row");
+            if (!strcmp(step, "start-row")) strike("before", "ready-row", row.number, row.agent);
         } else if (lying("late-row")) {
             /* Struck once the row is synced. */
         } else {
-            strike("before", step);
+            strike("before", step, row.number, row.agent);
         }
         if (down("log-down")) {
             event("refused %s %lld %s %s %s", step, row.number, row.kind, row.session, row.agent);
             refuse = !lying("not-refused");
         } else {
             event("row %s %lld %s %s %s", step, row.number, row.kind, row.session, row.agent);
+            if (!strcmp(step, "revoke-row")) revokes = 1;
+            if (unsynced_rows == sizeof unsynced / sizeof *unsynced) event("too-many-rows");
+            else unsynced[unsynced_rows++] = row;
         }
         newest = row.number > newest ? row.number : newest;
     }
-    if (newest > last && !refuse) {
-        last_row(newest);
-        unsynced = step;
-    }
+    if (refuse) unsynced_rows = 0;
+    else if (newest > last) last_row(newest);
     return refuse;
 }
 
 /* -------------------------------------------------------------------------------------------------- the files */
-
-static int ends(const char *path, const char *end) {
-    size_t n = strlen(path), m = strlen(end);
-    return n >= m && !strcmp(path + n - m, end);
-}
 
 static const char *record_step(const char *path, const char *more) {
     static const char *const files[][2] = {
@@ -321,7 +331,7 @@ static int opening(const char *path, int flags) {
         event("server-went-on");
     }
     if (!step) return 0;
-    if (!lying("late-file")) strike("before", step);
+    if (!lying("late-file")) strike("before", step, 0, "-");
     if (down("records-down")) {
         event("refused %s", step);
         if (!lying("not-refused")) {
@@ -332,15 +342,21 @@ static int opening(const char *path, int flags) {
     return 0;
 }
 
+static int is_output(const char *path) {
+    const char *name = strrchr(path, '/');
+    return !strncmp(name ? name + 1 : path, "chronos-output-", 15);
+}
+
 static int opened(const char *path, int fd) {
     if (active && fd >= 0 && fd < FDS) {
         int kept = errno;
-        kinds[fd] = ends(path, "/state/audit.db-wal") ? WAL : ends(path, "chronos-output") ? OUTPUT : OTHER;
+        kinds[fd] = ends(path, "/state/audit.db-wal") ? WAL : is_output(path) ? OUTPUT : OTHER;
         if (kinds[fd] == OUTPUT) {
             bytes_read[fd] = 0;
             read_since[fd] = now();
-            pace[fd] = length_of("outputs");
-            event("reading %d", fd);
+            pace[fd] = lying("unpaced") ? 0 : length_of("outputs");
+            snprintf(output[fd], sizeof output[fd], "%s", strrchr(path, '/') ? strrchr(path, '/') + 1 : path);
+            event("reading %s", output[fd]);
         }
         errno = kept;
     }
@@ -383,7 +399,7 @@ int openat(int at, const char *path, int flags, ...) {
 int close(int fd) {
     REAL(real_close, "close");
     if (active && fd >= 0 && fd < FDS) {
-        if (kinds[fd] == OUTPUT) event("read-until %d %lld closed", fd, bytes_read[fd]);
+        if (kinds[fd] == OUTPUT) event("read-until %s %lld closed", output[fd], bytes_read[fd]);
         kinds[fd] = OTHER;
     }
     return real_close(fd);
@@ -401,11 +417,14 @@ ssize_t pwrite64(int fd, const void *data, size_t n, off64_t at) {
 int fsync(int fd) {
     REAL(real_fsync, "fsync");
     int result = real_fsync(fd), kept = errno;
-    if (active && fd >= 0 && fd < FDS && kinds[fd] == WAL && unsynced) {
-        const char *step = unsynced;
-        unsynced = NULL;
-        strike("after", step);
-        if (lying("late-row")) strike("before", step);
+    if (active && fd >= 0 && fd < FDS && kinds[fd] == WAL && unsynced_rows) {
+        int n = unsynced_rows;
+        unsynced_rows = 0;
+        for (int i = 0; i < n; i++) {
+            const char *step = step_of(unsynced[i].kind);
+            strike("after", step, unsynced[i].number, unsynced[i].agent);
+            if (lying("late-row")) strike("before", step, unsynced[i].number, unsynced[i].agent);
+        }
     }
     errno = kept;
     return result;
@@ -417,8 +436,8 @@ int rename(const char *from, const char *to) {
     const char *step = active ? record_step(to, "") : NULL;
     if (step && !result) {
         event("stored %s", step);
-        if (lying("late-file")) strike("before", step);
-        strike("after", step);
+        if (lying("late-file")) strike("before", step, 0, "-");
+        strike("after", step, 0, "-");
     }
     errno = kept;
     return result;
@@ -434,7 +453,7 @@ ssize_t read(int fd, void *data, size_t n) {
         bytes_read[fd] += got;
         if (bytes_read[fd] / MIB != before) {
             wait_ns(read_since[fd] + bytes_read[fd] / MIB * pace[fd] - now());
-            event("read-until %d %lld", fd, bytes_read[fd]);
+            event("read-until %s %lld", output[fd], bytes_read[fd]);
         }
         errno = kept;
     }

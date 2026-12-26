@@ -1,0 +1,17 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-only-a-server-refused",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-only-a-server-refused",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 100, "mcp": 20, "mcp_start": 20}}
+  ],
+  "faults": [
+    {"at": 19, "node": "n1", "kind": "log-down", "ticks": 10}
+  ],
+  "description": "While the log is down only rows of the MCP server come."
+}

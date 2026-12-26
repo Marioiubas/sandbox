@@ -1084,7 +1084,8 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 
 - **Goal.** A tool that repeats Chronos's findings T1 to T6, T19 and T20 on the real `broker` and `brokerd`, so that they no longer rest on trials by hand. Built by the AI agent that keeps Chronos, on the owner's word.
 - **Built:** `code/tests/chronos-authority/` and its workflow. A library loaded into the daemon kills it, holds it up or refuses a write at a named step. Nothing in `code/crates/` changed, and no repair is proposed.
-- **Checked** on Linux in a container, as root: 168 runs at three pinned commits, all of which counted. T1 to T6 fail at `b5bd38c`, T19 and T20 at `4ede5de`, and none of them at `169912a` (PR 33). `check_harness.py` places faults wrongly on purpose and alters good results: 51 checks, all noticed. Sandbox's own tests were not run for this, because nothing they cover changed. macOS is not covered.
+- **Reviewed** by an AI agent that wrote neither the harness nor Sandbox. It found no wrong result in these scenarios. It did find eleven ways in which another scenario could have fooled the harness, and checks that missed some violations. All are repaired, and the scenarios that showed most of them are in `check/`. One is worth knowing for Sandbox too: while anyone has the audit log open, a daemon that restarts after a kill does not see a row that was safe but not yet in SQLite's index. So look at a copy.
+- **Checked** on Linux in a container, as root: 168 runs at three pinned commits, all of which counted. T1 to T6 fail at `b5bd38c`, T19 and T20 at `4ede5de`, and none of them at `169912a` (PR 33). `check_harness.py` places faults wrongly on purpose and alters good results: 86 checks, all noticed. Sandbox's own tests were not run for this, because nothing they cover changed. macOS is not covered.
 - **Invariants touched:** none.
 - **Notes updated:** [[Chronos Lifecycle Model]]. No ADR.
-- **Next.** A draft pull request and its CI. The owner decides about the merge.
+- **Next.** The CI of draft PR 34. The owner decides about the merge.

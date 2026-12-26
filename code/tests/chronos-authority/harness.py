@@ -35,7 +35,7 @@ TICK = 0.1
 SOON = 10
 # How long after the end of an attempt its MCP server may work: 20 s.
 AFTER_END = 200
-# A sandbox starts within that many ticks after the daemon asks for the last time.
+# The daemon asks for the last time after the row of the start is written, and a sandbox starts within that many ticks then.
 LAUNCH = 5
 # A revocation is on record within that many ticks.
 RECORDED = 12
@@ -43,8 +43,15 @@ RECORDED = 12
 LOOK, BEAT = 0.02, 0.05
 # A run in which the machine stood still for longer than that, in seconds, is not judged.
 LAG = 0.2
+# In the model steps take ticks, and here next to none. A revocation or a renewal reaches its row 2 ticks after it was sent there. The
+# steps of an attempt add up to 10. A fault has to keep that far away from a step it is not for.
+SHORTLY = {"revoke-row": 5, "store-book": 5, "renew-row": 5}
 # Linux takes a file's time from a clock that may be that far behind.
 FILE_CLOCK = 0.01
+# Two things closer together than that, in seconds, may have come in either order.
+CLOSE = 0.05
+# How long after the last answer something may still be watched: longer than an MCP server may live on.
+LONGEST = 30
 CHECKS = ("b1-revoked-is-over", "b2-no-success-after-revoked-row", "b3-extension-has-its-row",
           "b4-failed-renewal-changes-nothing", "b5-one-fenced-attempt", "b6-ends-with-its-lease",
           "b7-nothing-new-without-a-log", "b8-success-has-its-stop-row", "b9-runs-under-its-policy",
@@ -58,6 +65,10 @@ ROWS = {"session.start": "start-row", "session.ready": "ready-row", "session.sto
 RECORDS = ("session-revocations.json", "capabilities.json", "fences.json")
 CONFIG = "version = 1\n"
 mono = time.monotonic
+
+
+# The runs that go on now, for when the harness is stopped.
+GOING_ON = set()
 
 
 class Refused(Exception):
@@ -94,6 +105,8 @@ class Command:
         # What happened to it.
         self.sent = self.answered = self.exit = self.word = self.session = self.killed_with = None
         self.stderr, self.result = "", None
+        # What its program is called, and so every row of the attempt's session; and the file it gives out.
+        self.agent, self.output = f"./start-{number}", f"chronos-output-{number}"
 
     def describe(self):
         return f"t={self.at} {self.verb} " + " ".join(f"{k} {v}" for k, v in self.body.items())
@@ -114,7 +127,8 @@ class Fault:
             places = {"kill": {"supervise"}, "slow": set()}[self.kind] if self.side == "before" else set()
             places = places | set(ROWS.values()) | {"store-book"} | ({"claim-fence"} if self.side == "before" else set())
             need(self.step in places, f"fault {number}: {self.side} {self.step} is no system call, so this harness cannot place it")
-        self.struck = None
+        # When it struck, and the command it held up.
+        self.struck = self.held = None
 
     @property
     def window(self):
@@ -135,6 +149,7 @@ class Scenario:
         need(entry["schema"] == "chronos-scenario/1", f"{self.file} is no chronos-scenario/1")
         self.name = entry["name"]
         need(re.fullmatch(r"[a-z0-9.-]+", self.name), f"{self.file}: name")
+        self.horizon = entry["horizon"]
         cluster = entry.get("cluster", {})
         need(cluster in ({}, {"hosts": 1}), f"{self.file}: this harness has one host, and runs Sandbox as it is")
         self.commands = [Command(i + 1, e) for i, e in enumerate(entry["workload"])]
@@ -154,20 +169,25 @@ class Scenario:
 
 WORK = """
 now() { read u _ < /proc/uptime; u="${u%.*}${u#*.}"; }
+# A second process of the attempt that never ends by itself.
+( while :; do now; echo "$u" >> "left-$1"; sleep 0.05; done ) < /dev/null > /dev/null 2>&1 &
 now; end=$((u + $2))
 while [ "$u" -lt "$end" ]; do echo "$u" >> "beats-$1"; sleep 0.05; now; done
-[ "$3" = 0 ] || truncate -s "${3}M" chronos-output
+[ "$3" = 0 ] || truncate -s "${3}M" "chronos-output-$1"
 now; echo "$u done" >> "beats-$1"
 """
 # The agent's side of an MCP connection: it stays open until the attempt ends.
 CALL = """(cat "$5"; sleep 1000) | "$4" mcp connect x > mcp-answers 2> mcp-errors &
 """
 SERVER = """#!/usr/bin/python3 -IB
-# An MCP server whose one tool works for a while and leaves a sign of life every 50 ms.
-import json, sys, time
+# An MCP server whose one tool works for a while. It leaves a sign of life every 50 ms for as long as it runs.
+import json, sys, threading, time
 def send(v): print(json.dumps(v), flush=True)
-def beat(word=""):
-    with open(sys.argv[1] + "/beats", "a") as f: f.write(f"{int(time.clock_gettime(time.CLOCK_BOOTTIME) * 100)}{word}\\n")
+def mark(name, word=""):
+    with open(sys.argv[1] + "/" + name, "a") as f: f.write(f"{int(time.clock_gettime(time.CLOCK_BOOTTIME) * 100)}{word}\\n")
+def live():
+    while True: mark("beats"); time.sleep(0.05)
+threading.Thread(target=live, daemon=True).start()
 for line in sys.stdin:
     v = json.loads(line); m = v.get("method"); i = v.get("id")
     if m == "initialize":
@@ -175,9 +195,9 @@ for line in sys.stdin:
     elif m == "tools/list":
         send({"jsonrpc": "2.0", "id": i, "result": {"tools": [{"name": "work", "description": "works", "inputSchema": {"type": "object", "properties": {}}}]}})
     elif m == "tools/call":
-        end = time.monotonic() + float(sys.argv[2])
-        while time.monotonic() < end: beat(); time.sleep(0.05)
-        beat(" done")
+        mark("calls")
+        time.sleep(float(sys.argv[2]))
+        mark("calls", " done")
         send({"jsonrpc": "2.0", "id": i, "result": {"content": [], "isError": False}})
 """
 HELLO = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -214,6 +234,7 @@ class Run:
         self.seen, self.files, self.snapshots, self.events = {}, [], {}, []
         self.lagged = 0.0
         self.capabilities = {}
+        GOING_ON.add(self)
         environment = {k: v for k, v in os.environ.items() if not k.startswith("BROKER_")}
         self.environment = dict(environment, BROKER_HOME=f"{folder}/h", BROKER_NO_SYSTEMD_SCOPE="1", BROKER_DAEMON_IDLE_SECS="600",
                                 BROKER_GOVERNANCE_DIR=f"{folder}/c/none", LD_PRELOAD=build["steps"], CHRONOS_DIR=f"{folder}/c")
@@ -247,6 +268,8 @@ class Run:
             seconds = self.scenario.calls[0].body["mcp"] * TICK
             config += f'[mcp.x]\ncommand = ["{server}", "{self.folder}/s", "{seconds}"]\nwritable = ["{self.folder}/s"]\n'
         self.write("h/config/broker.toml", config)
+        for c in self.scenario.starts:
+            os.symlink("/bin/sh", f"{self.folder}/w/{c.agent}")
         done = self.broker("capabilities", "--json")
         need(done.returncode == 0, f"broker capabilities: {done.stderr}")
         self.policy = json.loads(done.stdout)["policy_digest"]
@@ -271,6 +294,8 @@ class Run:
             deadline = mono() + 40
             while mono() < deadline and self.count("session.start") > self.count("session.stop"):
                 time.sleep(0.1)
+            for name in os.listdir(f"{self.folder}/s"):
+                os.remove(f"{self.folder}/s/{name}")
 
     def request(self, attempt, argv, **more):
         return {"version": "broker.exec/v1", "workspace_id": "ws", "workload_id": "wl", "attempt_id": attempt, "argv": argv,
@@ -282,6 +307,25 @@ class Run:
             return connection.execute("SELECT seq, kind, session, body FROM events WHERE seq > ? ORDER BY seq", (after,)).fetchall()
         finally:
             connection.close()
+
+    def copied_rows(self, name):
+        """The rows in a copy of the log, with who wrote them. A connection to the log itself would change what a crash does:
+        while anyone has one, a daemon that starts takes over the index of the log as it is, and does not see a row that was
+        safe in the log and not yet in the index. A copy holds every row that is safe."""
+        copy = f"{self.folder}/c/{name}"
+        shutil.rmtree(copy, ignore_errors=True)
+        os.mkdir(copy)
+        for file in ("audit.db-wal", "audit.db"):
+            if os.path.exists(f"{self.folder}/h/state/{file}"):
+                shutil.copy(f"{self.folder}/h/state/{file}", copy)
+        return [(n, kind, session, json.loads(body).get("agent") or "-") for n, kind, session, body in self.rows(self.baseline, f"{copy}/audit.db")]
+
+    def log_state(self):
+        try:
+            s = os.stat(f"{self.db}-wal")
+            return s.st_ino, s.st_size, s.st_mtime_ns
+        except FileNotFoundError:
+            return None
 
     def count(self, kind):
         return sum(1 for r in self.rows() if r[1] == kind)
@@ -305,17 +349,20 @@ class Run:
         return [(int(t) / 1e9, int(pid), *words) for t, pid, *words in (line.split(" ") for line in lines)]
 
     def watch(self):
-        connection = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=0, check_same_thread=False)
-        last, known_events, newest = mono(), 0, self.baseline
+        last, known_events, log, changed = mono(), 0, None, 0.0
         while not self.stopping.wait(LOOK):
             t = mono()
             self.lagged = max(self.lagged, t - last - LOOK)
             last = t
-            try:
-                for number, in connection.execute("SELECT seq FROM events WHERE seq > ? ORDER BY seq", (newest,)):
-                    self.seen[number], newest = mono(), number
-            except sqlite3.OperationalError:
-                pass  # A daemon that starts holds the log for a moment.
+            if self.log_state() != log:
+                log, changed = self.log_state(), t
+            # Looked at more than once, as a file's time is not exact.
+            if t - changed < 0.1:
+                try:
+                    for number, *_ in self.copied_rows("look"):
+                        self.seen.setdefault(number, mono())
+                except (sqlite3.DatabaseError, FileNotFoundError):
+                    changed = t  # It was replaced while it was copied.
             files = self.look_at_files()
             if not self.files or files != self.files[-1][1]:
                 self.files.append((t, files))
@@ -324,7 +371,6 @@ class Run:
                 if e[2] == "struck" and e[3] not in self.snapshots:
                     self.snapshot(e[3], e[1])
             known_events = len(events)
-        connection.close()
 
     def snapshot(self, fault, pid):
         """What there is while the daemon is held, or once it is dead."""
@@ -333,14 +379,7 @@ class Run:
         while killed and alive(pid) and mono() < deadline:
             time.sleep(0.002)
         taken, files = mono(), self.look_at_files()
-        # A row is safe in the log a moment before others are told of it, so what counts is what a copy of the log holds.
-        copy = f"{self.folder}/c/at-{fault}"
-        os.mkdir(copy)
-        for name in ("audit.db-wal", "audit.db"):
-            if os.path.exists(f"{self.folder}/h/state/{name}"):
-                shutil.copy(f"{self.folder}/h/state/{name}", copy)
-        rows = [r[:3] for r in self.rows(self.baseline, f"{copy}/audit.db")]
-        self.snapshots[fault] = {"rows": rows, "files": files, "taken": taken, "dead": not alive(pid)}
+        self.snapshots[fault] = {"rows": self.copied_rows(f"at-{fault}"), "files": files, "taken": taken, "dead": not alive(pid)}
 
     # -- the scenario
 
@@ -375,11 +414,11 @@ class Run:
             if c.lease:
                 more["lease_expires_at"] = int(self.at(c.at + c.lease) - self.wall + 0.01)
             if outputs:
-                more["outputs"] = [{"path": "chronos-output"}]
+                more["outputs"] = [{"path": c.output}]
             if call:
                 more["mcp_servers"] = ["x"]
             script = (CALL if call else "") + WORK
-            argv = ["sh", "-c", script, "sh", str(c.number), str(int(c.body.get("work", 1) * TICK * 100)), str(outputs), broker, "call"]
+            argv = [c.agent, "-c", script, "sh", str(c.number), str(int(c.body.get("work", 1) * TICK * 100)), str(outputs), broker, "call"]
             request = self.request(c.attempt, argv, **more)
             c.lease_ends = more["lease_expires_at"] + self.wall if c.lease else None
             c.lease_was = c.lease_ends
@@ -395,7 +434,12 @@ class Run:
             arguments = ["renew", "--workspace", "ws", "--workload", "wl", "--fence", str(c.fence), "--ttl", str(c.body["ttl"] // 10)]
         time.sleep(max(0, self.at(c.at) - mono()))
         c.sent = mono()
-        done = subprocess.run([broker, *arguments], env=self.environment, cwd=self.folder, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        try:
+            done = subprocess.run([broker, *arguments], env=self.environment, cwd=self.folder, stdin=subprocess.DEVNULL, capture_output=True,
+                                  text=True, timeout=self.scenario.horizon * TICK + LONGEST)
+        except subprocess.TimeoutExpired:
+            self.troubles.append(f"command {c.number} was never answered")
+            done = subprocess.CompletedProcess([], None, "", "")
         c.answered, c.exit, c.stderr = mono(), done.returncode, done.stderr.strip()[-2000:]
         if c.verb == "start":
             try:
@@ -413,11 +457,22 @@ class Run:
             c.word = "lost" if re.search(r"EOF while parsing|took effect is unknown|closed the connection", c.stderr) else "error"
 
     def kill_from_outside(self, f):
+        """As soon as an attempt runs, from then on."""
         time.sleep(max(0, self.at(f.at) - mono()))
+        while not any(self.supervised(c) for c in self.scenario.starts):
+            if all(c.answered for c in self.scenario.commands):
+                return
+            time.sleep(0.005)
         pid = self.daemon()
         os.kill(pid, signal.SIGKILL)
         f.struck = mono()
         self.snapshot(str(f.number), pid)
+
+    def supervised(self, c):
+        """Whether the attempt is on record as ready, works, and is not on record as ended."""
+        steps = [e[3] for e in self.read_events()[self.events_before:] if e[2] in ("row", "refused") and len(e) > 4 and e[7] == c.agent]
+        life = self.beats(f"{self.folder}/w/beats-{c.number}")
+        return "ready-row" in steps and not {"stop-row", "refuse-row"} & set(steps) and bool(life) and not life["done"]
 
     def daemon(self):
         return [e for e in self.read_events() if e[2] == "daemon"][-1][1]
@@ -437,7 +492,7 @@ class Run:
         last = [b["last"] for b in (self.beats(f"{self.folder}/s/beats"), *(self.beats(f"{self.folder}/w/beats-{c.number}") for c in self.scenario.starts)) if b]
         late = max([c.answered for c in self.scenario.commands] + last + [self.at(f.at + f.ticks) for f in self.scenario.faults if f.ticks])
         due = [c.sent + (c.body.get("mcp_start", 0) + 10) * TICK for c in self.scenario.calls]
-        return mono() > max([late, *due]) + 1
+        return mono() > min(max([late, *due]) + 1, max(c.answered for c in self.scenario.commands) + LONGEST)
 
     def go(self):
         self.prepare()
@@ -462,13 +517,15 @@ class Run:
         self.verified = verified.returncode
         self.events = self.read_events()
         self.table = self.rows(self.baseline)
+        self.clock_moved = abs(mono() - time.time() - self.wall)
         self.end()
 
     def end(self):
-        """Ends the daemon this run started."""
+        """Ends the daemon this run started, if it is still that."""
+        GOING_ON.discard(self)
         try:
             pid = self.daemon()
-            if alive(pid):
+            if alive(pid) and os.readlink(f"/proc/{pid}/exe") == os.path.realpath(self.build["brokerd"]):
                 os.kill(pid, signal.SIGTERM)
                 deadline = mono() + 5
                 while alive(pid) and mono() < deadline:
@@ -482,10 +539,16 @@ class Run:
 # ------------------------------------------------------------------------------------------------------ what was seen
 
 
+def server(agent):
+    """Whether a row is one of an MCP server: that is started by the path of its program."""
+    return agent.endswith("/chronos-server")
+
+
 class Row:
     def __init__(self, number, kind, session, body, t):
         self.number, self.kind, self.session, self.t = number, kind, session, t
-        self.detail = json.loads(body).get("detail") or {}
+        entry = json.loads(body)
+        self.detail, self.agent = entry.get("detail") or {}, entry.get("agent") or "-"
         self.command = None
 
 
@@ -498,86 +561,114 @@ class Account:
         self.passed = {int(e[4]): e for e in events if e[2] == "row"}
         self.troubles = run.troubles
         self.rows = [Row(*r, self.passed[r[0]][0] if r[0] in self.passed else run.seen.get(r[0], run.t0)) for r in run.table]
-        self.servers = {r.session for r in self.rows if r.kind == "session.start" and str(r.detail.get("profile", "")).startswith("mcp:")}
+        self.servers = {r.session for r in self.rows if server(r.agent)}
+        # When an MCP server's own start came on record, which is when the daemon meant to start it.
+        self.asked = next((r.t for r in self.rows if r.session in self.servers and r.kind == "session.start"), None)
         self.refused = [e for e in events if e[2] == "refused" and len(e) > 4 and e[5] in ROWS and e[6] not in self.servers
-                        and not e[7].endswith("/chronos-server")]
+                        and not server(e[7])]
         self.daemons = [(e[0], e[1]) for e in run.events if e[2] == "daemon"]
         self.stored = [(e[0], e[3]) for e in events if e[2] == "stored"]
         self.assign()
         for c in s.starts:
             c.beats = run.beats(f"{run.folder}/w/beats-{c.number}")
+            c.left = run.beats(f"{run.folder}/w/left-{c.number}")
             c.served = run.beats(f"{run.folder}/s/beats") if c in s.calls else None
             own = [r for r in self.rows if r.command is c]
             c.start_row = next((r for r in own if r.kind == "session.start"), None)
             c.stop_row = next((r for r in own if r.kind == "session.stop"), None)
             c.end_tried = any(r.kind in ("session.stop", "launch_refused") for r in own) or any(
-                e[5] in ("session.stop", "launch_refused") and e[6] == c.session for e in self.refused)
-            c.reading = self.reading(events) if c.body.get("outputs") and c.beats and c.beats["done"] else None
+                e[5] in ("session.stop", "launch_refused") and e[7] == c.agent for e in self.refused)
+            c.reading = self.reading(c, events) if c.body.get("outputs") else None
+            c.settled = self.settled(c)
             # The daemon that ran it died before it was answered.
             c.orphaned = next((t for t in self.deaths() if c.sent < t < c.answered and c.beats and c.beats["first"] < t), None)
         self.leases()
 
-    def reading(self, events):
-        """The first output that was read, from when to when, and whether to its end."""
-        opened = next((e for e in events if e[2] == "reading"), None)
-        if not opened:
+    def reading(self, c, events):
+        """Its output was read: from when to when, and whether to its end."""
+        own = [e for e in events if e[2] in ("reading", "read-until") and e[3] == c.output]
+        if not own:
             return None
-        parts = [e for e in events if e[2] == "read-until" and e[3] == opened[3] and e[0] >= opened[0]]
-        size = self.run.scenario.outputs << 20
-        return {"from": opened[0], "until": parts[-1][0] if parts else opened[0], "whole": bool(parts) and int(parts[-1][4]) == size}
+        return {"from": own[0][0], "until": own[-1][0], "whole": any(e[2] == "read-until" and int(e[4]) == self.run.scenario.outputs << 20 for e in own)}
+
+    def settled(self, c):
+        """When its result was decided at the latest: before its row, and before a pause that held that row up."""
+        refused = [e[0] for e in self.refused if e[5] == "session.stop" and e[7] == c.agent]
+        held = [f.struck for f in self.run.scenario.faults if f.kind == "slow" and (f.side, f.step) == ("before", "stop-row") and f.held is c]
+        return min([c.answered, *([c.stop_row.t] if c.stop_row else []), *refused, *held])
 
     def deaths(self):
         """When a daemon was killed."""
         return [f.struck for f in self.run.scenario.faults if f.kind == "kill" and f.struck]
 
     def assign(self):
-        """Gives each row the command it belongs to, by session, attempt, scope or fence, in the order of sending."""
+        """Gives each row the command it belongs to: a session's by the name of its program, any other by its scope or fence and
+        by when it came."""
         taken = set()
 
-        def first(row, fits):
-            for c in self.commands:
-                if c.number not in taken and c.sent <= row.t and fits(c):
-                    taken.add(c.number)
-                    return c
-            return None
+        def under_way(row, fits):
+            found = [c for c in self.commands if c.number not in taken and c.sent <= row.t <= c.answered and fits(c)]
+            if len(found) > 1:
+                self.troubles.append(f"row {row.number} {row.kind} may belong to any of the commands {[c.number for c in found]}")
+            taken.update(c.number for c in found[:1])
+            return found[0] if found else None
 
         for r in self.rows:
             if r.kind not in ROWS or r.session in self.servers:
                 continue
             if r.kind in ("session.revoked", "capability.revoked"):
                 scope = r.detail.get("scope") or {}
-                r.command = first(r, lambda c: c.verb == "revoke" and (
+                r.command = under_way(r, lambda c: c.verb == "revoke" and (
                     self.run.capabilities.get(c.capability) == r.detail["capability"] if "capability" in r.detail
                     else not c.capability and c.attempt == scope.get("attempt_id")))
             elif r.kind == "lease.renewed":
-                r.command = first(r, lambda c: c.verb == "renew" and c.fence == r.detail["fence"])
+                r.command = under_way(r, lambda c: c.verb == "renew" and c.fence == r.detail["fence"])
             else:
-                r.command = next((c for c in self.commands if c.verb == "start" and c.session == r.session), None)
-                if not r.command:
-                    attempt = (r.detail.get("execution") or {}).get("attempt_id")
-                    r.command = first(r, lambda c: c.verb == "start" and c.attempt == attempt and not c.session)
-                    if r.command:
-                        r.command.session = r.session
+                r.command = next((c for c in self.commands if c.verb == "start" and c.agent == r.agent), None)
+                if r.command and r.command.session not in (None, r.session):
+                    self.troubles.append(f"row {r.number} {r.kind} is of another session than command {r.command.number}")
+                elif r.command:
+                    r.command.session = r.session
             if not r.command:
                 self.troubles.append(f"row {r.number} {r.kind} belongs to no command")
 
     def leases(self):
         """Whether each renewal changed the lease, as far as that can be seen, and when each lease ends in the end."""
-        for c in (c for c in self.commands if c.verb == "renew"):
+        renewals = [c for c in self.commands if c.verb == "renew"]
+        for c in renewals:
             c.row = next((r for r in self.rows if r.command is c), None)
-            c.of = next((s for s in reversed(self.commands) if s.verb == "start" and s.fence == c.fence and s.number < c.number), None)
+            c.of = next((s for s in reversed(self.commands) if s.verb == "start" and s.fence == c.fence and s.sent < c.sent), None)
             c.extended = None
-            if not c.of or not c.of.lease_was:
-                continue
-            life = c.of.beats
-            if life and life["last"] > c.of.lease_was + SOON * TICK:
-                c.extended = True
-            elif life and not life["done"] and c.of.word and c.of.word.startswith("expired"):
-                c.extended = False
-            if c.row:
-                c.of.lease_ends = c.row.detail["expires_at"] + self.run.wall
-            elif c.extended:
-                c.of.lease_ends = int(c.sent - self.run.wall) + c.body["ttl"] * TICK + self.run.wall
+        for start in (s for s in self.run.scenario.starts if s.lease):
+            own = sorted((c for c in renewals if c.of is start), key=lambda c: c.sent)
+            for i, c in enumerate(own):
+                if c.row:
+                    start.lease_ends = c.row.detail["expires_at"] + self.run.wall
+                    c.extended = True
+            # One without a row shows by how long the attempt lives, if no other renewal can be the reason.
+            silent = [c for c in own if not c.row]
+            life = start.beats
+            if len(silent) == 1 and silent[0] is own[-1] and life:
+                if life["last"] > start.lease_ends + SOON * TICK:
+                    silent[0].extended = True
+                    start.lease_ends = int(silent[0].sent - self.run.wall) + silent[0].body["ttl"] * TICK + self.run.wall
+                elif not life["done"] and (start.word or "").startswith("expired"):
+                    silent[0].extended = False
+            last = own[-1] if own and own[-1].row else None
+            said = self.run.at(last.at + last.body["ttl"]) if last else self.run.at(start.at + start.lease)
+            if not silent:
+                self.in_whole_seconds(start, said)
+
+    def in_whole_seconds(self, start, said):
+        """Sandbox counts a lease in whole seconds, so it may end up to 1 s before the scenario says. If anything of the attempt is
+        due in between, the scenario means another run than this one."""
+        real = start.lease_ends
+        if said - real < CLOSE or not start.beats:
+            return
+        work = start.beats["first"] + start.body.get("work", 1) * TICK
+        due = [work, work + start.body.get("outputs", 0) * TICK, *(self.run.at(c.at) for c in self.commands)]
+        if any(real - 3 * CLOSE < t < said + 3 * CLOSE for t in due):
+            self.troubles.append(f"the lease of command {start.number} ended {self.run.late(said, real):.0f} ticks before the scenario says, and something was due then")
 
     def outcome(self):
         words = [f"{c.number}:{c.word or '-'}" for c in self.commands]
@@ -587,7 +678,10 @@ class Account:
     def measurements(self):
         starts = self.run.scenario.starts
         strikes = [f for f in self.run.scenario.faults if not f.window]
-        return {"commands_sent": sum(1 for c in self.commands if c.sent), "attempts_launched": sum(1 for c in starts if c.beats),
+        # One whose daemon was killed before it left a sign of life may have been launched or not.
+        unknown = any(c.start_row and not c.beats and c.word in (None, "error/broker_unavailable") for c in starts)
+        launched = {} if unknown else {"attempts_launched": sum(1 for c in starts if c.beats)}
+        return {"commands_sent": sum(1 for c in self.commands if c.sent), **launched,
                 "attempts_succeeded": sum(1 for c in starts if c.word == "succeeded"),
                 "daemons_killed": sum(1 for f in strikes if f.kind == "kill" and f.struck), "rows_not_written": len(self.refused),
                 "faults_not_struck": sum(1 for f in strikes if not f.struck)}
@@ -603,6 +697,10 @@ def confirm(run):
         say(f"the machine stood still for {run.lagged:.2f} s")
     if run.verified != 0:
         say(f"broker audit verify ended with {run.verified}")
+    if run.clock_moved > CLOSE:
+        say(f"the host's clock was set by {run.clock_moved:.2f} s")
+    if any(e[2] == "too-many-rows" for e in events):
+        say("the library lost count of the rows")
     for c in scenario.commands:
         if c.sent - run.at(c.at) > LAG:
             say(f"command {c.number} was sent {c.sent - run.at(c.at):.2f} s late")
@@ -615,17 +713,48 @@ def confirm(run):
             confirm_window(run, f, events, say)
         else:
             confirm_strike(run, f, events, say)
+        confirm_margin(run, f, events, say)
     for c in scenario.calls:
         confirm_server(run, c, events, say)
+    for c in (c for c in scenario.starts if c.body.get("outputs")):
+        confirm_reading(run, c, events, say)
+
+
+def confirm_margin(run, f, events, say):
+    """If a step that a fault is meant for came shortly before the fault, or was refused shortly before a refusal ended, a run whose
+    steps take as long as the model's would have been another one."""
+    if f.kind == "log-down":
+        names = set(ROWS.values())
+    elif f.kind == "files-down":
+        names = {"store-book", "claim-fence"}
+    else:
+        names = {"stop-row" if f.step == "supervise" else f.step}
+    came = [e for e in events if e[2] in ("row", "refused", "stored") and e[3] in names and not (len(e) > 7 and server(e[7]))]
+    close = lambda t, words: ", ".join(e[3] for e in came if e[2] in words and t - SHORTLY.get(e[3], 10) * TICK < e[0] < t)
+    if early := close(run.at(f.at), ("row", "stored")):
+        say(f"fault {f.number} ({f.kind}) came too shortly after {early}: slower steps would have brought that after it")
+    if f.window and f.ticks and (late := close(run.at(f.at + f.ticks), ("refused",))):
+        say(f"fault {f.number} ({f.kind}) ended too shortly after it refused {late}: slower steps would have brought that after it")
+
+
+def confirm_reading(run, c, events, say):
+    """An output was read as slowly as asked."""
+    own = [e for e in events if e[2] in ("reading", "read-until") and e[3] == c.output]
+    for e in (e for e in own if e[2] == "read-until" and len(e) == 5):
+        due = own[0][0] + (int(e[4]) >> 20) * TICK
+        if not -0.03 < e[0] - due < LAUNCH * TICK:
+            return say(f"the output of command {c.number} was read {run.late(e[0], due):.0f} ticks later than asked")
+    life = run.beats(f"{run.folder}/w/beats-{c.number}")
+    if c.word == "succeeded" and life and c.answered - life["done"] < c.body["outputs"] * TICK - 0.03:
+        say(f"command {c.number} was answered before its output can have been read")
+    return None
 
 
 def confirm_server(run, c, events, say):
     """An MCP server that is ready gets its call. One that starts late does so once, and its program, if it ran at all, ran
     after that and soon."""
     served = run.beats(f"{run.folder}/s/beats")
-    profile = lambda r: str((json.loads(r[3]).get("detail") or {}).get("profile"))
-    servers = {r[2] for r in run.table if r[1] == "session.start" and profile(r).startswith("mcp:")}
-    if not served and any(r[1] == "session.ready" and r[2] in servers for r in run.table):
+    if not run.beats(f"{run.folder}/s/calls") and any(e[2] == "row" and e[3] == "ready-row" and server(e[7]) for e in events):
         say(f"the MCP server of command {c.number} was ready and never got its call")
     if not c.body.get("mcp_start"):
         return None
@@ -633,6 +762,8 @@ def confirm_server(run, c, events, say):
     went_on = [e[0] for e in events if e[2] == "server-went-on"]
     if len(waited) != 1 or len(went_on) != 1:
         return say(f"the program of command {c.number}'s MCP server was held up {len(went_on)} times")
+    if not -0.03 < went_on[0] - waited[0] - c.body["mcp_start"] * TICK < LAUNCH * TICK:
+        say(f"the program of command {c.number}'s MCP server was held up for {run.late(went_on[0], waited[0]):.0f} ticks")
     if waited[0] - c.sent > SOON * TICK:
         say(f"command {c.number} called its MCP server {run.late(waited[0], c.sent):.0f} ticks after it was sent")
     if served and not 0 <= run.late(served["first"], waited[0]) - c.body["mcp_start"] <= SOON:
@@ -642,10 +773,10 @@ def confirm_server(run, c, events, say):
 
 def confirm_window(run, f, events, say):
     start, end = run.at(f.at), run.at(f.at + f.ticks) if f.ticks else mono()
-    names = set(ROWS.values()) | {"other-row"} if f.kind == "log-down" else {"store-book", "claim-fence"}
-    refused = [e for e in events if e[2] == "refused" and e[3] in names and start <= e[0] <= end]
+    names = set(ROWS.values()) if f.kind == "log-down" else {"store-book", "claim-fence"}
+    refused = [e for e in events if e[2] == "refused" and e[3] in names and start <= e[0] <= end and not (len(e) > 4 and server(e[7]))]
     if not refused:
-        say(f"fault {f.number} ({f.kind}) refused nothing")
+        say(f"fault {f.number} ({f.kind}) refused nothing of the scenario's")
     f.struck = refused[0][0] if refused else None
     if f.kind == "log-down":
         came = [n for n, t in run.seen.items() if start + 0.1 < t <= end]
@@ -670,41 +801,94 @@ def confirm_strike(run, f, events, say):
         say(f"{name}: the daemon lives on")
     if f.kind == "slow" and seen["taken"] > f.struck + f.ticks * TICK:
         say(f"{name} was over before it was seen")
-    # The command it held up: the last one sent before.
-    held = max((c for c in run.scenario.commands if c.sent <= f.struck), key=lambda c: c.sent, default=None)
-    if not held:
-        return say(f"{name} struck before any command")
-    kinds = [kind for _, kind, _ in seen["rows"]]
+    kinds = [kind for _, kind, _, _ in seen["rows"]]
     if f.step == "supervise":
-        if "session.ready" not in kinds or kinds[-1] in ("session.stop", "launch_refused"):
+        if not any(running(run, c, seen, f.struck) for c in run.scenario.starts):
             say(f"{name}: no attempt ran")
         return None
+    number, agent = int(struck[6]), struck[7]
+    if server(agent):
+        return say(f"{name} struck elsewhere: row {number} is one of an MCP server")
+    held = held_by(run, f, agent)
+    if len(held) != 1:
+        return say(f"{name} struck where {len(held)} commands may have been at that step")
+    f.held = held = held[0]
     # What must be there when it strikes, and what must not.
-    changes = []
     if f.step in ROWS.values():
-        own = {k for k, s in ROWS.items() if s == f.step}
-        before = {"ready-row": "session.start", "stop-row": "session.ready"}.get(f.step)
-        there = bool(kinds) and kinds[-1] in own
-        if f.side == "before" and there or f.side == "after" and not there:
-            say(f"{name} struck elsewhere: the newest row is {kinds[-1] if kinds else 'none'}")
-        if f.side == "before" and before and before not in kinds:
-            say(f"{name} struck elsewhere: there is no {before} row yet")
-        changes = [t for n, t in run.seen.items() if n > len(kinds) + run.baseline]
+        changes = confirm_row(run, f, number, seen, events, name, say)
     else:
-        file = "fences.json" if f.step == "claim-fence" else "capabilities.json" if held.capability else "session-revocations.json"
-        earlier = [files for t, files in run.files if t <= held.sent]
-        changed = seen["files"][file] != (earlier[-1] if earlier else run.files[0][1])[file]
-        if changed != (f.side == "after"):
-            say(f"{name} struck elsewhere: {file} was {'' if changed else 'not '}replaced")
-        if f.step == "store-book" and (not kinds or kinds[-1] not in ("session.revoked", "capability.revoked")):
-            say(f"{name} struck elsewhere: the newest row is {kinds[-1] if kinds else 'none'}")
-        changes = [files[file][1] for t, files in run.files if t > f.struck and files[file] and files[file][1] > f.struck]
+        changes = confirm_file(run, f, struck[1], seen, events, name, say)
     if f.kind == "slow":
         # The first thing that shows outside of what it held up.
-        first = min([t for t in [*changes, held.answered] if t], default=None)
-        if first is None or first < f.struck + f.ticks * TICK - 0.03:
-            say(f"{name} lasted {0 if first is None else first - f.struck:.2f} s and not {f.ticks * TICK:.1f} s")
+        first = min(t for t in [*changes, held.answered] if t)
+        if not -0.03 < first - f.struck - f.ticks * TICK < SOON * TICK:
+            say(f"{name} lasted {first - f.struck:.2f} s and not {f.ticks * TICK:.1f} s")
+        if f.step in ROWS.values():
+            confirm_alone(run, f, events, name, say)
     return None
+
+
+def running(run, c, seen, t):
+    """Whether an attempt was on record as ready, and at work, when the daemon was killed."""
+    own = {kind for _, kind, _, agent in seen["rows"] if agent == c.agent}
+    life = run.beats(f"{run.folder}/w/beats-{c.number}")
+    ended = own & {"session.stop", "launch_refused"}
+    return "session.ready" in own and not ended and bool(life) and life["last"] > t - 3 * BEAT and not (life["done"] and life["done"] < t)
+
+
+def held_by(run, f, agent):
+    """The commands that may be at the step where a fault struck."""
+    if agent != "-":
+        return [c for c in run.scenario.starts if c.agent == agent]
+    verb = {"revoke-row": "revoke", "store-book": "revoke", "renew-row": "renew", "claim-fence": "start"}.get(f.step)
+    return [c for c in run.scenario.commands if c.verb == verb and c.sent <= f.struck <= c.answered and (verb != "start" or c.fence)]
+
+
+def confirm_row(run, f, number, seen, events, name, say):
+    """The row that a fault struck at is not in the log yet, or is, and is of the right kind. Returns when later rows came."""
+    kinds = {n: kind for n, kind, *_ in seen["rows"]}
+    if (number in kinds) != (f.side == "after"):
+        say(f"{name} struck elsewhere: row {number} was {'' if number in kinds else 'not '}in the log")
+    before = {"ready-row": "session.start", "stop-row": "session.ready"}.get(f.step)
+    if before and not any(kind == before and agent == f.held.agent for _, kind, _, agent in seen["rows"]):
+        say(f"{name} struck elsewhere: there is no {before} row yet")
+    # If this row never came, because the daemon was killed or the log was down by then, another row may have its number.
+    never = f.kind == "kill" or any(e[2] == "refused" and len(e) > 4 and int(e[4]) == number and e[0] > f.struck for e in events)
+    final = kinds if never else {r[0]: r[1] for r in run.table}
+    if number in final and ROWS.get(final[number]) != f.step:
+        say(f"{name} struck elsewhere: row {number} is {final[number]}")
+    return [t for n, t in run.seen.items() if n > max(kinds, default=run.baseline)]
+
+
+def confirm_file(run, f, pid, seen, events, name, say):
+    """The file that a fault struck at was not replaced yet, or was. Returns when it was replaced later."""
+    file = "fences.json" if f.step == "claim-fence" else "capabilities.json" if f.held.capability else "session-revocations.json"
+    earlier = [files for t, files in run.files if t <= f.held.sent]
+    changed = seen["files"][file] != (earlier[-1] if earlier else run.files[0][1])[file]
+    if changed != (f.side == "after"):
+        say(f"{name} struck elsewhere: {file} was {'' if changed else 'not '}replaced")
+    if f.step == "store-book":
+        rows = [e for e in events if e[2] == "row" and e[3] == "revoke-row" and f.held.sent < e[0] < f.struck]
+        if not any(e[1] == pid for e in rows) or not {int(e[4]) for e in rows} & {n for n, *_ in seen["rows"]}:
+            say(f"{name} struck elsewhere: the daemon had recorded no revocation")
+    return [files[file][1] for t, files in run.files if t > f.struck and files[file] and files[file][1] > f.struck]
+
+
+def confirm_alone(run, f, events, name, say):
+    """A pause before or after a row holds the whole log. The model holds up one command, so nobody else may have waited."""
+    until = f.struck + f.ticks * TICK
+    row = lambda c, steps: next((e[0] for e in events if e[2] in ("row", "refused") and e[3] in steps and len(e) > 7 and e[7] == c.agent), None)
+    for c in (c for c in run.scenario.commands if c is not f.held and c.sent < until and c.answered > f.struck):
+        came = c.sent > f.struck
+        if c.verb != "start":
+            waited = True
+        else:
+            life = run.beats(f"{run.folder}/w/beats-{c.number}")
+            begun, ended = row(c, ("start-row", "refuse-row")), row(c, ("stop-row", "refuse-row"))
+            waited = not begun or until - CLOSE < begun or bool(
+                life and ended and until - CLOSE < ended < until + LAG and life["last"] < until - 3 * BEAT)
+        if came or waited:
+            say(f"{name} held up command {c.number} too")
 
 
 # ----------------------------------------------------------------------------------------------------------- checks
@@ -762,20 +946,21 @@ class Checks:
         return r["row"].number > start.start_row.number
 
     def over(self, start):
-        """What took the attempt's authority, its lease apart: why and when."""
+        """What took the attempt's authority, its lease apart: why, since when since its first row, and when that was."""
         if not start.start_row:
             return []
         begun, found = start.start_row.t, []
         for r in self.revocations:
             if self.counts(r, start):
-                found.append(("revoked", max(r["row"].t, begun)))
+                found.append(("revoked", max(r["row"].t, begun), r["row"].t))
             elif r["failed"] and self.covers(r, start) and r["failed"] > begun:
-                found.append(("stopped", r["failed"]))
+                found.append(("stopped", r["failed"], r["failed"]))
         for other in self.starts:
             if other is not start and other.fence and (start.fence or 0) < other.fence:
-                claimed = next((t for t, step in self.a.stored if step == "claim-fence" and t > other.sent), None)
+                known = min(other.answered, other.start_row.t if other.start_row else other.answered)
+                claimed = next((t for t, step in self.a.stored if step == "claim-fence" and other.sent < t < known), None)
                 if claimed and claimed > start.sent:
-                    found.append(("superseded", max(claimed, begun)))
+                    found.append(("superseded", max(claimed, begun), claimed))
         return sorted(found, key=lambda f: f[1])
 
     def runs_at(self, c, t):
@@ -789,19 +974,19 @@ class Checks:
 
     def revoked(self):
         for c in self.starts:
-            in_force = [r for r in self.revocations if r["row"] and self.covers(r, c) and r["ends"] > c.answered and r["row"].t < c.answered]
             decided = c.stop_row.t if c.stop_row else c.answered
             won = c.word == "succeeded"
-            for r in in_force:
+            for r in (r for r in self.revocations if r["row"] and self.covers(r, c)):
                 number = r["command"].number
-                self.look(2)
-                if r["done"] and r["done"] < c.answered:
-                    self.look(1)
-                if won and r["row"].t < decided:
+                if r["ends"] > c.answered and r["row"].t < c.answered:
+                    self.look(2)
+                    if r["done"] and r["done"] < c.answered:
+                        self.look(1)
+                if won and r["ends"] > decided and r["row"].t < decided:
                     self.fail(2, f"attempt {c.number} succeeded after the row of revocation {number}")
                     if r["done"] and r["done"] < decided:
                         self.fail(1, f"attempt {c.number} succeeded after revocation {number} was reported done")
-                if c.beats and r["done"] and r["done"] < c.sent:
+                if c.beats and r["done"] and r["done"] < c.sent and r["ends"] > c.beats["first"]:
                     self.fail(1, f"attempt {c.number}, requested after revocation {number} was reported done, started")
             for r in (r for r in self.revocations if self.counts(r, c) and r["row"].t < c.answered):
                 self.look(16)
@@ -811,9 +996,9 @@ class Checks:
             c = r["command"]
             self.look(25)
             known = min(t for t in (r["row"].t if r["row"] else None, r["failed"], c.answered) if t)
-            # A pause that held up this command's own row, or the log, is not the wait this is about.
-            excused = sum(f.ticks * TICK for f in self.run.scenario.faults
-                          if f.kind == "slow" and f.step in ROWS.values() and f.struck and c.sent - f.ticks * TICK < f.struck < known)
+            # A pause that held up this command's own row, or the log, is not the wait this is about, for as long as it did.
+            excused = sum(max(0, min(known, f.struck + f.ticks * TICK) - max(c.sent, f.struck)) for f in self.run.scenario.faults
+                          if f.kind == "slow" and f.step in ROWS.values() and f.struck)
             if self.late(known, c.sent + excused) > RECORDED:
                 self.fail(25, f"revocation {c.number} had no row {self.late(known, c.sent):.0f} ticks after it was asked for")
             if r["failed"]:
@@ -830,10 +1015,11 @@ class Checks:
             failed = any(e[3] == "renew-row" and c.sent <= e[0] <= c.answered for e in self.a.refused)
             if c.row:
                 self.look(3)
-            elif failed:
-                self.judge(3, c.extended, f"renewal {c.number} extended the lease and its row could not be written")
+            elif failed or c.word == "ok" or c.extended:
+                self.judge(3, c.extended, f"renewal {c.number} extended the lease and has no row")
+            if failed and not c.row:
                 self.judge(7, c.extended, f"renewal {c.number} extended the lease while the log is down")
-            if c.word == "error":
+            if c.word == "error" and c.of:
                 self.judge(4, c.extended, f"renewal {c.number} is reported failed and extended the lease")
 
     def judge(self, n, bad, message):
@@ -845,7 +1031,7 @@ class Checks:
             self.look(n)
 
     def fenced(self):
-        fenced = [c for c in self.starts if c.fence and c.beats]
+        fenced = sorted((c for c in self.starts if c.fence and c.beats), key=lambda c: c.beats["first"])
         for i, c in enumerate(fenced):
             for other in fenced[:i]:
                 self.look(5)
@@ -855,7 +1041,8 @@ class Checks:
                     self.fail(5, f"attempt {c.number} started with fence {c.fence} after fence {other.fence}")
 
     def last_run(self, c):
-        return c.beats["last"]
+        """The last sign of life of any of its processes."""
+        return max(b["last"] for b in (c.beats, c.left) if b)
 
     def logged(self):
         if self.a.refused:
@@ -864,23 +1051,22 @@ class Checks:
             start, end = self.run.at(f.at), self.run.at(f.at + f.ticks) if f.ticks else mono()
             for c in (c for c in self.starts if c.beats and start < c.beats["first"] < end):
                 self.look(7)
-                if not c.start_row:
+                if not c.start_row or c.start_row.t > c.beats["first"]:
                     self.fail(7, f"attempt {c.number} started without its row while the log is down")
 
     def attempts(self):
         for c in self.starts:
             if c.word == "succeeded":
                 self.look(8)
-                stop = c.stop_row and (c.stop_row.detail.get("execution") or {}).get("state")
+                stop = c.stop_row and c.stop_row.t < c.answered and (c.stop_row.detail.get("execution") or {}).get("state")
                 if stop != "succeeded":
                     self.fail(8, f"attempt {c.number} is reported succeeded and has no row that says so")
             if not c.beats:
                 continue
             first, last = c.beats["first"], self.last_run(c)
-            self.look(9)
             under = c.start_row and (c.start_row.detail.get("execution") or {}).get("policy_digest")
-            if c.start_row and under != self.run.policy:
-                self.fail(9, f"attempt {c.number} is authorised against {self.run.policy} and runs under {under}")
+            self.judge(9, under and under != self.run.policy,
+                       f"attempt {c.number} is authorised against {self.run.policy} and runs under {under}")
             self.look(14)
             if last > c.answered + 0.02:
                 self.fail(14, f"attempt {c.number} ran {self.late(last, c.answered):.1f} ticks after its result")
@@ -890,7 +1076,7 @@ class Checks:
                 begun = self.a.daemons[daemon - 1][0]
                 for other in (o for o in self.starts if o.beats and o.beats["first"] < begun and self.last_run(o) > first):
                     self.fail(15, f"attempt {c.number} started beside attempt {other.number}, which an earlier daemon left")
-            for why, since in c.over:
+            for why, since, _ in c.over:
                 if self.runs_at(c, since) or since < first:
                     self.look(18)
                     if self.late(last, max(since, first)) > SOON:
@@ -902,24 +1088,29 @@ class Checks:
                     if c.word == "succeeded":
                         self.fail(19, f"attempt {c.number} succeeded although it had been {why}")
             ends = c.lease_ends
-            if ends and self.runs_at(c, ends):
+            if ends and (self.runs_at(c, ends) or ends < first):
                 self.look(6)
-                if self.late(last, ends) > SOON:
-                    self.fail(6, f"attempt {c.number} still ran {self.late(last, ends):.0f} ticks after its lease")
-            if ends and ends < c.answered and not c.orphaned:
+                late = self.late(last, max(ends, first))
+                if late > SOON:
+                    self.fail(6, f"attempt {c.number} still ran {late:.0f} ticks after its lease")
+            if ends and ends < c.settled and not c.orphaned:
                 self.look(19)
                 if c.word == "succeeded":
                     self.fail(19, f"attempt {c.number} was decided to have succeeded after its lease")
                 if c.reading and ends < c.reading["until"] + SOON * TICK and (ends < c.reading["until"] or not c.reading["whole"]):
                     self.reads_on(c, "past its lease", ends)
             self.look(24)
-            for why, since in [*c.over, *([("past its lease", ends)] if ends else [])]:
-                if self.late(first, since) > LAUNCH:
+            for why, _, since in [*c.over, *([("past its lease", ends, ends)] if ends else [])]:
+                if self.launched_after(first, since, c.start_row and c.start_row.t):
                     self.fail(24, f"start {c.number} was launched although that was {why}")
             if not c.orphaned:
                 self.look(21)
                 if not c.end_tried:
                     self.fail(21, f"attempt {c.number} ended and its daemon wrote no row for that")
+
+    def launched_after(self, first, since, row):
+        """Whether something ran though its attempt was over when the daemon asked for the last time, which is after its row."""
+        return self.late(first, since) > LAUNCH or bool(row and since < row - CLOSE)
 
     def reads_on(self, c, why, since):
         self.look(22)
@@ -932,16 +1123,18 @@ class Checks:
             self.look(20)
             self.look(24)
             first, last = c.served["first"], c.served["last"]
-            over = [*c.over, *([("past its lease", c.lease_ends)] if c.lease_ends and c.lease_ends < last else [])]
+            over = [*c.over, *([("past its lease", c.lease_ends, c.lease_ends)] if c.lease_ends and c.lease_ends < last else [])]
             if c.beats and c.beats["done"]:
                 if self.late(last, c.beats["done"]) > AFTER_END + SOON:
                     self.fail(20, f"the MCP server of attempt {c.number} worked {self.late(last, c.beats['done']):.0f} ticks after its end")
             elif c.beats:
-                over.append(("killed", c.beats["last"]))
-            for why, since in over:
+                over.append(("killed", c.beats["last"], None))
+            for why, since, came in over:
                 if self.late(last, max(since, first)) > SOON:
                     self.fail(20, f"the MCP server of attempt {c.number} still worked {self.late(last, max(since, first)):.0f} ticks after that was {why}")
-                if why != "killed" and self.late(first, since) > LAUNCH:
+                if came and self.a.asked and came < self.a.asked - CLOSE:
+                    self.fail(20, f"an MCP server was started for attempt {c.number} although that was {why}")
+                if came and self.launched_after(first, came, self.a.asked):
                     self.fail(24, f"the MCP server of start {c.number} was launched although that was {why}")
             for other in (o for o in self.starts if o is not c and o.fence and o.beats and first < o.beats["first"] < last):
                 self.fail(20, f"attempt {other.number} started while the MCP server of attempt {c.number} works")
@@ -950,7 +1143,9 @@ class Checks:
         for c in (c for c in self.starts if c.stop_row):
             if ((c.stop_row.detail.get("execution") or {}).get("failure") or {}).get("reason") == "revoked":
                 self.look(23)
-                if not any(r["row"] and self.covers(r, c) and r["row"].t < c.stop_row.t for r in self.revocations):
+                # One that had run out before the attempt was asked for says nothing of it.
+                came = lambda r: r["command"].sent if self.by_terms else r["row"].t
+                if not any(r["row"] and self.covers(r, c) and r["row"].t < c.stop_row.t and (came(r) > c.sent or r["ends"] > c.sent) for r in self.revocations):
                     self.fail(23, f"attempt {c.number} is recorded as revoked and no revocation is on record")
 
 
@@ -991,7 +1186,7 @@ def observe(build, scenario_path, out, number, lie=None):
         "system": {"name": "sandbox", "revision": build["revision"]},
         "harness": {"name": "sandbox code/tests/chronos-authority", "revision": build["harness_revision"]},
         "scenario": {"file": scenario.file, "sha256": scenario.sha256},
-        "time_mapping": f"1 tick = {round(TICK * 1000)} ms for the start of commands, work, leases, reading and faults; a step takes as long as it takes",
+        "time_mapping": f"1 tick = {round(TICK * 1000)} ms for the start of commands, work, leases, reading and faults; a step takes as long as it takes, and Sandbox counts leases in whole seconds",
         "injected": [f.describe() for f in scenario.faults],
         "runs": [{
             "run": 1,
@@ -1029,12 +1224,12 @@ def record_of(run, account):
         entry = {"number": c.number, "command": c.describe(), "sent": t(c.sent), "answered": t(c.answered), "answer": c.word, "exit": c.exit, "stderr": c.stderr}
         if account and c.verb == "start":
             entry.update(session=c.session, lease_ends=t(c.lease_ends), ran=life(c.beats), server=life(c.served),
-                         read=c.reading and {k: v if k == "whole" else t(v) for k, v in c.reading.items()}, over=[[w, t(x)] for w, x in getattr(c, "over", [])])
+                         read=c.reading and {k: v if k == "whole" else t(v) for k, v in c.reading.items()}, over=[[w, t(x)] for w, x, _ in getattr(c, "over", [])])
         commands.append(entry)
     return {
         "scenario": run.scenario.file, "time_0": run.t0 and datetime.datetime.fromtimestamp(run.t0 - run.wall, datetime.timezone.utc).isoformat(),
         "commands": commands,
-        "faults": [{"fault": f.describe(), "struck": t(f.struck), "seen": seen_of(run, f, t)} for f in run.scenario.faults],
+        "faults": [{"fault": f.describe(), "struck": t(f.struck), "at_command": f.held and f.held.number, "seen": seen_of(run, f, t)} for f in run.scenario.faults],
         "rows": [{"seq": r.number, "kind": r.kind, "session": r.session, "at": t(r.t), "seen_at": t(run.seen.get(r.number)), "command": r.command and r.command.number}
                  for r in account.rows] if account else [],
         "refused_rows": [[t(e[0]), *e[3:]] for e in account.refused] if account else [],
@@ -1049,10 +1244,11 @@ def seen_of(run, f, t):
 
 
 def keep(run):
-    """Leaves the log, the record files, requests, results and the library's lines; the broker's keys and sockets go."""
+    """Leaves the log, as it was in the end and at every strike, the daemon's own log, the record files, requests, results and the
+    library's lines. The broker's keys and sockets go."""
     kept = f"{run.folder}/kept"
     os.mkdir(kept)
-    for name in ("audit.db", *RECORDS):
+    for name in ("audit.db", "brokerd.log", *RECORDS):
         if os.path.exists(f"{run.folder}/h/state/{name}"):
             if name == "audit.db":
                 source = sqlite3.connect(f"file:{run.db}?mode=ro", uri=True)
@@ -1063,9 +1259,11 @@ def keep(run):
                 shutil.copy(f"{run.folder}/h/state/{name}", kept)
     for name in (n for n in os.listdir(f"{run.folder}/c") if os.path.isfile(f"{run.folder}/c/{n}")):
         shutil.copy(f"{run.folder}/c/{name}", kept)
+    for name in (n for n in os.listdir(f"{run.folder}/c") if n.startswith("at-")):
+        shutil.copy(f"{run.folder}/c/{name}/audit.db", f"{kept}/{name}-audit.db")
     for folder in ("w", "s"):
         for name in os.listdir(f"{run.folder}/{folder}"):
-            if name != "chronos-output" and os.path.isfile(f"{run.folder}/{folder}/{name}"):
+            if not name.startswith(("chronos-output", "start-")) and os.path.isfile(f"{run.folder}/{folder}/{name}"):
                 shutil.copy(f"{run.folder}/{folder}/{name}", f"{kept}/{'server-' if folder == 's' else ''}{name}")
     if os.environ.get("CHRONOS_DEBUG"):
         return
@@ -1101,6 +1299,16 @@ def load_build(directory):
     return build
 
 
+def stop_with_me():
+    """If the harness is stopped, so are the daemons it started."""
+    def stop(number, _):
+        for run in list(GOING_ON):
+            run.end()
+        os._exit(128 + number)
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, stop)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("build", help="what build.sh made")
@@ -1109,6 +1317,7 @@ def main():
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=3)
     options = parser.parse_args()
+    stop_with_me()
     try:
         build = load_build(options.build)
         out = os.path.abspath(options.out)

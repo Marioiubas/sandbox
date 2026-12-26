@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-server-row-is-no-step",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-server-row-is-no-step",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 300, "mcp": 300, "mcp_start": 20}},
+    {"at": 60, "node": "n1", "start": {"attempt": "a2", "work": 50}}
+  ],
+  "faults": [
+    {"at": 15, "node": "n1", "kind": "kill", "before": "ready-row"}
+  ],
+  "description": "The MCP server of command 1 has its rows first. The kill belongs to the ready row of command 2."
+}
