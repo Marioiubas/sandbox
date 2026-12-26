@@ -71,3 +71,27 @@ fn an_unreadable_record_fails_closed() {
     assert!(superseded(&dirs, "ws-acme", "other", None, NOW));
     assert!(status(&dirs, NOW).is_err());
 }
+
+/// A start without a fence takes nothing and waits for nobody's file. The
+/// fence it could not see yet ends it (ADR-088).
+#[test]
+fn a_start_without_a_fence_does_not_wait_for_the_file_of_one() {
+    let (_d, dirs) = dirs();
+    let watch = crate::revocation::watch(&dirs);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let d2 = dirs.clone();
+    crate::revocation::BEFORE_FILE.set(Some(Box::new(move || {
+        let (done, claims) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let took = ["other", "job"].map(|wl| claim(&d2, &req(wl, "a1", None), NOW));
+            let _ = done.send(took);
+        });
+        tx.send(claims.recv_timeout(std::time::Duration::from_secs(10))).unwrap();
+    })));
+    assert!(claim(&dirs, &req("job", "a2", Some(2)), NOW).unwrap());
+    let took = rx.try_recv().unwrap().expect("it waits for the file");
+    assert!(took.iter().all(|t| matches!(t, Ok(false))), "{took:?}");
+    assert!(watch.superseded("ws-acme", "job", None) && superseded(&dirs, "ws-acme", "job", None, NOW));
+    assert!(!watch.superseded("ws-acme", "other", None));
+    assert_eq!(refused(claim(&dirs, &req("job", "a3", None), NOW)), FailureReason::Superseded, "but not after it");
+}

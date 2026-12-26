@@ -210,3 +210,46 @@ fn a_file_that_was_unreadable_at_start_lifts_no_revocation() {
     mode(0o600);
     assert!(lookup(&dirs, &a.id, now).is_err(), "revoked on record, and usable again");
 }
+
+/// A revocation under way is over before a capability is delegated: no
+/// `capability.delegated` row follows the row that revoked its parent.
+#[test]
+fn nothing_is_delegated_inside_a_revocation() {
+    let (_d, dirs, rec) = fx();
+    let now = crate::exec::now();
+    let root = issue(&dirs, &rec, "local:u", &att("agent:planner", &["pypi"], 2), now).unwrap();
+    // Another test may hold `LOCK` and wait for this revocation. Then the
+    // delegation waits for that test, and the round shows nothing.
+    let shown = (0..200).filter(|_| {
+        let revocation = crate::revocation::revoking();
+        if LOCK.try_lock().is_err() {
+            drop(revocation);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            return false;
+        }
+        let before = kinds(&rec).len();
+        std::thread::scope(|s| {
+            let child = s.spawn(|| delegate(&dirs, &rec, &root.id, &att("agent:coder", &["pypi"], 1), now));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let early = kinds(&rec).len() > before;
+            drop(revocation);
+            assert!(!early, "delegated in the middle of it");
+            child.join().unwrap().unwrap();
+        });
+        true
+    });
+    assert_eq!(shown.take(3).count(), 3, "never without another test: this shows nothing");
+}
+
+/// Like a revocation's: whoever was waiting for the gate finds it revoked.
+#[test]
+fn a_capability_is_revoked_when_the_gate_is_released() {
+    let (_d, dirs, rec) = fx();
+    let now = crate::exec::now();
+    let c = issue(&dirs, &rec, "local:u", &att("agent:planner", &["pypi"], 2), now).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (d2, id) = (dirs.clone(), c.id.clone());
+    crate::revocation::AFTER_GATE.set(Some(Box::new(move || tx.send(lookup(&d2, &id, now).is_err()).unwrap())));
+    revoke(&dirs, &rec, &c.id, "local:u", now).unwrap();
+    assert!(rx.try_recv().unwrap(), "the gate was released before it was in force");
+}

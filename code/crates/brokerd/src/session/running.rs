@@ -66,6 +66,23 @@ impl Drop for Starting<'_> {
     }
 }
 
+/// Counts a session as supervised until dropped: its end is waited for and
+/// put on the record, and the daemon does not exit before (ADR-088).
+pub(crate) struct Supervised(Arc<Daemon>);
+
+impl Supervised {
+    pub(crate) fn new(d: &Arc<Daemon>) -> Self {
+        d.supervised.fetch_add(1, Ordering::SeqCst);
+        Supervised(d.clone())
+    }
+}
+
+impl Drop for Supervised {
+    fn drop(&mut self) {
+        self.0.supervised.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Keeps the thread that forked a session's sandbox alive until the session
 /// is torn down. On Linux bwrap's `--die-with-parent` (`PR_SET_PDEATHSIG`)
 /// fires when that *thread* exits, and tokio retires idle blocking threads

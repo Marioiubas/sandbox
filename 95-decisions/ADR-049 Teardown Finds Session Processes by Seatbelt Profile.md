@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/sandbox, invariant/i9, invariant/i2, m
 status: built
 confidence: medium
 created: 2026-10-09
-updated: 2026-12-25
+updated: 2026-12-26
 summary: "On macOS a sandboxed process can leave the session's process group with `setsid()` and outlive the session. Teardown now finds the session's processes two ways: by the session's own Seatbelt profile (a per-session marker only that profile may read, checked with `sandbox_check`) and by ancestry. It stops them all before it kills any, so nothing of the session runs after `session.stop` is on the record."
 related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[Seatbelt]]", "[[Request and Session Lifecycle]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Trust Boundaries]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]"]
 sources: []
@@ -96,3 +96,4 @@ Upholds I9 (nothing of a session acts after its record is closed) and TB2 ([[Tru
   Tests as above.
 - 2026-12-20: ADR-063 reuses this method without the process group: `launcher::reap::sweep_session_dir` finds a session left by a dead daemon by its profile directory alone, from the CLI and from a starting daemon.
 - 2026-12-25: [[ADR-081 Killing Waits for Nothing and Reaping Comes Last]]: the kill itself no longer waits; the teardown does. The session's own process is now waited for only after the last kill, so its number cannot belong to a stranger by then.
+- 2026-12-26: a fault in the way members are found, there since this was built. A member may read the session's marker and may not read its canary. Of a file that is gone, the kernel says that nobody may read it, not even a process outside every sandbox. If the session's directory was removed between the two questions, a process in another sandbox that may read that directory was taken for a member, stopped and killed: a session of another state directory, or another product's sandbox that allows reading by default. A process in no sandbox was never at risk, nor was another session of the same daemon, which may read neither file. The canary is now looked for once more after the questions. Test: `backends::seatbelt::tests::a_stranger_is_no_member_while_the_directory_goes` (with the old check 1287 wrong answers of 10972, while the directory is removed on purpose). It was found because attempts died of signals 9 and 17 in repeated runs of a test; that these came from this fault fits, but was not shown from end to end.

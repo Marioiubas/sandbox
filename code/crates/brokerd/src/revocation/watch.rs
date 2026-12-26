@@ -1,7 +1,9 @@
 //! Revocations as a running attempt sees them (ADR-076). One made while the
 //! attempt starts, runs or ends counts for it, however soon it expires and
 //! whatever the clock does: a revocation's time to live limits which later
-//! starts are refused, not which running attempts it ends.
+//! starts are refused, not which running attempts it ends. Later is what
+//! begins after it was asked for; for that the clock decides, here as at
+//! admission.
 
 use super::{Scope, Subject};
 use crate::dirs::BrokerDirs;
@@ -9,9 +11,17 @@ use policy::fleet::{Stop, Target};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Instant;
+
+/// From when to when a revocation counts.
+#[derive(Clone, Copy)]
+pub(crate) struct Term {
+    pub asked: Instant,
+    pub not_after: i64,
+}
 
 pub(crate) enum Made {
-    Scope(Scope),
+    Scope(Scope, Term),
     Capabilities(Vec<String>),
     /// Not a revocation: one that could not be recorded. What runs in this
     /// scope, or under one of these capabilities, ends, and nothing later is
@@ -78,7 +88,7 @@ fn log() -> MutexGuard<'static, Log> {
 }
 
 /// A revocation is in force, or could not be recorded: called before
-/// [`super::revoking`] is released.
+/// [`super::revoking`] is released, and perhaps once more later.
 pub(crate) fn note(dirs: &BrokerDirs, made: Made) {
     log().add(&dirs.state_dir, made);
 }
@@ -87,12 +97,16 @@ pub(crate) fn note(dirs: &BrokerDirs, made: Made) {
 pub struct Watch {
     from: usize,
     state_dir: PathBuf,
+    /// When that was, also by the wall clock.
+    began: (Instant, i64),
 }
 
 /// Taken before an attempt is admitted, so nothing falls between that check
 /// and this.
 pub fn watch(dirs: &BrokerDirs) -> Watch {
-    Watch { from: log().enter(), state_dir: dirs.state_dir.clone() }
+    // The time first, so that nothing seems to have been asked for before.
+    let began = (Instant::now(), crate::exec::now());
+    Watch { from: log().enter(), state_dir: dirs.state_dir.clone(), began }
 }
 
 impl Watch {
@@ -100,10 +114,18 @@ impl Watch {
         log().since(self.from).any(|(dir, m)| *dir == self.state_dir && f(m))
     }
 
+    /// Whether a revocation counts for what began when this watch did. If that
+    /// was before it was asked for, always. What began later counts by the
+    /// clock, as at admission: its row or its file may have taken so long that
+    /// it had run out by then (ADR-088).
+    fn within(&self, t: &Term) -> bool {
+        self.began.0 <= t.asked || self.began.1 < t.not_after
+    }
+
     /// Whether `s`, or one of the capabilities it `held`, was revoked since.
     pub fn saw(&self, s: &Subject, held: &[String]) -> bool {
         self.any(|m| match m {
-            Made::Scope(scope) => scope.matches(s),
+            Made::Scope(scope, term) => scope.matches(s) && self.within(term),
             Made::Capabilities(ids) => ids.iter().any(|id| held.contains(id)),
             _ => false,
         })

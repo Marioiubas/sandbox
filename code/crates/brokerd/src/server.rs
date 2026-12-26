@@ -11,6 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Interest};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Notify;
 
+#[cfg(test)]
 use serving::Counted;
 
 pub struct Server {
@@ -18,7 +19,9 @@ pub struct Server {
     pub idle_exit: Duration,
     shutdown: Notify,
     open_conns: AtomicUsize,
-    /// Sessions being concluded: their outputs hashed, their rows written.
+    /// Tests only: sessions being concluded: their outputs hashed, their rows
+    /// written.
+    #[cfg(test)]
     concluding: AtomicUsize,
     /// Tests only: how often a session has looked for revocations.
     #[cfg(test)]
@@ -32,6 +35,7 @@ impl Server {
             idle_exit,
             shutdown: Notify::new(),
             open_conns: AtomicUsize::new(0),
+            #[cfg(test)]
             concluding: AtomicUsize::new(0),
             #[cfg(test)]
             looks: AtomicUsize::new(0),
@@ -52,7 +56,6 @@ impl Server {
         }
         let l = UnixListener::bind(&sock)?;
         std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600))?;
-        std::fs::write(self.daemon.dirs.pid_file(), std::process::id().to_string())?;
         if let Err(e) = self.take_over() {
             // Nobody will answer here.
             let _ = std::fs::remove_file(&sock);
@@ -262,9 +265,16 @@ impl Server {
                 return Ok(());
             }
         };
+        let supervised = crate::session::Supervised::new(&self.daemon);
         // A client that went away meanwhile is seen below, and its session ends
-        // there like any other: supervised, and on the record.
-        let _ = wr.write_all(&proto::to_line(&proto::ok(id, &running.result))).await;
+        // there like any other: supervised, and on the record. One that does
+        // not read its answer keeps no daemon from ending (ADR-088).
+        let started = proto::to_line(&proto::ok(id, &running.result));
+        let mut client_gone = tokio::select! {
+            biased; // Whoever reads has it, also while the daemon ends.
+            _ = wr.write_all(&started) => false,
+            _ = self.stops() => true,
+        };
 
         // Its process is waited for at the end of its teardown (ADR-081).
         let (waiter, pid) = (running.guard.session(), running.child_pid());
@@ -275,7 +285,6 @@ impl Server {
         });
         let mut input = BufReader::new(tokio::io::AsyncReadExt::chain(std::io::Cursor::new(rest), rd));
         let mut partial = Vec::new();
-        let mut client_gone = false;
         // `broker exec` (ADR-050): ended by the client's cancellation, after a
         // grace period. Its deadline, its lease (ADR-071) and revocations end
         // it from a thread that does nothing else (ADR-078).
@@ -385,7 +394,7 @@ impl Server {
             Some(Cause::Stopped) => (ended_by, stopped) = (Some(execspec::State::Cancelled), true),
             Some(Cause::LeaseLapsed) => (ended_by, lapsed) = (Some(execspec::State::Expired), true),
             Some(Cause::Deadline(state)) => ended_by = Some(state),
-            Some(Cause::Caller | Cause::Served) | None => {}
+            Some(Cause::Caller | Cause::Refused | Cause::Served) | None => {}
         }
         // A revocation on record before the result is decides it, even when
         // the workload exited first or its exit won the race above (`select!`
@@ -393,7 +402,8 @@ impl Server {
         // (ADR-063, ADR-076; the Chronos lifecycle model's L2). `session.stop`
         // is on record before the client hears of it.
         let mut out = Vec::new();
-        let concluding = Counted::new(self.clone(), |s| &s.concluding);
+        #[cfg(test)]
+        let _concluding = Counted::new(self.clone(), |s| &s.concluding);
         if let Some(r) = &exec_req {
             let mut end = crate::exec::Ending { session_id: id.clone(), started_at, ..Default::default() };
             (end.ended_by, end.revoked, end.stopped, end.lease_lapsed) = (ended_by, revoked, stopped, lapsed);
@@ -415,7 +425,7 @@ impl Server {
                 if me.by_fleet() { Some(Cause::Fleet.why()) } else { stopped.then_some(crate::revocation::STOPPED) };
             running.end(&self.daemon, &exited, why);
         }
-        drop(concluding);
+        drop(supervised);
         if !client_gone {
             out.extend(proto::to_line(&proto::notification("session.exited", &exited)));
             let _ = wr.write_all(&out).await;

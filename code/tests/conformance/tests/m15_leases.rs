@@ -192,12 +192,18 @@ fn a_lease_ends_on_time_while_large_outputs_are_hashed() {
             let rq = dir.join(format!("large{i}.json"));
             std::fs::write(&rq, serde_json::to_vec(&req).unwrap()).unwrap();
             let mut cli = lab.cmd();
-            cli.args(["exec", "--request", &rq.display().to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
+            let rs = dir.join(format!("large{i}.result.json"));
+            cli.args(["exec", "--request", &rq.display().to_string(), "--result", &rs.display().to_string()]);
+            cli.stdout(Stdio::null()).stderr(Stdio::null());
             cli.spawn().unwrap()
         })
         .collect();
     let limit = Instant::now() + Duration::from_secs(60);
     while !(0..3).all(|i| lab.ws.join(format!("up{i}")).exists()) {
+        if let Some(i) = large.iter_mut().position(|c| lab.ended(c)) {
+            let rs = std::fs::read_to_string(dir.join(format!("large{i}.result.json")));
+            panic!("an attempt with a large output ended before all had started: {rs:?}");
+        }
         assert!(Instant::now() < limit, "the attempts with large outputs did not start");
         std::thread::sleep(Duration::from_millis(50));
     }

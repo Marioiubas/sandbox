@@ -22,7 +22,8 @@ pub struct OnlyDaemon {
 }
 
 /// Become the only daemon for `dirs`, or fail: at once if another one is
-/// serving, after `wait` if another one is still ending (or hangs).
+/// serving, also one with another state directory or one so old that it takes
+/// no lock; after `wait` if another one is still ending (or hangs).
 pub fn take(dirs: &BrokerDirs, wait: Duration) -> anyhow::Result<OnlyDaemon> {
     use std::os::unix::fs::OpenOptionsExt;
     let p = dirs.state_dir.join("brokerd.lock");
@@ -37,13 +38,16 @@ pub fn take(dirs: &BrokerDirs, wait: Duration) -> anyhow::Result<OnlyDaemon> {
     let deadline = Instant::now() + wait;
     let mut said = false;
     loop {
-        match lock.try_lock() {
-            Ok(()) => return Ok(OnlyDaemon { _lock: lock }),
+        let locked = match lock.try_lock() {
+            Ok(()) => true,
             Err(TryLockError::Error(e)) => anyhow::bail!("{}: {e}", p.display()),
-            Err(TryLockError::WouldBlock) => {}
-        }
+            Err(TryLockError::WouldBlock) => false,
+        };
         if std::os::unix::net::UnixStream::connect(dirs.ctl_sock()).is_ok() {
             anyhow::bail!("another brokerd is already listening on {}", dirs.ctl_sock().display());
+        }
+        if locked {
+            return Ok(OnlyDaemon { _lock: lock });
         }
         if Instant::now() >= deadline {
             anyhow::bail!(
@@ -82,6 +86,15 @@ mod tests {
             drop(old);
             drop(next.join().unwrap().unwrap());
         });
+    }
+
+    /// Before it writes anything, `brokerd.pid` above all: that is the other's.
+    #[test]
+    fn a_daemon_does_not_start_where_another_one_serves_without_this_lock() {
+        let (_d, dirs) = fx();
+        let _serving = std::os::unix::net::UnixListener::bind(dirs.ctl_sock()).unwrap();
+        let e = take(&dirs, Duration::from_secs(30)).err().unwrap();
+        assert!(e.to_string().contains("already listening"), "{e}");
     }
 
     #[test]

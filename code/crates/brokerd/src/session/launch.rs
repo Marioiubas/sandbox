@@ -302,6 +302,13 @@ impl Daemon {
         let dir = session_dir.to_path_buf();
         // Stream the kernel's denial reports before the agent can cause any.
         let mut collector = crate::kernel_denials::Collector::start(attribution.clone(), log).await;
+        // Its row may have waited for the log: is there still somebody to work
+        // for (ADR-088)?
+        if let Some(c) = guard.session().over() {
+            accept.abort();
+            let r = crate::exec::Refusal::of(c);
+            return Err(StartFailure { message: r.message, layers: probe_layers, exec_reason: Some(r.reason) });
+        }
         // Forked from a thread that lives as long as the session (Linux
         // `--die-with-parent` follows the forking thread).
         let (launched, launch_thread) = super::running::launch_on_own_thread(move || {

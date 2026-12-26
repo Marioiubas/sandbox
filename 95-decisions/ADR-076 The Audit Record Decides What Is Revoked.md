@@ -50,14 +50,15 @@ Found on the way, with the same causes, and repaired too:
 ## Decision
 
 1. **On record means in force.** The row still comes first (I9). The state file now only saves reading the log.
+   - It is in force from the row on, not from the file on ([[ADR-088 In Force from the Row On]]). Until 2026-12-25 running sessions were told only after the file was replaced.
    - If the file cannot be replaced after the row, the revocation is held in the daemon's memory, running sessions are told, and the caller gets success. A refusal (exit 1) means that nothing was revoked, though what runs may be stopped (ADR-077). A lost connection (exit 125) means that the outcome is unknown, and the CLI says so.
    - A starting daemon reads the revocations on its audit record and puts in force what the file does not have, before it admits anything. If it cannot read one, it does not serve (I2). It stops what earlier daemons left running before that, so a daemon that cannot serve leaves no orphan. The same holds for capabilities.
    - A capability on record as issued that is not in the store cannot be used, and a `capability.revoked` row says so.
 2. **One step for the last look and the result.** A gate (`revocation::deciding`, `revocation::revoking`) has two sides.
-   - A revocation, and a claim of a higher fence, holds it alone from its row until it is in force.
+   - A revocation holds it alone from its row until it is in force. A claim of a higher fence has no row: it writes its file first and then takes the gate to tell older attempts. Neither holds it while a file is written ([[ADR-088 In Force from the Row On]]).
    - An ending attempt holds it from its last look, through its `session.stop` row, until its answer is in the caller's socket. An approval holds it from its checks until it is granted. These do not exclude each other.
    - Outputs are hashed before the gate is taken, so a large output does not delay a revocation. An attempt revoked meanwhile is judged again, without outputs.
-3. **A time to live limits later starts.** A revocation made while an attempt starts, runs or ends counts for that attempt even if it expires first (`revocation::watch`). That holds for an approval too since [[ADR-080 What Is Left of an Attempt That Is Over]].
+3. **A time to live limits later starts.** A revocation made while an attempt starts, runs or ends counts for that attempt even if it expires first (`revocation::watch`). One that had run out before the attempt was requested does not, however long its file took ([[ADR-088 In Force from the Row On]]). That holds for an approval too since [[ADR-080 What Is Left of an Attempt That Is Over]].
 4. **A lease is extended after its row.** If the lease lapses while the row is written, it is not revived. The row is there, the caller gets an error, and the attempt ends as `lease_expired`.
 5. **No row, no success.** If the stop row cannot be written, `succeeded` becomes `error`/`broker_unavailable`, without outputs and without an evidence digest. Any other end keeps its state and reason, says that it is not on record, and has no digest either.
 6. **Expired revocations are dropped by number** (the newest 1,024 stay), not by age.
@@ -148,6 +149,7 @@ The test that runs many attempts against revocations with nothing arranged (`whi
 - extends:: [[ADR-063 Lifecycle Races Found by the Chronos Model]]
 - extends:: [[ADR-071 Expiring Leases for Cross-Host Fencing]]
 - extends:: [[ADR-061 Console Interfaces for IntelligenceOS]]
+- extended by:: [[ADR-088 In Force from the Row On]]
 
 ## Build log
 
@@ -172,3 +174,4 @@ The test that runs many attempts against revocations with nothing arranged (`whi
 - 2026-12-24: merged (PR 26, `bcc877a`) after CI passed on Linux and macOS. Found later and repaired: `broker doctor` said "0 in force" when a revocation was only in the daemon's memory (T8), and two daemons could overlap ([[ADR-079 One Daemon per State Directory]]).
 - 2026-12-24: point 3 did not hold for approvals: `broker approve` asked only which revocations are in force now. Repaired ([[ADR-080 What Is Left of an Attempt That Is Over]]).
 - 2026-12-25: the fleet's revocation list follows the same rule: on record first, then in force ([[ADR-086 Fleet Revocation and Editions of Managed Files]]).
+- 2026-12-25: what runs was told of a revocation only once its file was replaced (T20, found by the Chronos session). Repaired: [[ADR-088 In Force from the Row On]].

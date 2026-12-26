@@ -1080,12 +1080,25 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Removed:** a compiled Python file that was tracked by mistake.
 - **Next.** The copy of this contract in IntelligenceOS follows once this is merged.
 
+### 2026-12-26: three more faults found by the Chronos session (T19 to T21)
+
+- **Base.** The work started from `00c5bc8`, not from `4ede5de` as asked, because Phases 19 and 20 changed the same files. `4ede5de` is contained in it.
+- **Repaired** ([[ADR-088 In Force from the Row On]]). The MCP server of an attempt that was refused after its start no longer works on for 20 s. A revocation ends what runs once its row is written, not once its file is. No approval is on record as granted before its session is ready.
+- **Ending daemons.** A session given up after 10 s still gets its stop row when its process goes. `brokerd.pid` is there from the lock on. [[ADR-079 One Daemon per State Directory]] now says when it is left behind.
+- **Tests.** One existing test got a real time instead of a made-up one; what it asserts is unchanged. The test program `brokerd-held` ends with its test.
+- **Tested on Linux by the Chronos session** at `e0d1d84`: 835 passed, one failed that cannot pass as root and passes as a normal user. The three faults show on `00c5bc8` and are gone. With `main` at `5db559e` merged in: 853 passed, the same one failed. Its review was made by an AI agent and found nothing that blocks the change.
+- **After that:** a start of `broker exec` without a fence no longer waits for the file of one, and two tests were added for the moment when a revocation is in force.
+- **Checked** on macOS 26.5.2 with `main` at `5db559e` merged in: 838 passed, 0 failed, 2 ignored. The Linux code was only type-checked here. AI agents wrote and reviewed all of it. No person has reviewed it.
+- **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
+- **Two older faults on macOS**, found because CI failed once on a test that was there before. Sessions that start at the same moment shared the directory of the Seatbelt probe, so one of them could be refused ([[I2 Fail-Closed Launch]]). A teardown could stop and kill a process of another sandbox while a session's directory was being removed ([[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]). Both are repaired, with tests that fail without the repair. The full suite on macOS 26.5.2 after that: 841 passed, 0 failed, 2 ignored.
+- **Next.** A draft pull request. The Chronos session tests its last commit on Linux, and the owner decides about the merge.
+
 ### 2026-12-26: Chronos's harness for leases, fences and revocations
 
 - **Goal.** A tool that repeats Chronos's findings T1 to T6, T19 and T20 on the real `broker` and `brokerd`, so that they no longer rest on trials by hand. Built by the AI agent that keeps Chronos, on the owner's word.
 - **Built:** `code/tests/chronos-authority/` and its workflow. A library loaded into the daemon kills it, holds it up or refuses a write at a named step. Nothing in `code/crates/` changed, and no repair is proposed.
 - **Reviewed** by an AI agent that wrote neither the harness nor Sandbox. It found no wrong result in these scenarios. It did find eleven ways in which another scenario could have fooled the harness, and checks that missed some violations. All are repaired, and the scenarios that showed most of them are in `check/`. One is worth knowing for Sandbox too: while anyone has the audit log open, a daemon that restarts after a kill does not see a row that was safe but not yet in SQLite's index. So look at a copy.
-- **Checked** on Linux in a container, as root: 168 runs at three pinned commits, all of which counted. T1 to T6 fail at `b5bd38c`, T19 and T20 at `4ede5de`, and none of them at `169912a` (PR 33). `check_harness.py` places faults wrongly on purpose and alters good results: 86 checks, all noticed. Sandbox's own tests were not run for this, because nothing they cover changed. macOS is not covered.
+- **Checked** on Linux in a container, as root: 168 runs at three pinned commits, all of which counted. T1 to T6 fail at `b5bd38c`, T19 and T20 at `4ede5de`, and none of them at `169912a`, on the way to the merge of PR 33. `check_harness.py` places faults wrongly on purpose and alters good results: 86 checks, all noticed. Sandbox's own tests were not run for this, because nothing they cover changed. macOS is not covered.
 - **Invariants touched:** none.
 - **Notes updated:** [[Chronos Lifecycle Model]]. No ADR.
 - **Next.** The CI of draft PR 34. The owner decides about the merge.

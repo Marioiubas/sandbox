@@ -89,7 +89,7 @@ L2, A1 and A2 are races inside the daemon. A process-level harness cannot order 
 
 ## Leases, fences and revocations: a second harness
 
-A second Chronos model covers what the first leaves out: leases and their renewal, fences, capabilities, and a daemon whose log or state files are slow or cannot be written. It found T1 to T21. PR 27 repaired T1 to T18, and PR 33 repairs T19 to T21.
+A second Chronos model covers what the first leaves out: leases and their renewal, fences, capabilities, and a daemon whose log or state files are slow or cannot be written. It found T1 to T21. PR 27 repaired T1 to T18, and PR 33 T19 to T21. Both are merged.
 
 `m8_lifecycle` places its events from outside, so it cannot hit a moment inside the daemon. `code/tests/chronos-authority/` can. A small library is loaded into the real `brokerd`. It recognises the steps that the daemon takes on its log and its state files, and kills it, holds it up or refuses a write at the step a scenario names. It is a test tool only: nothing in `code/crates/` knows of it. It judges whether a fault struck where it should, not whether Sandbox's result is good.
 
@@ -99,7 +99,7 @@ It runs at three pinned commits. Each scenario ran three times on Linux, and all
 |---|---|---|
 | `b5bd38c`, before the repairs | 12 | T1 to T6 |
 | `4ede5de`, PR 27 | 22 | T19, T20 |
-| `169912a`, PR 33 | 22 | None of these |
+| `169912a`, in PR 33 | 22 | None of these |
 
 At all three, a revocation that the log cannot record is reported as failed (T5). Since PR 27 the attempt is ended all the same, by the owner's decision. All results are the ones the model predicts. That is not independent evidence for the model: they were known from trials by hand before the harness was written, and one author wrote both. Scenarios whose result nobody knows come later, with predictions that are fixed first.
 

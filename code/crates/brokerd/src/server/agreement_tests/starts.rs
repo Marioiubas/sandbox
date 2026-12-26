@@ -48,6 +48,52 @@ async fn nothing_launches_that_was_revoked_or_lost_its_lease_while_it_waited() {
     }
 }
 
+/// Its first row may wait for the log. What is over by then is not launched
+/// (ADR-088).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_launches_that_was_over_when_its_first_row_was_written() {
+    let lab = Lab::new();
+    let log = rusqlite::Connection::open(lab.dirs.audit_db()).unwrap();
+    log.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let waits = lab.send_start(Some(lab.request("a1")));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let scope = json!({"workspace_id": "ws", "workload_id": "wl"});
+    let scope = crate::revocation::Scope::from_params(&scope).unwrap();
+    crate::revocation::note(&lab.dirs, crate::revocation::Made::Stopped(scope));
+    log.execute_batch("ROLLBACK").unwrap();
+    let mut lines = BufReader::new(UnixStream::from_std(waits.0).unwrap()).lines();
+    let first: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert_eq!(first["error"]["data"]["exec_reason"], "cancelled", "{first}");
+    assert_eq!(lab.rows(&[EventKind::SessionStart]).len(), 1, "it was refused earlier: this shows nothing");
+    assert!(lab.rows(&[EventKind::SessionReady]).is_empty(), "it ran");
+}
+
+/// A client that has stopped, and so does not read that its session started,
+/// keeps neither the session nor the daemon (ADR-088).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_does_not_read_its_answer_keeps_no_daemon() {
+    use std::io::Write;
+    let lab = Lab::new();
+    let (client, mut conn) = std::os::unix::net::UnixStream::pair().unwrap();
+    conn.set_nonblocking(true).unwrap();
+    for size in [4096, 1] {
+        while conn.write(&vec![b' '; size]).is_ok() {}
+    }
+    let null = std::fs::File::options().read(true).write(true).open("/dev/null").unwrap();
+    let start = json!({"argv": ["sh", "-c", SCRIPT], "cwd": lab.ws, "env": {"PATH": "/usr/bin:/bin"}});
+    let line = proto::to_line(&Request::new(Some(1), "session.start", start));
+    proto::send_with_fds(&client, &line, &[null.as_raw_fd(); 3]).unwrap();
+    lab.server.clone().serve(UnixStream::from_std(conn).unwrap());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while lab.rows(&[EventKind::SessionReady]).is_empty() {
+        assert!(Instant::now() < deadline, "it never started");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let ends = tokio::time::timeout(Duration::from_secs(20), lab.server.end_sessions(Duration::from_secs(10)));
+    assert!(ends.await.is_ok(), "the daemon stays");
+    assert_eq!(lab.rows(&[EventKind::SessionStop]).len(), 1, "its end is on the record");
+}
+
 /// Claiming a fence waits for an attempt that is putting its result on
 /// record, so the older attempt's result is there first or it is superseded.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -63,6 +109,27 @@ async fn a_fence_is_not_claimed_inside_an_attempts_last_step() {
         drop(last_step);
         assert!(claim.join().unwrap());
     });
+}
+
+/// But whoever revokes, or puts a result on record, does not wait for the
+/// file of a fence (ADR-088).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nobody_waits_for_the_file_of_a_fence() {
+    let lab = Lab::new();
+    let mut newer: execspec::ExecutionRequest = serde_json::from_value(lab.request("a2")).unwrap();
+    newer.fence = Some(8);
+    let (tx, rx) = std::sync::mpsc::channel();
+    crate::revocation::BEFORE_FILE.set(Some(Box::new(move || {
+        let (passed, passes) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(crate::revocation::revoking());
+            let _ = passed.send(());
+        });
+        // Tests that run beside this one share the gate.
+        tx.send(passes.recv_timeout(Duration::from_secs(30)).is_ok()).unwrap();
+    })));
+    assert!(crate::fence::claim(&lab.dirs, &newer, crate::exec::now()).unwrap());
+    assert!(rx.try_recv().unwrap(), "the gate is held");
 }
 
 /// A daemon that does not serve, because it cannot read a revocation, still

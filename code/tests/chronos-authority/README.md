@@ -21,7 +21,7 @@ They are pins for research only. They accept nothing.
 |---|---|---|
 | `b5bd38c` | `main` before the repairs | T1 to T6 fail |
 | `4ede5de` | The merge of PR 27, which repairs T1 to T18 | T19 and T20 fail |
-| `169912a` | PR 33, which repairs T19 to T21 | None of them fails |
+| `169912a` | A commit of PR 33, which repairs T19 to T21. What was merged differs from it only in tests, notes and the macOS sandbox | None of them fails |
 
 At all three, a revocation that cannot be recorded is reported as failed (T5). Since PR 27 the attempt is ended all the same. That is the owner's decision, and the check `b10` still says so.
 

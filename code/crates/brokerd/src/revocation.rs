@@ -8,38 +8,26 @@
 //! sandbox, I5) and changes only through the control socket, which admits
 //! only the host user. Each revocation is on the audit record before it
 //! takes effect (I9), and what is on the audit record is in force (ADR-076):
-//! the file only saves reading the log each time. When it cannot be
-//! replaced the revocation is held in memory, and a daemon that starts adds
-//! what its log holds and the file does not ([`recover`]). An unreadable
-//! file revokes everything it could have named: fail closed.
+//! the file only saves reading the log each time. Until it is replaced, and
+//! if it cannot be, the revocation is held in memory, and a daemon that
+//! starts adds what its log holds and the file does not ([`recover`]). An
+//! unreadable file revokes everything it could have named: fail closed.
 
 use crate::dirs::BrokerDirs;
 use crate::state_file::Unfiled;
 use audit::{AuditEvent, EventKind, Recorder, SqliteRecorder};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::time::Instant;
 
+mod gate;
 mod watch;
+#[cfg(test)]
+pub(crate) use gate::AFTER_GATE;
+pub use gate::{deciding, revoking};
+use watch::Term;
 pub(crate) use watch::{Made, note};
 pub use watch::{Watch, watch};
-
-static GATE: RwLock<()> = RwLock::new(());
-
-/// What revocations decide, as one step to them (ADR-076): held from an
-/// attempt's last look for a revocation until its result is on record, and
-/// from an approval's checks until it is granted. So no result or grant
-/// falls inside or after a revocation that it did not see. Several may hold
-/// it at once. Taken before any other lock, never twice by one thread.
-pub fn deciding() -> RwLockReadGuard<'static, ()> {
-    GATE.read().unwrap_or_else(|p| p.into_inner())
-}
-
-/// The other side of [`deciding`]: held from a revocation's row until it is
-/// in force (and while a fence is claimed, which supersedes an attempt).
-pub fn revoking() -> RwLockWriteGuard<'static, ()> {
-    GATE.write().unwrap_or_else(|p| p.into_inner())
-}
 
 static UNFILED: Unfiled<Entry> = Unfiled::new();
 
@@ -124,10 +112,13 @@ fn path(dirs: &BrokerDirs) -> PathBuf {
 }
 
 fn load(dirs: &BrokerDirs) -> Result<Book, String> {
-    let p = path(dirs);
     // Before the file: an entry on its way from here to there is in one of them.
-    let unfiled = UNFILED.of(&p);
-    let mut book: Book = crate::state_file::load(&p)?;
+    let unfiled = UNFILED.of(&path(dirs));
+    with(dirs, unfiled)
+}
+
+fn with(dirs: &BrokerDirs, unfiled: Vec<Entry>) -> Result<Book, String> {
+    let mut book: Book = crate::state_file::load(&path(dirs))?;
     for e in unfiled {
         if !book.revoked.contains(&e) {
             book.revoked.push(e);
@@ -136,9 +127,21 @@ fn load(dirs: &BrokerDirs) -> Result<Book, String> {
     Ok(book)
 }
 
-/// Replace the file with `book`, which includes `new`: entries that are on
-/// the audit record, and so in force whether or not that works.
-fn store(dirs: &BrokerDirs, mut book: Book, new: Vec<Entry>, now: i64) {
+/// Put what [`UNFILED`] holds into the file: it is on the audit record, and
+/// so in force whether or not this works. This may take as long as the disk
+/// does, so nobody who holds the gate may do it or wait for it (ADR-088).
+fn file(dirs: &BrokerDirs, now: i64) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+    let unfiled = UNFILED.of(&path(dirs));
+    let n = unfiled.len();
+    if n > 0 {
+        let stored = with(dirs, unfiled).and_then(|book| store(dirs, book, now));
+        UNFILED.settle(&path(dirs), stored, n);
+    }
+}
+
+fn store(dirs: &BrokerDirs, mut book: Book, now: i64) -> Result<(), String> {
     let expired = book.revoked.iter().filter(|e| e.not_after <= now).count();
     let mut drop = expired.saturating_sub(KEEP_EXPIRED);
     book.revoked.retain(|e| {
@@ -146,12 +149,9 @@ fn store(dirs: &BrokerDirs, mut book: Book, new: Vec<Entry>, now: i64) {
         drop -= usize::from(oldest);
         !oldest
     });
-    let p = path(dirs);
     #[cfg(test)]
-    if let Some(hook) = BEFORE_FILE.take() {
-        hook();
-    }
-    UNFILED.settle(&p, crate::state_file::store(&p, &book), new);
+    before_file();
+    crate::state_file::store(&path(dirs), &book)
 }
 
 /// Every row of `kind` on the audit record, oldest first.
@@ -187,12 +187,14 @@ pub fn recover(dirs: &BrokerDirs, rec: &SqliteRecorder, now: i64) -> Result<usiz
     }
     book.revoked.append(&mut rest);
     let n = missing.iter().filter(|e| e.not_after > now).count();
+    let (p, held) = (path(dirs), missing.len());
+    UNFILED.hold(&p, missing);
     match file {
-        Ok(_) if missing.is_empty() => {}
-        Ok(_) => store(dirs, book, missing, now),
+        Ok(_) if held == 0 => {}
+        Ok(_) => UNFILED.settle(&p, store(dirs, book, now), UNFILED.of(&p).len()),
         // Everything is revoked while the file is unreadable; the log's
         // revocations hold once someone has removed it, too.
-        Err(e) => UNFILED.settle(&path(dirs), Err(e), missing),
+        Err(e) => UNFILED.settle(&p, Err(e), 0),
     }
     Ok(n)
 }
@@ -230,8 +232,9 @@ pub fn revoke(
     if !(1..=MAX_SECS).contains(&secs) {
         return Err(format!("ttl_secs is 1 to {MAX_SECS}"));
     }
-    let _revoking = revoking();
-    let mut book = load(dirs)?;
+    let asked = Instant::now();
+    let gate = revoking();
+    load(dirs)?;
     let entry = Entry { scope, at: now, not_after: now + secs };
     let mut ev = AuditEvent::new(EventKind::SessionRevoked)
         .detail("scope", serde_json::to_value(&entry.scope).expect("serialises"))
@@ -255,11 +258,16 @@ pub fn revoke(
         hook();
     }
     let out = serde_json::json!({ "scope": entry.scope, "not_after": entry.not_after });
-    let scope = entry.scope.clone();
-    book.revoked.push(entry.clone());
-    store(dirs, book, vec![entry], now);
-    // Last: who watches from now on reads it from there.
-    note(dirs, Made::Scope(scope));
+    let made = || Made::Scope(entry.scope.clone(), Term { asked, not_after: entry.not_after });
+    // It is in force from its row on, and the file may take a while (ADR-088):
+    // what is admitted from here on reads it there, and what runs ends now.
+    UNFILED.hold(&path(dirs), vec![entry.clone()]);
+    note(dirs, made());
+    drop(gate);
+    file(dirs, now);
+    // Again, for who began to watch meanwhile. Admission refuses them already,
+    // unless it ran out between the two.
+    note(dirs, made());
     Ok(out)
 }
 
@@ -270,6 +278,13 @@ thread_local! {
     pub(crate) static BETWEEN_ROW_AND_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Tests only: right before the file is replaced.
     pub(crate) static BEFORE_FILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn before_file() {
+    if let Some(hook) = BEFORE_FILE.take() {
+        hook();
+    }
 }
 
 /// Why such a session ended, on its result and its `session.stop` row.
@@ -382,8 +397,8 @@ mod tests {
         assert!(!is_revoked(&dirs, &a1, 150), "and it still expires");
     }
 
-    /// Who starts to watch before the file is replaced may read the old file,
-    /// so the watch has to show it.
+    /// Who starts to watch before the file is replaced sees it, however long
+    /// that takes: admission's look at the record, and the watch.
     #[test]
     fn a_watch_taken_before_the_file_is_replaced_sees_the_revocation() {
         let d = tempfile::tempdir().unwrap();
@@ -395,9 +410,34 @@ mod tests {
         let s2 = seen.clone();
         BEFORE_FILE.set(Some(Box::new(move || *s2.lock().unwrap() = Some(watch(&d2)))));
         let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
-        revoke(&dirs, &rec, scope, None, "local:u", 1, 100).unwrap();
+        revoke(&dirs, &rec, scope, None, "local:u", 60, crate::exec::now()).unwrap();
         let w = seen.lock().unwrap().take().unwrap();
         assert!(w.saw(&Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) }, &[]));
+    }
+
+    /// Its file may take longer than it lasts. Who began before it was asked
+    /// for is ended all the same; who begins after it has run out is neither
+    /// refused nor ended.
+    #[test]
+    fn a_revocation_that_ran_out_before_its_file_was_there_ends_nobody_later() {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
+        let earlier = watch(&dirs);
+        const JOB: Subject = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
+        let (d2, later) = (dirs.clone(), std::sync::Arc::new(std::sync::Mutex::new(None)));
+        let l2 = later.clone();
+        BEFORE_FILE.set(Some(Box::new(move || {
+            assert!(is_revoked(&d2, &JOB, 0), "it is on record and admits its attempt");
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+            assert!(!is_revoked(&d2, &JOB, crate::exec::now()));
+            *l2.lock().unwrap() = Some(watch(&d2));
+        })));
+        let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
+        revoke(&dirs, &rec, scope, None, "local:u", 1, crate::exec::now()).unwrap();
+        assert!(earlier.saw(&JOB, &[]));
+        assert!(!later.lock().unwrap().take().unwrap().saw(&JOB, &[]), "it had run out");
     }
 
     #[test]
@@ -409,7 +449,9 @@ mod tests {
         let job = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
         assert!(!is_revoked(&dirs, &job, 100));
         let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
+        let earlier = watch(&dirs);
         revoke(&dirs, &rec, scope.clone(), Some("alice"), "local:u", 50, 100).unwrap();
+        assert!(earlier.saw(&job, &[]), "it began before, though the clock was set back since");
         assert!(is_revoked(&dirs, &job, 120), "until it expires");
         assert!(!is_revoked(&dirs, &job, 150), "and not after");
         assert!(revoke(&dirs, &rec, scope, None, "local:u", 0, 100).is_err());
