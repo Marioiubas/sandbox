@@ -1,0 +1,16 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-control-capability",
+  "model": "sandbox-authority-b5bd38c",
+  "scenario": "control-capability",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "capability": "c1", "work": 100}},
+    {"at": 20, "node": "n1", "revoke": {"capability": "c1"}},
+    {"at": 40, "node": "n1", "start": {"attempt": "a2", "capability": "c1", "work": 100}}
+  ],
+  "description": "No fault: a capability is revoked, the attempt under it ends, and another one under it is refused."
+}

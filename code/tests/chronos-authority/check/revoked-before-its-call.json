@@ -1,0 +1,15 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-revoked-before-its-call",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-revoked-before-its-call",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 160, "mcp": 10}},
+    {"at": 2, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "description": "The attempt is revoked while its MCP server starts, so that never gets its call."
+}

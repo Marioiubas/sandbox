@@ -1,0 +1,17 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "no-faults-capability-revoke-capability-then-revoke-for-a-while",
+  "model": "sandbox-authority-169912a",
+  "scenario": "no-faults-capability-revoke-capability-then-revoke-for-a-while",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","capability":"c1","work":130}},
+    {"at":65,"node":"n1","revoke":{"capability":"c1"}},
+    {"at":125,"node":"n1","revoke":{"attempt":"a1","ticks":30}}
+  ],
+  "faults": [],
+  "description": "Not tried. Generated from the space sandbox-no-faults-capability: revoke-capability-then-revoke-for-a-while, events none. Checks predicted to fail, and the trial that showed such a failure before, or new: none at b5bd38c; none at 4ede5de; none at 169912a."
+}

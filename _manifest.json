@@ -5222,7 +5222,7 @@
     "title": "Chronos Lifecycle Model",
     "type": "eval",
     "section": "build",
-    "summary": "Phase 8: a small-scope exhaustive Chronos model of Sandbox's session, approval, revocation, deadline, cancellation and crash lifecycle; counterexamples became regression tests (ADR-063) and m8_lifecycle compares 8 replayable predictions with real fault injection. Modeled behavior, not proof.",
+    "summary": "Phase 8: a small-scope exhaustive Chronos model of Sandbox's session, approval, revocation, deadline, cancellation and crash lifecycle; counterexamples became regression tests (ADR-063) and m8_lifecycle compares 8 replayable predictions with real fault injection. A second harness, code/tests/chronos-authority, places faults inside the real daemon for leases, fences and revocations. Modeled behavior, not proof.",
     "links_to": [
       "ADR-063 Lifecycle Races Found by the Chronos Model",
       "ADR-050 Execution Contract for Schedulers",
@@ -5230,7 +5230,7 @@
       "Evaluation Harness",
       "MOC Build"
     ],
-    "source_hints": "code/tests/conformance/tests/m8_lifecycle.rs; code/tests/conformance/chronos/; Chronos rust/src/sandbox/ at e9cbd0c.",
+    "source_hints": "code/tests/conformance/tests/m8_lifecycle.rs; code/tests/conformance/chronos/; code/tests/chronos-authority/; Chronos rust/src/sandbox/ at e9cbd0c.",
     "aliases": [
       "Phase 8 lifecycle model",
       "Chronos reliability laboratory",

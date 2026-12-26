@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-killed-at-the-next-fence",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-killed-at-the-next-fence",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "work": 100}},
+    {"at": 30, "node": "n1", "start": {"attempt": "a2", "fence": 2, "work": 30}},
+    {"at": 60, "node": "n1", "start": {"attempt": "a3", "fence": 3, "work": 20}}
+  ],
+  "faults": [
+    {"at": 20, "node": "n1", "kind": "kill", "before": "claim-fence"}
+  ],
+  "description": "The daemon is killed when the second attempt takes its fence, while the first one, with a fence too, still runs."
+}

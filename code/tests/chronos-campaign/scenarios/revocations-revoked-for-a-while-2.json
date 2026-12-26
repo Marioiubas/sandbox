@@ -1,0 +1,20 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "revocations-revoked-for-a-while-2",
+  "model": "sandbox-authority-169912a",
+  "scenario": "revocations-revoked-for-a-while-2",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","work":200}},
+    {"at":65,"node":"n1","revoke":{"attempt":"a1","ticks":50}},
+    {"at":125,"node":"n1","start":{"attempt":"a1","work":25}}
+  ],
+  "faults": [
+    {"at":35,"kind":"kill","node":"n1","before":"start-row"},
+    {"at":65,"kind":"slow","node":"n1","before":"store-book","ticks":15}
+  ],
+  "description": "Not tried. Generated from the space sandbox-revocations: revoked-for-a-while, events kill:n1/before/start-row@35 slow:n1/store-book@65+15. Checks predicted to fail, and the trial that showed such a failure before, or new: none at b5bd38c; b18 (T20) at 4ede5de; none at 169912a."
+}

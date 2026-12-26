@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-two-ends",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-two-ends",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 20}},
+    {"at": 45, "node": "n1", "start": {"attempt": "a2", "work": 30}},
+    {"at": 90, "node": "n1", "start": {"attempt": "a3", "work": 10}}
+  ],
+  "faults": [
+    {"at": 10, "node": "n1", "kind": "kill", "before": "stop-row"}
+  ],
+  "description": "The kill belongs to the first of two ends."
+}

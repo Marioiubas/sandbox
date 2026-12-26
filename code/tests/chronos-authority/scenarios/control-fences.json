@@ -1,0 +1,16 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-control-fences",
+  "model": "sandbox-authority-b5bd38c",
+  "scenario": "control-fences",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "work": 100}},
+    {"at": 30, "node": "n1", "start": {"attempt": "a2", "fence": 2, "work": 100}},
+    {"at": 60, "node": "n1", "start": {"attempt": "a1", "fence": 1, "work": 100}}
+  ],
+  "description": "No fault: a newer fence ends the older attempt, and the older lease's retry is refused."
+}

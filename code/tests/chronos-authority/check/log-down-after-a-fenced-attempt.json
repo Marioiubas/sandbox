@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-log-down-after-a-fenced-attempt",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-log-down-after-a-fenced-attempt",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "lease": 100, "work": 40}},
+    {"at": 70, "node": "n1", "start": {"attempt": "a2", "fence": 2, "work": 20}}
+  ],
+  "faults": [
+    {"at": 53, "node": "n1", "kind": "log-down", "ticks": 40}
+  ],
+  "description": "The log fails 12 ticks after a fenced attempt ended. The end of one takes that long with slower steps."
+}

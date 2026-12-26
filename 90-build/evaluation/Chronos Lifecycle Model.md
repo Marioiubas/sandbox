@@ -7,11 +7,11 @@ tags: [sandbox/build, eval, topic/lifecycle, topic/evaluation, milestone/m4]
 status: proposal
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-22
-summary: "Roadmap Phase 8. The Chronos lifecycle model covers sessions, approvals, revocation, deadlines, cancellation, daemon crashes and restarts, and stale scheduler leases. It was read from Sandbox ee6ab8b and explored exhaustively in small scope. At the pin it found five races: an orphan after a daemon crash, an orphan beside the next attempt, success after revocation, a grant after revocation, and a grant row without a grant. ADR-063 fixes all five. m8_lifecycle replays 8 of the model's scenarios against the real system with real signals and compares the outcomes with the model's predictions. The predictions are modeled behavior; simulation alone does not show the boundary holds."
+updated: 2026-12-26
+summary: "Roadmap Phase 8. The Chronos lifecycle model covers sessions, approvals, revocation, deadlines, cancellation, daemon crashes and restarts, and stale scheduler leases. It was read from Sandbox ee6ab8b and explored exhaustively in small scope. At the pin it found five races: an orphan after a daemon crash, an orphan beside the next attempt, success after revocation, a grant after revocation, and a grant row without a grant. ADR-063 fixes all five. m8_lifecycle replays 8 of the model's scenarios against the real system with real signals and compares the outcomes with the model's predictions. A second model covers leases, fences and capabilities; code/tests/chronos-authority kills and holds up the real daemon at the steps that model names. The predictions are modeled behavior; simulation alone does not show the boundary holds."
 related: ["[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[L1 Conformance Suite]]", "[[Evaluation Harness]]", "[[Open Questions and Unverified Claims]]", "[[MOC Build]]"]
 sources: []
-code: ["code/tests/conformance/tests/m8_lifecycle.rs", "code/tests/conformance/chronos/", "code/crates/brokerd/src/leftovers.rs"]
+code: ["code/tests/conformance/tests/m8_lifecycle.rs", "code/tests/conformance/chronos/", "code/tests/chronos-authority/", "code/crates/brokerd/src/leftovers.rs"]
 ---
 
 # Chronos Lifecycle Model
@@ -87,6 +87,22 @@ It then compares three things with the prediction:
 
 L2, A1 and A2 are races inside the daemon. A process-level harness cannot order them reliably, so they are covered by deterministic unit tests, not by this comparison.
 
+## Leases, fences and revocations: a second harness
+
+A second Chronos model covers what the first leaves out: leases and their renewal, fences, capabilities, and a daemon whose log or state files are slow or cannot be written. It found T1 to T21. PR 27 repaired T1 to T18, and PR 33 T19 to T21. Both are merged.
+
+`m8_lifecycle` places its events from outside, so it cannot hit a moment inside the daemon. `code/tests/chronos-authority/` can. A small library is loaded into the real `brokerd`. It recognises the steps that the daemon takes on its log and its state files, and kills it, holds it up or refuses a write at the step a scenario names. It is a test tool only: nothing in `code/crates/` knows of it. It judges whether a fault struck where it should, not whether Sandbox's result is good.
+
+It runs at three pinned commits. Each scenario ran three times on Linux, and all runs counted:
+
+| Commit | Scenarios | What failed |
+|---|---|---|
+| `b5bd38c`, before the repairs | 12 | T1 to T6 |
+| `4ede5de`, PR 27 | 22 | T19, T20 |
+| `169912a`, in PR 33 | 22 | None of these |
+
+At all three, a revocation that the log cannot record is reported as failed (T5). Since PR 27 the attempt is ended all the same, by the owner's decision. All results are the ones the model predicts. That is not independent evidence for the model: they were known from trials by hand before the harness was written, and one author wrote both. Scenarios whose result nobody knows come later, with predictions that are fixed first.
+
 ## Limits
 
 - The model is small-scope. It shows the absence of violations only within its budgets, and only for the behaviour it was read to have. It is not a proof about the code.
@@ -102,3 +118,4 @@ L2, A1 and A2 are races inside the daemon. A process-level harness cannot order 
   - Against `ee6ab8b` (a worktree with only the harness added), with `CHRONOS_CONFIG=macos-pin`, all 8 agree with `macos-pin`. The workload ran on after `broker_unavailable`, whose message said "the session was stopped" (L3). Two workloads were live at once after both kinds of crash (L4). So the model's macOS findings reproduce on the real system, and the fixes remove them.
   - In the first run, `revocation-expires-then-stale-retry` disagreed. The cause was a harness timing error: model time passes only at ticks. It was fixed with slack in `not_after`. See the ADR-063 Build log.
 - 2026-12-21: [[ADR-068 Attempt Fencing for Scheduled Workloads]] closes H1 and H3 for fenced requests. The model's predictions do not cover fences; `m8_lifecycle` sends none and still agrees 8/8. Whether to model fencing is a question for the model's owner.
+- 2026-12-26: `code/tests/chronos-authority/`, written by the AI agent that keeps Chronos, as a draft pull request. It repeats T1 to T6 at `b5bd38c`, and T19 and T20 at `4ede5de`. T21 happens at a step that is no system call, so this harness cannot place it.

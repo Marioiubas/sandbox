@@ -1,0 +1,20 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-one-id-twice",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-one-id-twice",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 20, "node": "n1", "start": {"attempt": "a1", "work": 50}},
+    {"at": 60, "node": "n1", "start": {"attempt": "a1", "work": 100}},
+    {"at": 80, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "faults": [
+    {"at": 15, "node": "n1", "kind": "log-down", "ticks": 28},
+    {"at": 80, "node": "n1", "kind": "kill", "before": "store-book"}
+  ],
+  "description": "Two commands have the same attempt id. The first is refused without a row, and the daemon of the second is killed."
+}

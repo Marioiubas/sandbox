@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "servers-call-ends-first",
+  "model": "sandbox-authority-169912a",
+  "scenario": "servers-call-ends-first",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","work":95,"mcp":40}},
+    {"at":155,"node":"n1","start":{"attempt":"a2","work":25}}
+  ],
+  "faults": [
+    {"at":95,"kind":"kill","node":"n1","after":"stop-row"},
+    {"at":95,"kind":"slow","node":"n1","before":"stop-row","ticks":15}
+  ],
+  "description": "Not tried. Generated from the space sandbox-servers: call-ends-first, events kill:n1/after/stop-row@95 slow:n1/stop-row@95+15. Checks predicted to fail, and the trial that showed such a failure before, or new: none at 4ede5de; none at 169912a. Not for b5bd38c, whose model has no servers."
+}

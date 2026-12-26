@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-pause-holds-a-server",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-pause-holds-a-server",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 20, "node": "n1", "start": {"attempt": "a1", "work": 90, "mcp": 50, "mcp_start": 10}},
+    {"at": 26, "node": "n1", "revoke": {"attempt": "a9"}}
+  ],
+  "faults": [
+    {"at": 26, "node": "n1", "kind": "slow", "before": "revoke-row", "ticks": 40}
+  ],
+  "description": "The pause of a revocation's row holds up the row of an MCP server that starts."
+}

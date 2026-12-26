@@ -1,0 +1,21 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-files-refused-at-start",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-files-refused-at-start",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 100}},
+    {"at": 20, "node": "n1", "revoke": {"attempt": "a1"}},
+    {"at": 60, "node": "n1", "start": {"attempt": "a1", "work": 30}},
+    {"at": 120, "node": "n1", "start": {"attempt": "a5", "work": 5}}
+  ],
+  "faults": [
+    {"at": 20, "node": "n1", "kind": "kill", "before": "store-book"},
+    {"at": 50, "node": "n1", "kind": "records-down", "ticks": 30}
+  ],
+  "description": "Only the second daemon's own write while it starts is refused."
+}

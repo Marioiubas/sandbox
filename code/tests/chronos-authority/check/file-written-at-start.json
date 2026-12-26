@@ -1,0 +1,20 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-file-written-at-start",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-file-written-at-start",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 100}},
+    {"at": 20, "node": "n1", "revoke": {"attempt": "a1"}},
+    {"at": 60, "node": "n1", "start": {"attempt": "a1", "work": 30}}
+  ],
+  "faults": [
+    {"at": 20, "node": "n1", "kind": "kill", "before": "store-book"},
+    {"at": 21, "node": "n1", "kind": "slow", "before": "store-book", "ticks": 20}
+  ],
+  "description": "The second daemon writes the revocation into its file while it starts, which is no step of a command."
+}

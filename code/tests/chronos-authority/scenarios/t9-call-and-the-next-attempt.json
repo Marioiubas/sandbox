@@ -1,0 +1,15 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t9-call-and-the-next-attempt",
+  "model": "sandbox-authority-4ede5de",
+  "scenario": "t9-call-and-the-next-attempt",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "work": 40, "mcp": 400}},
+    {"at": 100, "node": "n1", "start": {"attempt": "a2", "fence": 2, "work": 30}}
+  ],
+  "description": "Trial T9: the attempt ended by itself, its MCP server still works, and a newer attempt takes the fence."
+}

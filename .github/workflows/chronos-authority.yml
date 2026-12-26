@@ -1,0 +1,105 @@
+name: chronos authority harness
+
+# Kills the real daemon, holds it up and takes its log and state files away, at three pinned commits, and keeps what
+# it left. See code/tests/chronos-authority/README.md. It judges whether the faults struck, not whether results are good.
+# The label chronos-campaign runs the scenarios in code/tests/chronos-campaign/ instead, ten times each.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "code/tests/chronos-authority/**"
+      - "code/tests/chronos-campaign/**"
+      - ".github/workflows/chronos-authority.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  # A push does not stop a campaign that is under way.
+  group: chronos-authority-${{ github.ref }}-${{ github.event.action == 'labeled' && 'campaign' || 'known' }}
+  cancel-in-progress: ${{ github.event.action != 'labeled' }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: code
+
+env:
+  RUNS: ${{ github.event.action == 'labeled' && 10 || 3 }}
+  # 30 days by default, 90 for a milestone.
+  RETENTION_DAYS: ${{ github.event.action == 'labeled' && 90 || 30 }}
+
+jobs:
+  harness:
+    name: ${{ github.event.action == 'labeled' && 'campaign' || 'harness' }} (${{ matrix.commit }})
+    if: github.event.action != 'labeled' || github.event.label.name == 'chronos-campaign'
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [b5bd38c, 4ede5de, 169912a]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      # The branch itself, with its history: observations name the last commit that changed the harness.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install bubblewrap and the C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap build-essential cmake
+          # Ubuntu 23.10+ gates unprivileged user namespaces: allowed for the system bwrap only, as in ci.yml.
+          gate=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -f "$gate" ] && [ "$(cat "$gate")" = "1" ]; then
+            sudo install -m 0644 packaging/apparmor/broker-bwrap /etc/apparmor.d/broker-bwrap
+            sudo apparmor_parser -r /etc/apparmor.d/broker-bwrap || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Build the pinned commit
+        run: |
+          mkdir "$RUNNER_TEMP/results"
+          tests/chronos-authority/build.sh ${{ matrix.commit }} "$RUNNER_TEMP/build" | tail -12
+          cp "$RUNNER_TEMP/build/build.json" "$RUNNER_TEMP/results/"
+      - name: Check the harness
+        if: github.event.action != 'labeled' && matrix.commit != 'b5bd38c'
+        run: |
+          python3 -I tests/chronos-authority/check_harness.py "$RUNNER_TEMP/build" "$RUNNER_TEMP/results/check" \
+            | tee "$RUNNER_TEMP/results/check.txt"
+      # The predictions were made for these scenarios and these programs. Nothing runs if one differs.
+      - name: Check the campaign's scenarios and program
+        if: github.event.action == 'labeled'
+        run: |
+          (cd tests/chronos-campaign && sha256sum --check --strict --quiet SHA256SUMS)
+          [ "$(ls tests/chronos-campaign/scenarios | wc -l)" = 46 ]
+          grep -Fqx "${{ matrix.commit }} $(sha256sum "$RUNNER_TEMP/build/brokerd" | cut -d' ' -f1)" tests/chronos-campaign/BROKERD
+      # Fails if a run did not happen as its scenario says. All of them run first. A run in which the machine stood still is repeated.
+      - name: Run the scenarios
+        run: |
+          scenarios=()
+          if [ "${{ github.event.action }}" = labeled ]; then
+            scenarios=(tests/chronos-campaign/scenarios/*.json)
+            # Chronos's model of this commit has no MCP servers.
+            if [ "${{ matrix.commit }}" = b5bd38c ]; then
+              scenarios=($(printf '%s\n' "${scenarios[@]}" | grep -v '/servers-'))
+            fi
+          fi
+          python3 -I tests/chronos-authority/harness.py "$RUNNER_TEMP/build" "$RUNNER_TEMP/results/runs" "${scenarios[@]}" --runs "$RUNS" \
+            | tee "$RUNNER_TEMP/results/runs.txt"
+      - name: Collect the results
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/results"
+          # What a run that was cut off left of its broker's home: keys, sockets and large outputs.
+          rm -rf check/*/{h,c,w,s} runs/*/{h,c,w,s}
+          if [ -e runs.txt ]; then
+            { echo '```'; cat runs.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: chronos-authority-${{ matrix.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results
+          retention-days: ${{ env.RETENTION_DAYS }}
+          if-no-files-found: error

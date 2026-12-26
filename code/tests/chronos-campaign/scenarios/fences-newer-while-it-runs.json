@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "fences-newer-while-it-runs",
+  "model": "sandbox-authority-169912a",
+  "scenario": "fences-newer-while-it-runs",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","fence":1,"work":200}},
+    {"at":65,"node":"n1","start":{"attempt":"a2","fence":2,"work":25}},
+    {"at":125,"node":"n1","start":{"attempt":"a1","fence":1,"work":25}}
+  ],
+  "faults": [
+    {"at":65,"kind":"kill","node":"n1","before":"stop-row"}
+  ],
+  "description": "Not tried. Generated from the space sandbox-fences: newer-while-it-runs, events kill:n1/before/stop-row@65. Checks predicted to fail, and the trial that showed such a failure before, or new: none at b5bd38c; none at 4ede5de; none at 169912a."
+}

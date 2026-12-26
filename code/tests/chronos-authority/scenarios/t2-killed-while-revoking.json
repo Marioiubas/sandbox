@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t2-killed-while-revoking",
+  "model": "sandbox-authority-b5bd38c",
+  "scenario": "t2-killed-while-revoking",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 100}},
+    {"at": 20, "node": "n1", "revoke": {"attempt": "a1"}},
+    {"at": 40, "node": "n1", "start": {"attempt": "a1", "work": 100}}
+  ],
+  "faults": [
+    {"at": 20, "kind": "kill", "node": "n1", "before": "store-book"}
+  ],
+  "description": "Trial T2: the daemon is killed before it replaces the revocation file. The same attempt is requested again."
+}

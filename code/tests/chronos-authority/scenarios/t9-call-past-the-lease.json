@@ -1,0 +1,14 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t9-call-past-the-lease",
+  "model": "sandbox-authority-4ede5de",
+  "scenario": "t9-call-past-the-lease",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "lease": 60, "work": 300, "mcp": 300}}
+  ],
+  "description": "Trial T9: an MCP server works for an attempt whose lease ends."
+}
