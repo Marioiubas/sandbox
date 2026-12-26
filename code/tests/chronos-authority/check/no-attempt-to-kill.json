@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-no-attempt-to-kill",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-no-attempt-to-kill",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 20}},
+    {"at": 40, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "faults": [
+    {"at": 60, "node": "n1", "kind": "kill", "before": "supervise"}
+  ],
+  "description": "No attempt runs any more when the daemon is to be killed."
+}

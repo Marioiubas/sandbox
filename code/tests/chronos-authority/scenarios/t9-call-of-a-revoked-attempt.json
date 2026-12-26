@@ -1,0 +1,15 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t9-call-of-a-revoked-attempt",
+  "model": "sandbox-authority-4ede5de",
+  "scenario": "t9-call-of-a-revoked-attempt",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 300, "mcp": 300}},
+    {"at": 60, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "description": "Trial T9: an MCP server works for an attempt that is revoked. It ends with it."
+}

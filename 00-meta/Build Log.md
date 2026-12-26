@@ -1124,3 +1124,14 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Invariants touched:** none.
 - **Notes updated:** [[ADR-088 In Force from the Row On]].
 - **Not reviewed** by anyone but its author.
+
+### 2026-12-26: Chronos's harness for leases, fences and revocations
+
+- **Goal.** A tool that repeats Chronos's findings T1 to T6, T19 and T20 on the real `broker` and `brokerd`, so that they no longer rest on trials by hand. Built by the AI agent that keeps Chronos, on the owner's word.
+- **Built:** `code/tests/chronos-authority/` and its workflow. A library loaded into the daemon kills it, holds it up or refuses a write at a named step. Nothing in `code/crates/` changed, and no repair is proposed.
+- **Reviewed twice** by an AI agent that wrote neither the harness nor Sandbox. It found no wrong result in these scenarios. The first time it found eleven ways in which another scenario could have fooled the harness, and checks that missed some violations. The second time it found that some of the repairs had gaps of their own, and that one check (`b21`) could rarely fail for a daemon that is right. All are repaired or written down as limits, and the scenarios that showed most of them are in `check/`. The last repairs were not reviewed again. One finding is worth knowing for Sandbox too: while anyone has the audit log open, a daemon that restarts after a kill does not see a row that was safe but not yet in SQLite's index. So look at a copy.
+- **Checked** on Linux in a container, as root: 168 runs at three pinned commits counted. Two more did not, because the machine stood still, and were repeated: GitHub's first run of this had failed on such a stall. T1 to T6 fail at `b5bd38c`, T19 and T20 at `4ede5de`, and none of them at `169912a`, on the way to the merge of PR 33. `check_harness.py` places faults wrongly on purpose and alters good results: 99 checks, all noticed. Sandbox's own tests were not run for this, because nothing they cover changed. macOS is not covered.
+- **Invariants touched:** none.
+- **Notes updated:** [[Chronos Lifecycle Model]]. No ADR.
+- **A campaign beside it:** `code/tests/chronos-campaign/` has 46 scenarios that nobody had tried. Chronos committed its predictions before any of them ran here. They run ten times each when the label `chronos-campaign` is put on the pull request. That happened once: 1,320 runs, and all agree with the predictions. Three failures that only Chronos's model had shown came true at the older commits: success after a capability was revoked, in two ways, at `b5bd38c`, and outputs read on after a revocation at `4ede5de`. None of them is left at `169912a`. No new fault was found. The harness also names the daemon's digest in a field that Chronos reads.
+- **Next.** The owner has agreed to the merge of PR 34 once its CI is green with PR 39 merged in.

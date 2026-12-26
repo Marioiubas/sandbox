@@ -1,0 +1,20 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "leases-renewed-too-late",
+  "model": "sandbox-authority-169912a",
+  "scenario": "leases-renewed-too-late",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","fence":1,"lease":80,"work":200}},
+    {"at":95,"node":"n1","renew":{"fence":1,"ttl":80}},
+    {"at":125,"node":"n1","start":{"attempt":"a2","fence":2,"work":25}}
+  ],
+  "faults": [
+    {"at":125,"kind":"kill","node":"n1","after":"stop-row"},
+    {"at":125,"kind":"slow","node":"n1","before":"claim-fence","ticks":45}
+  ],
+  "description": "Not tried. Generated from the space sandbox-leases: renewed-too-late, events kill:n1/after/stop-row@125 slow:n1/claim-fence@125+45. Checks predicted to fail, and the trial that showed such a failure before, or new: none at b5bd38c; none at 4ede5de; none at 169912a."
+}

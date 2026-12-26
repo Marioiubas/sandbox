@@ -1,0 +1,17 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-lease-ends-before-the-row",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-lease-ends-before-the-row",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "lease": 60, "work": 40}}
+  ],
+  "faults": [
+    {"at": 20, "node": "n1", "kind": "slow", "before": "stop-row", "ticks": 40}
+  ],
+  "description": "The result is decided before the lease ends and recorded after it."
+}

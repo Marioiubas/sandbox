@@ -1,0 +1,15 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t13-revoked-while-read-for-long",
+  "model": "sandbox-authority-4ede5de",
+  "scenario": "t13-revoked-while-read-for-long",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 20, "outputs": 400}},
+    {"at": 60, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "description": "Trial T13: hashing the outputs takes very long, and the attempt is revoked meanwhile."
+}

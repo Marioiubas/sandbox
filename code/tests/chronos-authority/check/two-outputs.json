@@ -1,0 +1,16 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-two-outputs",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-two-outputs",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 10, "outputs": 100}},
+    {"at": 30, "node": "n1", "revoke": {"attempt": "a1"}},
+    {"at": 50, "node": "n1", "start": {"attempt": "a2", "work": 10, "outputs": 100}}
+  ],
+  "description": "Two attempts one after the other give out a file. The first is revoked while its file is read."
+}

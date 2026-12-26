@@ -1,0 +1,17 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t4-end-not-recorded",
+  "model": "sandbox-authority-b5bd38c",
+  "scenario": "t4-end-not-recorded",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 100}}
+  ],
+  "faults": [
+    {"at": 80, "kind": "log-down", "node": "n1", "ticks": 60}
+  ],
+  "description": "Trial T4: the audit log cannot be written when an attempt ends."
+}

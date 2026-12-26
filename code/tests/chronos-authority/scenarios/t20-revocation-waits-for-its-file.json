@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t20-revocation-waits-for-its-file",
+  "model": "sandbox-authority-4ede5de",
+  "scenario": "t20-revocation-waits-for-its-file",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 300, "mcp": 300}},
+    {"at": 60, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "faults": [
+    {"at": 60, "kind": "slow", "node": "n1", "before": "store-book", "ticks": 40}
+  ],
+  "description": "Trial T20: the revocation is on record, and replacing its file takes long. Until that is done the attempt and its MCP server go on."
+}

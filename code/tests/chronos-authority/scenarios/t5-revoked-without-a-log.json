@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t5-revoked-without-a-log",
+  "model": "sandbox-authority-b5bd38c",
+  "scenario": "t5-revoked-without-a-log",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 100}},
+    {"at": 20, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "faults": [
+    {"at": 20, "kind": "log-down", "node": "n1", "ticks": 20}
+  ],
+  "description": "Trial T5: the audit log cannot be written while an attempt is revoked."
+}

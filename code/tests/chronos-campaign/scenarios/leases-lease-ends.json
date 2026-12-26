@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "leases-lease-ends",
+  "model": "sandbox-authority-169912a",
+  "scenario": "leases-lease-ends",
+  "seed": 1,
+  "conditions": {"jitter": 3, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at":5,"node":"n1","start":{"attempt":"a1","fence":1,"lease":100,"work":200}},
+    {"at":155,"node":"n1","start":{"attempt":"a2","fence":2,"lease":100,"work":25}}
+  ],
+  "faults": [
+    {"at":155,"kind":"kill","node":"n1","after":"start-row"},
+    {"at":5,"kind":"records-down","node":"n1","ticks":45}
+  ],
+  "description": "Not tried. Generated from the space sandbox-leases: lease-ends, events kill:n1/after/start-row@155 records-down:n1@5+45. Checks predicted to fail, and the trial that showed such a failure before, or new: none at b5bd38c; none at 4ede5de; none at 169912a."
+}

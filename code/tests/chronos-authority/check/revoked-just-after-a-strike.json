@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-revoked-just-after-a-strike",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-revoked-just-after-a-strike",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 20, "node": "n1", "start": {"attempt": "a1", "work": 50}},
+    {"at": 22, "node": "n1", "revoke": {"attempt": "a1"}}
+  ],
+  "faults": [
+    {"at": 10, "node": "n1", "kind": "kill", "before": "ready-row"}
+  ],
+  "description": "The revocation is sent just after the daemon was killed. With slower steps it would have come first, and no kill."
+}
