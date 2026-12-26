@@ -10,7 +10,8 @@ static GATE: RwLock<()> = RwLock::new(());
 /// falls inside or after a revocation that it did not see. Several may hold
 /// it at once. Never twice by one thread. Whoever writes a state file takes
 /// that file's lock first; nobody waits for a file's lock while holding this
-/// (ADR-088). It comes before every other lock.
+/// (ADR-088). It comes before every other lock but the one that lists of the
+/// fleet take turns with, which nobody asks for while holding this.
 pub fn deciding() -> RwLockReadGuard<'static, ()> {
     GATE.read().unwrap_or_else(|p| p.into_inner())
 }
@@ -27,6 +28,7 @@ pub fn revoking() -> Revoking {
 }
 
 /// Holds the gate alone until it is dropped.
+#[must_use = "the gate is released at once"]
 pub struct Revoking {
     _gate: RwLockWriteGuard<'static, ()>,
     /// Dropped after the gate, so its hook runs once that is released.

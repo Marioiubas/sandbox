@@ -1081,4 +1081,6 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Tests.** One existing test got a real time instead of a made-up one; what it asserts is unchanged. The test program `brokerd-held` ends with its test.
 - **Tested on Linux by the Chronos session** at `e0d1d84`: 835 passed, one failed that cannot pass as root and passes as a normal user. The three faults show on `00c5bc8` and are gone. With `main` at `5db559e` merged in: 853 passed, the same one failed. Its review was made by an AI agent and found nothing that blocks the change.
 - **After that:** a start of `broker exec` without a fence no longer waits for the file of one, and two tests were added for the moment when a revocation is in force.
+- **Checked** on macOS 26.5.2 with `main` at `5db559e` merged in: 838 passed, 0 failed, 2 ignored. The Linux code was only type-checked here. AI agents wrote and reviewed all of it. No person has reviewed it.
+- **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
 - **Next.** A draft pull request. The Chronos session tests its last commit on Linux, and the owner decides about the merge.
