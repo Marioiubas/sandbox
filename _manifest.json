@@ -3509,7 +3509,7 @@
     "title": "Conformance Probe Matrix",
     "type": "eval",
     "section": "build",
-    "summary": "The twelve probe categories and pass criteria: allowed-destination abuse, credential exposure, name resolution, IP literals, alternate protocols, redirects, Host/SNI/CONNECT mismatch, parser differentials, proxy bypass, filesystem, covert channels (measured, not claimed zero) and boundary escape.",
+    "summary": "The twelve probe categories and pass criteria: allowed-destination abuse, credential exposure, name resolution, IP literals, alternate protocols, redirects, Host/SNI/CONNECT mismatch, parser differentials, proxy bypass, filesystem, covert channels (measured, not claimed zero) and boundary escape. Plus one row for each of the 20 surfaces added since ADR-050, kept as data and checked in CI.",
     "links_to": [
       "L1 Conformance Suite",
       "I7 Reject Foreign Credentials",
@@ -3521,7 +3521,8 @@
       "Topology-Forced Egress",
       "M0 Contained Run",
       "Claude Cowork Allowed-Domain Abuse",
-      "sandbox-runtime SOCKS NUL-Byte Bypass"
+      "sandbox-runtime SOCKS NUL-Byte Bypass",
+      "ADR-090 One Commit for a Release Candidate"
     ],
     "source_hints": "R 'The conformance probe matrix' table (copy all 12 rows; synthesized from incidents and vendor caveats; no open-source agent-egress conformance suite exists). N04a Q4 inferences (category detail, same categories reused as LLM-injection goals) and MITRE ATT&CK TA0010 mapping suggestion (not fetched).",
     "aliases": [
@@ -3555,7 +3556,7 @@
     "title": "Risk Register",
     "type": "risk",
     "section": "build",
-    "summary": "All risks with evidence and mitigations: vendor bundling, OpenShell as default data plane, the broker's own bugs, credential honeypot, misuse within scope, Seatbelt removal, Linux platform variance, TLS breakage (pinning, QUIC, ECH), learned-policy over-grant, approval fatigue, upstream scoping limits, vendor hook instability, buyer budget.",
+    "summary": "All risks with evidence and mitigations: vendor bundling, OpenShell as default data plane, the broker's own bugs, credential honeypot, misuse within scope, Seatbelt removal, Linux platform variance, TLS breakage (pinning, QUIC, ECH), learned-policy over-grant, approval fatigue, upstream scoping limits, vendor hook instability, buyer budget, and since Phase 23: evidence that goes stale, unsigned records, the host's clock, prototypes taken for a product.",
     "links_to": [
       "Gap Analysis",
       "NVIDIA OpenShell",
@@ -3568,7 +3569,8 @@
       "Policy Miner Safeguards",
       "Fatigue-Resistant Approval Interfaces",
       "GCP Credential Access Boundaries",
-      "ADR-013 Seatbelt for macOS MVP with VZ Hedge"
+      "ADR-013 Seatbelt for macOS MVP with VZ Hedge",
+      "ADR-090 One Commit for a Release Candidate"
     ],
     "source_hints": "R risk table (copy all rows) and ECH watch item; Anthropic 'custom proxy repeatedly introduced vulnerabilities'. N05 section 5.5 (parser differential ~5.5 months exposed; buyer budget row: land via OSS, expand via compliance evidence) and gaps (vendor hook APIs unknown). SB (only 24% of CISOs have a separate AI-security budget line).",
     "aliases": [
@@ -3876,7 +3878,7 @@
     "title": "MOC Decisions",
     "type": "moc",
     "section": "decisions",
-    "summary": "The architecture decision records (ADR-001 to ADR-042) with the alternatives each rejected, and how to add a new one.",
+    "summary": "The architecture decision records (ADR-001 to ADR-090) with the alternatives each rejected, and how to add a new one.",
     "links_to": [
       "ADR-001 Value Lives in the Broker",
       "ADR-002 OS Process Sandbox by Default with VM Hard Tier",
@@ -4968,7 +4970,7 @@
     "title": "M4 Release-Gate Evidence Matrix",
     "type": "eval",
     "section": "build",
-    "summary": "Current evidence for each M4 gate E1-E9, including surfaces added since the milestone was written; M4 is not met (E6, E7 not started; E2 lacks category 12; E9 lacks notarisation and a published release; E1 short on exec_request and restrictions).",
+    "summary": "The current evidence for each M4 release gate (E1-E9). As of 2026-12-26, at 6ff86e7, M4 is NOT met and nothing is ready to release. E6 and E7 have not started. E2 has a probe row for every surface but lacks category 12. E9 lacks notarisation and a published release. E1 is short on every target: 78 hours count in all, because most phases changed code the targets reach. Latency is met on Linux and was not measured again on macOS.",
     "links_to": [
       "M4 Harden and Ship",
       "L1 Conformance Suite",
@@ -4977,7 +4979,8 @@
       "SandboxEscapeBench",
       "ADR-042 Release Packaging as Built",
       "ADR-055 Effective-Policy Identity in the Execution Contract",
-      "Build Log"
+      "Build Log",
+      "ADR-090 One Commit for a Release Candidate"
     ],
     "source_hints": "Nightly fuzz run 50461950300 totals; M0-M4 build logs; gh run/release listings; ADR-050 to ADR-055.",
     "aliases": [
@@ -5267,14 +5270,15 @@
     "title": "External Security Review Package",
     "type": "eval",
     "section": "build",
-    "summary": "Scope and materials for the external security review M4 requires (E7). Not engaged: no review has run and none is claimed; vendor, budget, timing and acceptance are owner decisions.",
+    "summary": "The scope and materials for the external security review M4 requires (E7). Status: NOT ENGAGED. No review has been done and none is claimed. It names what an external reviewer should attack first (the proxy, the launcher, the canonicaliser, the L7 parsers, the exec contract and the evidence chain) and the materials to hand over. Choosing and paying a vendor, and accepting the review's findings, belong to the owner.",
     "links_to": [
       "M4 Release-Gate Evidence Matrix",
       "M4 Harden and Ship",
       "Red-Team Plan",
       "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
       "Threat Model Non-Goals",
-      "MOC Build"
+      "MOC Build",
+      "ADR-090 One Commit for a Release Candidate"
     ],
     "source_hints": [],
     "aliases": [
@@ -5968,5 +5972,33 @@
       "https://nvd.nist.gov/vuln/detail/CVE-2025-23266",
       "https://nvd.nist.gov/vuln/detail/CVE-2024-0132"
     ]
+  },
+  {
+    "file": "95-decisions/ADR-090 One Commit for a Release Candidate.md",
+    "title": "ADR-090 One Commit for a Release Candidate",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Roadmap Phase 23, the part that is not the owner's or an outside party's. The release gates are judged at one commit, the candidate, and evidence counts there only if it ran on that commit or on code that is the same for what it shows. This matters now: at 6ff86e7 no fuzz target has 24 h, 30 of 38 have 2 h, and for 31 of the 34 targets of the campaign that is still running, the code has changed since it began. Every surface added since ADR-050 has a probe row that names its tests and its control, checked in CI. A nightly fuzz job that fails without a result is on record as unknown and holds the gate until a person explains it. No candidate is chosen here and nothing is declared ready.",
+    "links_to": [
+      "M4 Release-Gate Evidence Matrix",
+      "M4 Harden and Ship",
+      "Conformance Probe Matrix",
+      "L1 Conformance Suite",
+      "Risk Register",
+      "External Security Review Package",
+      "ADR-073 Fuzzing Hours Attributed to the Code They Exercised",
+      "ADR-042 Release Packaging as Built",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-090",
+      "Phase 23",
+      "release candidate",
+      "candidate freeze",
+      "probe rows"
+    ],
+    "sources": []
   }
 ]

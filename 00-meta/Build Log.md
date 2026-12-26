@@ -1135,3 +1135,17 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Notes updated:** [[Chronos Lifecycle Model]]. No ADR.
 - **A campaign beside it:** `code/tests/chronos-campaign/` has 46 scenarios that nobody had tried. Chronos committed its predictions before any of them ran here. They run ten times each when the label `chronos-campaign` is put on the pull request. That happened once: 1,320 runs, and all agree with the predictions. Three failures that only Chronos's model had shown came true at the older commits: success after a capability was revoked, in two ways, at `b5bd38c`, and outputs read on after a revocation at `4ede5de`. None of them is left at `169912a`. No new fault was found. The harness also names the daemon's digest in a field that Chronos reads.
 - **Next.** The owner has agreed to the merge of PR 34 once its CI is green with PR 39 merged in.
+
+## 2026-12-26 — Phase 23: release qualification, what can be prepared ([[ADR-090 One Commit for a Release Candidate]])
+
+- **PR 37 merged** (`6ff86e7`), so [[ADR-089 Accelerators Stay Out of Reach]] is `built`.
+- **Nothing is ready to release, and this session did not say otherwise.** Four hard gates wait for others: E6 and with it category 12, E7, and Apple credentials and a published release (E9). E1 waits for the code to stop changing.
+- **Fuzzing, counted again:** 78 h on today's code, of more than 4,100. The running campaign runs `4c664d4`; for 31 of its 34 targets the code has changed since. So the gates are to be judged at one candidate commit, and the long runs come after it is chosen.
+- **`hours.py`** had left out the whole night of 2026-12-23, and with it a failed `sni` job, because one job log was gone. It now reads job by job and records an unknown end. Five were found since September; none on current code.
+- **Probe rows** P1 to P20 in `code/tests/conformance/probes.toml` for the surfaces added since ADR-050, checked in CI by `code/eval/release/probes.py`. For 16 of them the tests do not read every reason from the record.
+- **Fifteen tests** now also read from the record why a launch was refused or an attempt ended. No product code changed.
+- **One test repaired for good, it is hoped:** the timing test of [[ADR-088 In Force from the Row On]] that had failed twice in CI failed here under load. It no longer has to guess a moment.
+- **Brought up to date:** [[M4 Release-Gate Evidence Matrix]], [[Risk Register]] (R21 to R25 new), [[External Security Review Package]], the roadmap, the platform guarantees and the README, which still said M2 was in progress.
+- **Wording:** docs, README and the help texts of the CLI searched for claims that go too far. None found.
+- **An AI review** found that one row cited a test showing the opposite, that eight rows claimed more of the record than their tests read, and that `hours.py` would have hidden a crash on carried-over code. All repaired ([[ADR-090 One Commit for a Release Candidate]] build log).
+- **PR 39 and PR 34 merged meanwhile** (`11383af`, a test only; `5cf2305`, Chronos's harness, no product code) and were merged into this branch. The hours that count are the same as at `6ff86e7`.

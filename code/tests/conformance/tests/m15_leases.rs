@@ -130,6 +130,7 @@ fn an_unrenewed_lease_ends_the_attempt() {
     let took = started.elapsed();
     assert_eq!(res.state, State::Expired, "{res:?}");
     assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::LeaseExpired));
+    assert_eq!(lab.h.ends(), ["lease_expired"], "on the record");
     assert!(took >= Duration::from_secs(1) && took < Duration::from_secs(20), "ended after {took:?}");
     let last = lab.beat();
     std::thread::sleep(Duration::from_millis(600));

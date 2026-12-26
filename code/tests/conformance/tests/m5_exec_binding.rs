@@ -110,6 +110,7 @@ fn a_plan_binds_the_launch_to_the_effective_policy() {
     let (text, _) = call(&h, "stale2", &stale, false);
     let res: ExecutionResult = serde_json::from_str(&text).unwrap();
     assert_eq!(res.failure.unwrap().reason, FailureReason::EffectivePolicyMismatch);
+    assert_eq!(h.refusals(), ["restrictions_mismatch", "effective_policy_mismatch"], "both on the record");
 
     // A plan that would be refused says why, and exits non-zero.
     let mut bad = request(&h, &ws, "x.txt");

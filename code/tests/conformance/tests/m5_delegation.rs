@@ -136,6 +136,7 @@ fn a_child_runs_only_within_what_its_parent_delegated() {
     assert_eq!(after.failure.unwrap().reason, FailureReason::CapabilityInvalid);
 
     let kinds: Vec<EventKind> = h.events().into_iter().map(|e| e.kind).collect();
+    assert_eq!(h.refusals(), ["capability_exceeded", "capability_invalid"], "both on the record");
     for k in [EventKind::CapabilityIssued, EventKind::CapabilityDelegated, EventKind::CapabilityRevoked] {
         assert!(kinds.contains(&k), "{k:?} on the record");
     }

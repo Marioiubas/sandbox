@@ -85,6 +85,7 @@ fn an_attempt_revoked_while_its_outputs_are_hashed_did_not_succeed() {
             return false;
         }
         assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::Revoked), "{res:?}");
+        assert_eq!(lab.h.ends(), ["revoked"], "the record says the same");
         assert!(res.outputs.is_empty());
         true
     });
@@ -159,6 +160,7 @@ fn a_daemon_told_to_stop_leaves_an_endless_output_and_the_next_one_starts() {
     assert_eq!(res.failure.map(|f| f.reason), Some(FailureReason::BrokerUnavailable));
     std::fs::remove_file(lab.ws.join("out")).unwrap();
     assert_eq!(result(lab.start("a2", "echo done > out")).state, State::Succeeded);
+    assert_eq!(lab.h.ends(), ["broker_unavailable", "succeeded"], "on the record");
     assert!(told.elapsed() < Duration::from_secs(30), "{:?}", told.elapsed());
     lab.h.verify_audit().unwrap();
 }

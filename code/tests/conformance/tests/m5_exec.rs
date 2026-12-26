@@ -137,8 +137,8 @@ fn refusals_are_results_and_run_nothing() {
     } else {
         eprintln!("every limit is enforced here; refusal of unsupported limits is covered by m5_aggregate");
     }
-    let n0 = h.events().iter().filter(|e| e.kind == EventKind::LaunchRefused).count();
-    let mut daemon_refusals = 0;
+    let n0 = h.refusals().len();
+    let mut by_brokerd = Vec::new();
     for (tag, change, reason) in cases {
         let mut req = request(&h, &ws.path, &touch);
         change(&mut req);
@@ -147,11 +147,10 @@ fn refusals_are_results_and_run_nothing() {
         assert!(!ws.path.join("ran").exists(), "{tag}: the workload ran");
         // Contract errors are caught by the CLI; the rest by brokerd, on record.
         if !matches!(tag, "expired" | "field") {
-            daemon_refusals += 1;
+            by_brokerd.push(serde_json::to_value(reason).unwrap());
         }
     }
-    let n1 = h.events().iter().filter(|e| e.kind == EventKind::LaunchRefused).count();
-    assert_eq!(n1 - n0, daemon_refusals, "every refusal brokerd decided is on the record");
+    assert_eq!(h.refusals()[n0..], by_brokerd, "every refusal brokerd decided is on the record, with its reason");
 }
 
 /// Only the egress entries a request names apply; another entry of the

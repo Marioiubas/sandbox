@@ -200,7 +200,7 @@ fn a_request_outside_its_tenant_runs_nothing() {
         ("program", request(&h, "a-1", &ws1, &["./theirs", "-c", "touch ran"])),
         ("interpreter", request(&h, "a-1", &ws1, &["./interpreted"])),
     ];
-    let n0 = h.events().iter().filter(|e| e.kind == EventKind::LaunchRefused).count();
+    let n0 = h.refusals().len();
     let n = cases.len();
     for (tag, req) in cases {
         let r = exec(&h, tag, &req);
@@ -210,7 +210,7 @@ fn a_request_outside_its_tenant_runs_nothing() {
             assert!(!host.p(d).join("ran").exists(), "{tag}: the workload ran");
         }
     }
-    assert_eq!(h.events().iter().filter(|e| e.kind == EventKind::LaunchRefused).count() - n0, n, "on the record");
+    assert_eq!(h.refusals()[n0..], vec!["tenant_denied"; n], "on the record");
     // The controls: its own grant, and a program it may read.
     let mut r = request(&h, "a-1", &ws1, &["./mine", "-c", "touch ran"]);
     r["network"] = json!(["api"]);

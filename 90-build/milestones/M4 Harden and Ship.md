@@ -7,7 +7,7 @@ tags: [sandbox/build, milestone, milestone/m4, topic/evaluation, topic/supply-ch
 status: proposal
 confidence: medium
 created: 2026-09-24
-updated: 2026-12-20
+updated: 2026-12-26
 summary: "Weeks 9-10: >=24 h fuzzing per target with no crashes, threat-model document, notarised Homebrew, deb and rpm, cosign and SBOM, first L2/L3 runs, 3-5 design partners; done when latency and utility thresholds are met or documented and an external pentest closes with no open high findings."
 related: ["[[L1 Conformance Suite]]", "[[Tech Stack]]", "[[Red-Team Plan]]", "[[L2 Injection Benchmarks]]", "[[L3 Real-Work Utility]]", "[[L4 Product Metrics]]", "[[Threat Model Overview]]", "[[Threat Model Non-Goals]]", "[[Risk Register]]", "[[SandboxEscapeBench]]", "[[ADR-041 Kernel Denials on the Audit Record]]", "[[M3 CI Identity and MCP]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[MVP Plan]]", "[[ADR-042 Release Packaging as Built]]"]
 sources: ["https://www.penligent.ai/hackinglabs/claude-code-sandbox-bypass/", "https://bytecodealliance.org/articles/wasmtime-security-advisories", "https://www.swebench.com/SWE-bench/reference/harness/", "https://arxiv.org/abs/2405.17737", "https://dev.to/skwuwu/controlling-ai-agent-outbound-traffic-at-the-kernel-level14ms-overhead-2p8o", "https://www.anthropic.com/engineering/how-we-contain-claude"]
@@ -58,7 +58,7 @@ The hardening emphasis follows the record: the sandbox-runtime NUL-byte parser d
 
 - [x] `docs/threat-model.md` stating the four non-goals so buyers are not misled: misuse inside granted scope, text-only manipulation with no side effect, host-kernel zero-days in the standard tier, and operator abuse (only partly addressed) ([[Threat Model Non-Goals]], [[Threat Model Overview]]).
 - [x] `docs/policy-reference.md` and `docs/deployment/` for laptop and CI. (`docs/deployment/laptop.md`, `docs/deployment/ci.md`)
-- [x] Audit the CLI output and code comments for any claim that the broker stops prompt injection; it does not ([[CLAUDE]] section 2). (2026-09-25: none found in code, CLI strings, docs or the Action; re-check before release)
+- [x] Audit the CLI output and code comments for any claim that the broker stops prompt injection; it does not ([[CLAUDE]] section 2). (2026-09-25: none found in code, CLI strings, docs or the Action; 2026-12-26: searched again, none found; again at the candidate)
 
 **Packaging and supply chain (packaging/)**
 
@@ -75,7 +75,7 @@ The hardening emphasis follows the record: the sandbox-runtime NUL-byte parser d
 
 **Risk review**
 
-- [ ] Walk every row of [[Risk Register]]; update likelihood and status with M4 evidence.
+- [ ] Walk every row of [[Risk Register]]; update likelihood and status with M4 evidence. — walked on 2026-10-01 and 2026-12-26; once more at the candidate.
 
 ## Components delivered
 
@@ -187,3 +187,4 @@ All six layers of the [[Evaluation Harness]]: L1 (hard gate), L2 and L3 (first r
 
   The cached running totals understated this. On targets with large corpora (for example `canon`, 122,730 inputs), `actions/cache/save` failed with "Maximum call stack size exceeded", so those nights' corpora and totals were not kept. `fuzz-nightly.yml` now caches each target's corpus and total as one tar file and prints the total in the job log.
 - 2026-12-20: gate evidence consolidated in [[M4 Release-Gate Evidence Matrix]]. M4 is not met: E6 and E7 have not started; E2 lacks category 12 and probe rows for the five surfaces added since (ADR-050 to ADR-055); E9 lacks notarisation and a published release. E1: the 2026-12-15 `sentinel` crash was an oracle defect (fixed, product unchanged, unit test added); `exec_request` (changed by ADR-055) and the new `restrictions` target restart their hours.
+- 2026-12-26: roadmap Phase 23. M4 is still not met: no fuzz target has 24 h on current code, and E6, E7, notarisation and a published release are the owner's. The gates are to be judged at one commit ([[ADR-090 One Commit for a Release Candidate]]); every surface added since ADR-050 has a probe row; Linux latency is within every threshold after the change of TLS library ([[M4 Release-Gate Evidence Matrix]]).

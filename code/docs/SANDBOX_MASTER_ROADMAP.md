@@ -1,6 +1,6 @@
 # Sandbox master roadmap (Noetform Boundary)
 
-The status of each phase of the Noetform Boundary roadmap, with where its evidence lives. Status as of 2026-12-20.
+The status of each phase of the Noetform Boundary roadmap, with where its evidence lives. Status as of 2026-12-26.
 
 - **"Built"** means the ADR is `built`: implemented, tested, and passing CI.
 - **"Proposal"** means implemented and merged, but still waiting on a review or decision outside Sandbox (named in the row).
@@ -30,12 +30,14 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 14 | Crash-safe filesystem and session recovery | ADR-070 | built (merged, PR 17) | ADR-070 "Residual windows"; `launcher::placeholders` |
 | 15 | Cross-host fencing: expiring leases the host enforces; per-host exclusion kept apart from the scheduler's cluster-wide authority | ADR-071 | built (merged, PR 18); ComputeMesh and Chronos sides are draft PRs awaiting their owners | [contracts/execution-v1](contracts/execution-v1/README.md) "Leases across hosts" |
 | 16 | Cross-authority policy conformance (Sandbox side): deny precedence across layers; synthetic fixtures for deny precedence and unavailable authorities | ADR-072 | proposal (merged, PR 19); AegisQ, IntelligenceOS and CodeProof review not yet done; transformation enforcement stays gated | [contracts/restrictions-v2](contracts/restrictions-v2/README.md) §2, §8 |
-| 17 | Continuous adversarial assurance, the part needing no new compute: fuzzing hours attributed per commit and fingerprint; Chronos lease counterexamples mapped to host regressions | ADR-073 | built (merged, PR 20); 24 h campaigns count for 2 of 36 targets since PR 23 changed code the others reach; a campaign on the other 34 started on 2026-12-23; CodeProof regression evidence not started | [eval/campaigns](../eval/campaigns/README.md) "Which hours count" |
+| 17 | Continuous adversarial assurance, the part needing no new compute: fuzzing hours attributed per commit and fingerprint; Chronos lease counterexamples mapped to host regressions | ADR-073 | built (merged, PR 20); no target has 24 h on today's code, because most phases changed code that the targets reach; a campaign on 34 targets runs since 2026-12-23, and its hours will count for the three whose code is unchanged; CodeProof regression evidence not started | [eval/campaigns](../eval/campaigns/README.md) "Which hours count" |
 | 18 | Hard isolation, research prototype: gVisor as a launcher backend behind an off-by-default build feature, and Firecracker as a stand-alone program, both on `broker.exec/v1`; one tier per build, no fallback | ADR-074 | built as a prototype (merged, PR 21); accepted by the owner (2026-12-23); external review pending; **neither tier ships**; no claim of multi-tenant isolation | `eval/isolation/`; `isolation-bench` job `tiers` |
 | 18b | The microvm tier as a backend: Firecracker under its jailer, behind brokerd, on a copied workspace that `broker.exec/v1` names; crash cleanup, session limits, no stand-in when KVM is missing. gVisor stays an experimental alternative for CPU-bound workloads | ADR-075 | built as a prototype (merged, PR 23); accepted by the owner (2026-12-23); external review pending; **not in any release** |
 | 19 | Tenants on one host: the host's policy lists them and what each may name; a request outside its tenant is refused, and no session sees another tenant's directory. One user and one kernel, so not a boundary for hostile code | ADR-085 | built (merged, PR 29) | `m19_tenants`; [execution-v1](contracts/execution-v1/README.md) |
 | 20 | Fleet governance and revocation: one root-owned file on every host names what the organisation has revoked; running sessions it names end and new ones are refused; an older edition of it or of the governance file is refused. Trust comes from file ownership, not from signatures. Approval by several people is not built, by the owner's decision (2026-12-25) | ADR-086 | built (merged, PR 30) | `m20_fleet`; [revocations-v1](contracts/revocations-v1/README.md) |
 | 21 | Execution evidence, the part that needs no signature: a witness on another machine follows the audit logs of enrolled hosts, accepts only growth and remembers a contradiction; a receipt can be checked against what it saw. Nothing is signed (G-CRYPTO) | ADR-087 | built (merged, PR 31) | `m21_witness` |
+| 22 | Accelerators, research only: no session gets one, and on macOS no driver of the host is asked. What a design would have to show first is written down | ADR-089 | built (merged, PR 37); nothing tried on a discrete GPU | `m22_accelerators`; [eval/accelerators](../eval/accelerators/README.md) |
+| 23 | Release qualification, the part that is not the owner's or an outside party's: gates judged at one commit, a checked probe row for each surface added since ADR-050, evidence and risks brought up to date | ADR-090 | proposal; **nothing is qualified for release** | `tests/conformance/probes.toml`; `eval/release/`; vault *M4 Release-Gate Evidence Matrix* |
 
 ## Roadmap deliverables
 
@@ -70,7 +72,7 @@ These are proposals. None is approved for release, and each states what it depen
 | 18 | Hard isolation backend: a research prototype comparing an established microVM with gVisor, behind `broker.exec/v1`, with no silent downgrade. | P0 | Linux KVM hosts |
 | 21 | Signing the execution evidence. The part that needs no signature is built (above); [ADR-087](../../95-decisions/ADR-087%20A%20Witness%20Knows%20Whose%20Log%20It%20Is.md) says what a signature would have to cover. | P1 | G-CRYPTO |
 | 22 | Accelerator isolation (research only). What needs no hardware is done: [ADR-089](../../95-decisions/ADR-089%20Accelerators%20Stay%20Out%20of%20Reach.md) says what is ruled out and what a design would have to show. No session gets a device. | P2 | A host with a discrete GPU; physical validation; independent review |
-| 23 | Enterprise release qualification. | P1 | The external review, signing and the owner |
+| 23 | Enterprise release qualification. What can be prepared is prepared ([ADR-090](../../95-decisions/ADR-090%20One%20Commit%20for%20a%20Release%20Candidate.md)). The rest: a candidate commit, 24 h of fuzzing per target on it, the external review, boundary-escape tests, signing. | P1 | The owner, a security firm, a model budget, Apple credentials |
 
 ## What remains open
 
@@ -82,4 +84,5 @@ These items are owned by others or need the owner's decision. None is done here:
 - **A hard isolation tier backend** (microVM or gVisor). Prototyped (ADR-074); not shipped. The owner decides whether either goes on, and an external review comes first.
 - **Accelerator access for sessions.** None today. Any design would need physical validation on the owner's hardware and an independent review first.
 - **Multi-party approval and signed fleet governance.** Approvals come from the host user only; governance and the fleet's revocation list are trusted by file ownership. Both need authenticated remote principals and G-CRYPTO.
-- **Sustained fuzzing to at least 24 h** on the targets that are new or changed. The owner runs it on ComputeMesh.
+- **A candidate commit.** The long runs only count once the code stops changing.
+- **Sustained fuzzing to at least 24 h** on all 38 targets, on that commit.

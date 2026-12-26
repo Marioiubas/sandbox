@@ -198,6 +198,7 @@ fn a_revocation_ends_the_attempts_mcp_call() {
     lab.revoke("a1");
     lab.silent_after("a revocation", now());
     assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::Revoked));
+    assert_eq!(lab.h.ends(), ["revoked"], "on the record");
     lab.h.verify_audit().unwrap();
 }
 
@@ -263,14 +264,9 @@ fn an_attempt_refused_for_want_of_its_ready_row_leaves_no_server() {
     // Only the call: a caller that waits for an answer first never sends it.
     let all = std::fs::read_to_string(lab.ws.join("call.jsonl")).unwrap();
     std::fs::write(lab.ws.join("call.jsonl"), all.lines().last().unwrap().to_string() + "\n").unwrap();
-    // How long a row waits for the log: 5 s, or as long as the last try saw.
-    // SQLite adds up its short sleeps, and on a slow machine they take longer.
-    let mut row_waits = 5.0;
     let mut missed = Vec::new();
-    // When in that time to call. Early suits a slow machine. Late is for a ready
-    // row behind another (Linux: a refused system call's): they share a commit.
-    let shown = [0.4, 0.75].repeat(3).into_iter().enumerate().any(|(n, part)| {
-        let r = refused_for_want_of_its_ready_row(&lab, &format!("a{n}"), &mut row_waits, part);
+    let shown = (0..6).any(|n| {
+        let r = refused_for_want_of_its_ready_row(&lab, &format!("a{n}"));
         r.map_err(|e| missed.push(e)).is_ok()
     });
     assert!(shown, "the log was never free between the two rows with a call waiting: this shows nothing: {missed:#?}");
@@ -279,7 +275,7 @@ fn an_attempt_refused_for_want_of_its_ready_row_leaves_no_server() {
 
 /// The attempt's ready row has to give up on the log, and the later one for its
 /// call must not have: an error if a busy machine made it otherwise.
-fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f64, part: f64) -> Result<(), String> {
+fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str) -> Result<(), String> {
     let log = rusqlite::Connection::open(lab.h.audit_db()).unwrap();
     log.busy_timeout(Duration::from_secs(5)).unwrap();
     let rows = |kind: EventKind| -> i64 {
@@ -303,21 +299,21 @@ fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f
     };
     let [alive, asks] = ["alive", "asks"].map(|f| lab.ws.join(format!("{attempt}.{f}")));
     let touched = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).map_or(0.0, secs);
-    // The call has the rest of that time to arrive, and the log has to be free
-    // again less than this after the first row gave up.
-    let wait = *row_waits * part;
+    // It calls every 2 s. A row waits 5 s for the log, and longer on a slow
+    // machine. The ready row may be behind another (that of something the kernel
+    // refused at the start), and then shares its commit, and its end, with the
+    // calls made until then. Whichever it is, a later call still waits.
+    let stub = format!("{} mcp connect work", lab.h.bins.broker.display());
     let script = format!(
-        "(while :; do echo > {attempt}.alive; sleep 0.05; done) & sleep {wait:.1}; echo > {attempt}.asks; {}",
-        lab.caller()
+        "(while :; do echo > {attempt}.alive; sleep 0.05; done) & while :; do sleep 2; echo > {attempt}.asks; \
+         (cat call.jsonl; sleep 600) | {stub} > /dev/null 2>> stub.err & done"
     );
     let run = lab.start(attempt, &script, json!({"mcp_servers": ["work"]}));
     until("it is on record as started", || rows(EventKind::SessionStart) > starts);
     log.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let locked = now();
     let over = |mut run: (Child, PathBuf), why: String| {
         let _ = run.0.kill();
         let _ = run.0.wait();
-        let why = format!("it was to call after {wait:.1} s: {why}");
         eprintln!("missed: {why}");
         Err(why)
     };
@@ -329,22 +325,21 @@ fn refused_for_want_of_its_ready_row(lab: &Lab, attempt: &str, row_waits: &mut f
     until("it runs", || alive.exists());
     within(60, "it is killed", || now() - touched(&alive) > 0.5);
     let (freed, asked) = (now(), touched(&asks));
-    *row_waits = (touched(&alive) - locked).clamp(5.0, 45.0);
     log.execute_batch("ROLLBACK").unwrap();
     wait_until(freed + 5.0);
-    // The other row is that of the server its call was waiting for: so that one
-    // had not given up when the log was free, however long either took.
-    let waited = rows(EventKind::SessionStart) == starts + 2;
+    // Any other row is that of a server a call was waiting for: so that one had
+    // not given up when the log was free, however long either took.
+    let waited = rows(EventKind::SessionStart) > starts + 1;
     let was_ready = is_ready();
     if asked == 0.0 || was_ready || !waited {
-        let ago = format!("{:.1} s before the log was free", freed - asked);
+        let ago = format!("last {:.1} s before the log was free", freed - asked);
         let asked = if asked == 0.0 { "never" } else { &ago };
         return over(run, format!("it called {asked}; that waited: {waited}; the attempt was ready: {was_ready}"));
     }
     assert_eq!(result(run).failure.map(|f| f.reason), Some(FailureReason::LaunchRefused));
     let worked = lab.beat();
     assert!(worked < freed, "its server worked until {:.1} s after the log was free (or longer)", worked - freed);
-    // The server's own session, if it was started, was ended at once.
+    // The servers' own sessions, if they were started, were ended at once.
     assert_eq!(left(), 0, "a server is left");
     Ok(())
 }

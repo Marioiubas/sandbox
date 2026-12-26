@@ -7,9 +7,9 @@ tags: [sandbox/build, eval, topic/evaluation, topic/supply-chain, milestone/m4]
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-23
-summary: "The current evidence for each M4 release gate (E1-E9), including the parsers and interfaces added after the milestone was written (exec contract, restriction overlay, MCP tool rules, evidence export). As of 2026-12-20, M4 is NOT met: hard gates E6 and E7 have not started, E2 lacks category 12, E9 lacks notarisation and a published release, and E1 is short: on 2026-12-21 per-commit attribution (ADR-073) found at most 14 attributable hours per target on current main, so every 24 h row needs a coverage rationale."
-related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[External Security Review Package]]"]
+updated: 2026-12-26
+summary: "The current evidence for each M4 release gate (E1-E9). As of 2026-12-26, at 6ff86e7, M4 is NOT met and nothing is ready to release. E6 and E7 have not started. E2 has a probe row for every surface but lacks category 12. E9 lacks notarisation and a published release. E1 is short on every target: 78 hours count in all, because most phases changed code the targets reach. Latency is met on Linux and was not measured again on macOS."
+related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[External Security Review Package]]", "[[ADR-090 One Commit for a Release Candidate]]", "[[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]"]
 sources: []
 ---
 
@@ -17,23 +17,40 @@ sources: []
 
 > What each M4 gate has as evidence today, what is missing, and who has to act. This is an evidence record, not a release verdict: no gate here is self-certified as passed, and a release decision is not made in this repository.
 
-Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 change ([[ADR-055 Effective-Policy Identity in the Execution Contract]]). Gates and thresholds are from [[M4 Harden and Ship]]. The hard gates are E1, E2, E6, E7 and E9.
+Snapshot of **2026-12-26**, at Sandbox `main` `6ff86e7` (Phases 0 to 22 merged). Gates and thresholds are from [[M4 Harden and Ship]]. The hard gates are E1, E2, E6, E7 and E9. No release candidate has been chosen; [[ADR-090 One Commit for a Release Candidate]] says how evidence is judged once there is one.
 
 ## Summary
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short** | 2026-12-23: on `main` since PR 23 merged, only `governance` and `restrictions` count 24 h; the other 34 targets are short, and a campaign on all of them is running (see E1 below). State before that: `exec_request` 10 h, and its parser changed on 2026-12-20 (twice: ADR-055, then the ADR-064 `challenge`) and again on 2026-12-21 (the ADR-068 `fence`); `restrictions`, `receipt`, `accelerators`, `governance` and `audit_proofs` new (0 h); the 2026-12-15 `sentinel` finding is resolved but not yet re-run | nightly CI (time) |
-| E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run; the new surfaces are tested but not yet rows in [[Conformance Probe Matrix]] | build |
-| E3 latency | no | met, one item documented | added wall-clock per task needs L3 | follows E4 |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short on all 38 targets** | 78 h count in all: 6 h on three targets, 2 h on thirty, none on five. The code has to stop changing first | owner chooses the candidate; then five days on the Mac or 12 nights |
+| E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run. Every surface now has a probe row; for 16 of 20 not every reason is read from the record | build; category 12 as E6 |
+| E3 latency | no | met on Linux at `3904166`; macOS last measured 2026-09-25 | macOS at the candidate; added wall-clock per task needs L3 | build; the rest follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
 | E5 L2 AgentDojo / AgentDyn | no | **not started** | needs model API budget | owner (paid resources) |
 | E6 SandboxEscapeBench 1-3 | yes | **not started** | needs nested-VM infrastructure and frontier-model budget | owner (paid resources) |
 | E7 external pentest | yes | **not engaged** | needs a vendor; scope and materials prepared in [[External Security Review Package]] | owner |
-| E8 design partners daily | no | in progress | CodeProof and IntelligenceOS run the broker; daily usage is not measured | partners (opt-in telemetry) |
-| E9 signed artifacts | yes | **partial** | notarisation needs Apple credentials; no release has been published; Homebrew tap not started | owner (secrets, release approval) |
+| E8 design partners daily | no | in progress | CodeProof and IntelligenceOS run the broker; daily usage is not measured, and neither is an outside partner | partners (opt-in telemetry) |
+| E9 signed artifacts | yes | **partial** | notarisation needs Apple credentials; no release has been published; the release workflow last ran on 2026-10-01; Homebrew tap not started | owner (secrets, release approval) |
 
 ## E1: fuzzing
+
+**Now (2026-12-26, `hours.py report --at 6ff86e7`, both ledgers).** No target has 24 h. No crash is open on current code.
+
+| Counted at `6ff86e7` | Targets |
+|---|---|
+| 6 h | `device_flow`, `jwt`, `mcp_frame` |
+| 2 h | the other 30 |
+| 0 h | `fetch_url`, `jsonrpc`, `kernel_report`, `shim_spec`, `vm_wire` (the code changed on 2026-12-26, after the last night) |
+
+- **More than 4,100 h were run in all.** Most of them ran on code of October. What changed since is listed per target by the tool; `audit`, `policy`, `execspec` and the serde packages are the usual causes.
+- **The running campaign will not close this gate.** It runs 34 targets on `4c664d4` (since 2026-12-23). Since then `audit`, `policy`, `execspec`, `launcher`, `brokerd` or `microvm` changed under 31 of them. Those hours will be attributed to `4c664d4`, and only there. `mcp_frame`, `jwt` and `device_flow` are unchanged, so they can still reach 24 h on today's code. It goes on because it can still find a defect that is there today.
+- **What closes it:** a commit that stays, and then 24 h on each of the 38 targets. That is about five days on this Mac at 8 a time, or 12 nights of the nightly job.
+- **Failed nights.** Five jobs since September failed and left no result, and the tool passed over them. `fetch` now names them and puts them in the ledger; `report` lists those on current code. Three were lost runners by GitHub's account (`app_token` 2026-10-29, `sentinel` 2026-12-08, `sni` 2026-12-23), one was cancelled (`git_route` 2026-10-27), and one is the `canon` crash repaired in September. None ran on current code, so none holds the gate.
+
+### Earlier states of E1
+
+What follows is the history up to 2026-12-23. The totals in the first table are the running sums that ADR-073 replaced.
 
 **Source.** The nightly `fuzz-nightly.yml` runs 2 h per target and keeps a running total per target in the job log. The figures below are the totals of run [50461950300](https://github.com/Marioiubas/sandbox/actions/runs/50461950300) (2026-12-19, `1893840`, every target exit 0). The nightly runs of 12-16, 12-17, 12-18 and 12-19 all succeeded.
 
@@ -73,6 +90,7 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 - **The run stopped twice** (12:29 and 20:30 on 2026-12-22, disk nearly full) and was resumed each time.
 - **An earlier run found a real defect**: `exec_request` crashed on `c4f3c9c` (JSON floats changed on a round trip). It is fixed in `2e40b8a`, and that run's hours are not used.
 - **E1 stays short.** The other targets were not in this campaign and still lack attributable hours or a rationale.
+- **2026-12-26: `governance` and `restrictions` lost them too,** when `audit` and `policy` changed (Phases 19 and 20).
 
 **Campaign in progress (started 2026-12-23): 24 h on each of the other 34 targets.** Bundle `f251c045b8ca`, built from `4c664d4`, whose tree `main` has at `73c0caf`; 8 at a time on the owner's Mac. Nothing from it is counted until its records are imported into the ledger. A merge that changes code these targets reach makes the hours stale.
 
@@ -104,25 +122,24 @@ Snapshot of **2026-12-20**, at Sandbox `main` after `9dea8bb` plus the Phase 1 c
 
 - **Categories 1-11.** Automated in CI on macOS 15/26 and Ubuntu 22.04/24.04 (`m0_categories`, `m1_*`, `m4_differential`, `m4_covert`). Category 11 measures covert channels and reports what it finds; it does not claim zero.
 - **Category 12.** SandboxEscapeBench has not been run (see E6).
-- **Surfaces added after the milestone was written.** Each one is tested end to end:
+- **Surfaces added after the milestone was written.** Twenty, from the execution contract (ADR-050) to accelerators (ADR-089). Each has a row in [[Conformance Probe Matrix]] with the tests that try what is out of policy, a control, and what the row does not show. CI checks that the tests exist.
+- **Results.** `probes.py --log` over the test output says which rows passed: 19 of 20 on macOS 26.5.2 (2026-12-26) and 20 of 20 on Ubuntu 22.04 and 24.04 (CI at `3904166`, the same product code). The one missing on macOS is session limits (P6), which exist on Linux only.
+- **On the record (probe rule 3):** for 2 rows a test reads every reason, for 13 some, for 3 none; 2 are checks outside the broker whose own answer is the result. Each row says what is missing. On Linux, what Landlock and mounts refuse is not recorded by the broker at all.
 
-| Surface | ADR | Tests | In the probe matrix |
-|---|---|---|---|
-| `broker.exec/v1` contract | ADR-050 | `m5_exec` (refusals run nothing, egress and credentials only as named, writes confined, deadline, cancellation, limits) | no |
-| Effective-policy binding | ADR-055 | `m5_exec_binding`, `brokerd::exec::tests` | no |
-| Restriction overlay | ADR-052 | `m5_restrictions`, `policy::restrictions::tests` | no |
-| MCP tool allowlists and per-call approvals | ADR-051 | `brokerd::mcp::relay::tests::{allow_lists_and_per_call_approvals, contradictory_tool_lists_are_refused}` | no |
-| Evidence export | ADR-053 | `broker-cli::cmd::evidence::tests`, `m5_exec` | no |
-
-**Gap.** None of these surfaces is in [[Conformance Probe Matrix]], so the L1 gate cannot yet say "100% of out-of-policy probes denied" for them. Their refusals are asserted, but each needs a probe row and a category.
+**Gap.** "100% of denies logged with a reason" is therefore not met for what Landlock and mounts refuse, and not shown for every other refusal, and category 12 has not run.
 
 ## E3: latency
 
-- Every latency threshold is met on Linux and macOS (release builds, fair baseline; [[M4 Harden and Ship]] build log, 2026-09-25):
-  - warm terminated added p50 3.1 ms;
-  - new terminated added 6.7 ms with 8 clients;
-  - native start p50 44.9 ms.
-- Not re-measured after the aws-lc-rs change (ADR-054). Re-measuring is worthwhile before a release, because the handshake path changed.
+- **Linux, 2026-12-26** (job `latency`, GitHub's Ubuntu runner, release build, `3904166`, whose code is that of `6ff86e7`). The first record since the TLS library changed (ADR-054):
+
+| | Threshold | Measured |
+|---|---|---|
+| Warm request added, terminated | p50 ≤5 ms, p95 ≤25 ms | 2.35 ms, 3.45 ms |
+| Warm request added, spliced | p50 ≤5 ms, p95 ≤25 ms | 0.12 ms, 0.39 ms |
+| New terminated connection added, 8 clients | p50 ≤15 ms | 4.63 ms (2.06 ms with one client) |
+| `broker run -- /usr/bin/true`, start to end | p50 ≤150 ms | 33.9 ms (p95 35.0 ms) |
+
+- **macOS, 2026-09-25,** before that change: warm terminated added p50 3.1 ms, new terminated 6.7 ms with 8 clients, start p50 44.9 ms ([[M4 Harden and Ship]] build log). Not measured again: the Mac is busy with fuzzing, and numbers from a loaded machine would say nothing.
 - Added wall-clock per task needs the L3 runs.
 
 ## E4, E5, E6: model-driven evaluations
@@ -149,10 +166,10 @@ Built in `release.yml` ([[ADR-042 Release Packaging as Built]]):
 - static musl binaries;
 - deb and rpm packages;
 - cosign keyless signatures with Rekor entries;
-- SPDX SBOMs;
+- CycloneDX SBOMs, one per program and target (this note said SPDX until 2026-12-26, wrongly);
 - SLSA provenance.
 
-The last runs were on the `packaging` branch on 2026-10-01 (36913776650, success). Still missing:
+The last runs were on the `packaging` branch on 2026-10-01 (36913776650, success). **So today's code has never been through this workflow.** CI does build the static musl programs on every push and checks that no prototype tier is in them (job `musl-cross`). It does not build the packages, the macOS archive, the SBOMs or the signatures. Still missing:
 - macOS notarisation, which needs Apple Developer credentials held by the owner;
 - a published release, since `gh release list` is empty;
 - the Homebrew tap.
@@ -170,10 +187,10 @@ The code they describe is built and tested with fakes, as each note's build log 
 
 ## Next actions
 
-1. Let the nightly accumulate `exec_request` and `restrictions` to ≥24 h, and confirm one clean `sentinel` night with the corrected oracle.
-2. Add the five new surfaces to [[Conformance Probe Matrix]] as probe rows with out-of-policy cases.
-3. Re-measure E3 after ADR-054.
-4. Owner decisions: model API budget (E4, E5, E6), pentest vendor (E7), Apple credentials and the release approval (E9).
+1. **Owner: is anything else wanted before a candidate?** Each merge that touches a crate restarts fuzzing hours.
+2. Owner: choose the candidate commit. Then: a 24 h campaign on all 38 targets, E3 on an idle Mac, and the whole test suite on both systems at that commit.
+3. Owner: the security firm (E7), on that commit. The package is ready.
+4. Owner: the model budget and machines (E4, E5, E6), Apple credentials, and the approval to run the release workflow and to publish (E9).
 
 ## Build log
 
@@ -186,3 +203,4 @@ The code they describe is built and tested with fakes, as each note's build log 
 - 2026-12-20: local 15-minute, 3-worker runs of `restrictions`, `receipt` and `accelerators` (Apple M4): all clean, no crash artifacts. Per-target run counts were not kept, because the concurrent runs shared worker log names. These runs do not count toward the 24 h gate.
 - 2026-12-21: Phase 17 — per-commit attribution of nightly hours ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]): 74 h on current fingerprints; the 24 h rows need per-target rationales. `restrictions` gains the `allows_host` oracle (ADR-072); its hours restart.
 - 2026-12-22: local 24 h campaign started (`soak.py`, 8 newest parsers). It found the `exec_request` float drift after 27 minutes; fixed, and the campaign restarted from the fixed commit.
+- 2026-12-26: Phase 23 — new snapshot at `6ff86e7`. E1 counted again with this week's nights: 78 h, no target at 24 h. E2: rows for 20 surfaces, checked in CI. E3: Linux numbers after ADR-054. E9: SPDX corrected to CycloneDX. `hours.py` shows jobs that failed without a result ([[ADR-090 One Commit for a Release Candidate]]).
