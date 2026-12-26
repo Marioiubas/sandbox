@@ -25,6 +25,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Every decision goes to a hash-chained log outside the session (I9) | yes | yes | `invariants`, `m9_receipts` |
 | A rewritten or rolled-back log is detected against a witness | yes | yes | `m9_receipts` |
 | A receipt is checked, and a log's growth followed, without the log: Merkle proofs against witnessed tree heads (ADR-067) | yes | yes | `m12_proofs` |
+| A witness on another machine knows which host a log belongs to and remembers for good that it was replaced, shortened or rewritten; a receipt is checked against that (ADR-087; not signed) | yes | yes | `m21_witness` |
 | A fenced workload's stale or unfenced retry is refused, and an older running attempt is ended before a newer one launches (ADR-068, opt-in, per host) | yes | yes | `m13_fencing` |
 | Per-process CPU, file-size and open-file limits | yes | yes | `m5_exec` |
 | Per-process memory limit | no (refused) | yes | `m5_exec` |

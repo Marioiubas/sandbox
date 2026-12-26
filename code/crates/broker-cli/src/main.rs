@@ -234,6 +234,12 @@ pub enum Command {
         #[command(subcommand)]
         action: RestrictionsCmd,
     },
+    /// Follow other hosts' audit logs from a machine they cannot write to
+    /// (ADR-087).
+    Witness {
+        #[command(subcommand)]
+        action: cmd::witness::WitnessCmd,
+    },
     /// The machine's managed governance (ADR-066).
     Governance {
         #[command(subcommand)]
@@ -332,6 +338,7 @@ fn main() {
         Command::Exec { request, result, plan: false, receipt } => cmd::exec::exec(request, result, receipt),
         Command::Exec { request, result, plan: true, .. } => cmd::exec::plan(request, result),
         Command::Receipt { action } => cmd::receipt::run(action),
+        Command::Witness { action } => cmd::witness::run(action),
         Command::Capabilities { json } => cmd::exec::capabilities(json),
         Command::Evidence { limit } => cmd::evidence::evidence(limit),
         Command::Suggest { min_runs, out } => cmd::suggest::suggest(min_runs, out),
