@@ -51,7 +51,7 @@ A run is `success` only if all of this holds. Otherwise it is `inconclusive`, sa
 - The library saw the same rows as the log has in the end, and `broker audit verify` accepts the log.
 - An MCP server that was ready got its call, unless its attempt was ended just then, and one that was to start late did so, once.
 - If a lease ended earlier than the scenario says, no command, fault or end of work was due in between.
-- No command was sent more than 200 ms late, every command was answered, the host's clock was not set, and the machine never stood still for 200 ms.
+- No command was sent more than 200 ms late, every command was answered, the host's clock was not set, and the machine never stood still for 200 ms. A run in which it did is repeated, at most twice. The spoiled run is kept and counted as `inconclusive`.
 
 The harness never opens the log while the daemon may be killed. It reads copies. An open connection would change what a crash does: the next daemon then takes over SQLite's index of the log as it is, and does not see a row that was safe in the log and not yet in the index.
 

@@ -275,15 +275,25 @@ def main():
 
     def leave(job):
         number, name = job
-        run = harness.Run(build, harness.Scenario(path(name)), f"{out}/g{number}")
-        run.go()
-        run.stopping = None
-        harness.confirm(run)
-        return run
+        for turn in range(harness.REPEATS + 1):
+            run = harness.Run(build, harness.Scenario(path(name)), f"{out}/g{number}-{turn + 1}")
+            run.go()
+            run.stopping = None
+            harness.confirm(run)
+            if not harness.stalled(run.troubles) or turn == harness.REPEATS:
+                return run
+            harness.keep(run)
+
+    def observe(name, number, lie=None):
+        for turn in range(harness.REPEATS + 1):
+            seen = harness.observe(build, path(name), out, f"{number}-{turn + 1}", lie)
+            if not harness.stalled(seen["volatile"]["inconclusive_because"]):
+                break
+        return seen
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        lies = [pool.submit(harness.observe, build, path(name), out, f"l{i}-1", lie) for i, (lie, name, _) in enumerate(LIES)]
-        known = [pool.submit(harness.observe, build, path(f"check/{name}"), out, f"k{i}-1") for i, (name, *_) in enumerate(SHOULD)]
+        lies = [pool.submit(observe, name, f"l{i}", lie) for i, (lie, name, _) in enumerate(LIES)]
+        known = [pool.submit(observe, f"check/{name}", f"k{i}") for i, (name, *_) in enumerate(SHOULD)]
         runs = {name: pool.submit(leave, (i, name)) for i, name in enumerate(good)}
         for job, (lie, name, words) in zip(lies, LIES):
             seen = job.result()

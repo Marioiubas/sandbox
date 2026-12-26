@@ -61,7 +61,7 @@ jobs:
         run: |
           python3 -I tests/chronos-authority/check_harness.py "$RUNNER_TEMP/build" "$RUNNER_TEMP/results/check" \
             | tee "$RUNNER_TEMP/results/check.txt"
-      # Fails if a run did not happen as its scenario says. All of them run first.
+      # Fails if a run did not happen as its scenario says. All of them run first. A run in which the machine stood still is repeated.
       - name: Run the scenarios
         run: |
           python3 -I tests/chronos-authority/harness.py "$RUNNER_TEMP/build" "$RUNNER_TEMP/results/runs" --runs "$RUNS" \

@@ -41,6 +41,9 @@ LAUNCH = 5
 RECORDED = 12
 # Seconds between two looks from outside, and between two signs of life of an attempt.
 LOOK, BEAT = 0.02, 0.05
+# How often a run in which the machine stood still is repeated. The runs that it spoiled are kept.
+REPEATS = 2
+STALLED = "the machine stood still"
 # A run in which the machine stood still for longer than that, in seconds, is not judged.
 LAG = 0.2
 # In the model steps take ticks, and here next to none. There a revocation or a renewal reaches its row 2 ticks after it was sent. The
@@ -700,7 +703,7 @@ def confirm(run):
     """Whether the run happened as its scenario says, by what is seen from outside. Each doubt makes it inconclusive."""
     say, events, scenario = run.troubles.append, run.events[run.events_before:], run.scenario
     if run.lagged > LAG:
-        say(f"the machine stood still for {run.lagged:.2f} s")
+        say(f"{STALLED} for {run.lagged:.2f} s")
     if run.verified != 0:
         say(f"broker audit verify ended with {run.verified}")
     if run.clock_moved > CLOSE:
@@ -1266,6 +1269,11 @@ def observe(build, scenario_path, out, number, lie=None):
     return observation
 
 
+def stalled(troubles):
+    """Whether the machine stood still in a run. That says nothing about the tool or about Sandbox, so such a run is repeated."""
+    return any(t.startswith(STALLED) for t in troubles)
+
+
 def record_of(run, account):
     """Everything by its time in ticks, for a reader who wants to see how the run went."""
     t = run.tick if run.t0 else lambda _: None
@@ -1360,6 +1368,14 @@ def stop_with_me():
         signal.signal(number, stop)
 
 
+def report(observation):
+    run, more = observation["runs"][0], observation["volatile"]
+    failed = [k.split("-")[0] for k, v in run["properties"].items() if v == "fail"]
+    print(f"{more['run_status']:12} {observation['name']}\n             {more['outcome_seen']}" + (f"\n             failed: {', '.join(failed)}" if failed else ""), flush=True)
+    for trouble in more["inconclusive_because"]:
+        print(f"             {trouble}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("build", help="what build.sh made")
@@ -1376,20 +1392,27 @@ def main():
         paths = options.scenarios or all_scenarios(build)
         for p in paths:
             Scenario(p)
-        jobs = [(p, f"{i + 1}-{n + 1}") for n in range(options.runs) for i, p in enumerate(paths)]
-        bad = 0
+        jobs = [(i, n + 1) for n in range(options.runs) for i in range(len(paths))]
+        last = [options.runs] * len(paths)
+        count = bad = repeated = 0
         with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
-            for observation in pool.map(lambda job: observe(build, job[0], out, job[1]), jobs):
-                run, more = observation["runs"][0], observation["volatile"]
-                failed = [k.split("-")[0] for k, v in run["properties"].items() if v == "fail"]
-                print(f"{more['run_status']:12} {observation['name']}\n             {more['outcome_seen']}" + (f"\n             failed: {', '.join(failed)}" if failed else ""), flush=True)
-                for trouble in more["inconclusive_because"]:
-                    print(f"             {trouble}", flush=True)
-                bad += more["run_status"] != "success"
+            # The repeats come after all others.
+            for turn in range(REPEATS + 1):
+                again = []
+                for (i, _), observation in zip(jobs, pool.map(lambda job: observe(build, paths[job[0]], out, f"{job[0] + 1}-{job[1]}"), jobs)):
+                    more = observation["volatile"]
+                    report(observation)
+                    count += 1
+                    bad += more["run_status"] != "success"
+                    if stalled(more["inconclusive_because"]) and turn < REPEATS:
+                        last[i] += 1
+                        repeated += 1
+                        again.append((i, last[i]))
+                jobs = again
     except Refused as e:
         sys.exit(f"harness.py: {e}")
-    print(f"{len(jobs)} runs, {bad} inconclusive")
-    sys.exit(1 if bad else 0)
+    print(f"{count} runs, {bad} inconclusive" + (f"; {repeated} of those were repeated, because {STALLED}" if repeated else ""))
+    sys.exit(1 if bad > repeated else 0)
 
 
 if __name__ == "__main__":
