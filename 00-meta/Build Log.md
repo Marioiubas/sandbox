@@ -1079,3 +1079,12 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Contract `restrictions-v2`.** Its table of digest domains now lists `exec-evidence` and `exec-receipt` too ([[ADR-060 Execution Evidence and Training Workloads]], [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]). No encoding changed. A second small encoder, written from the table alone, reproduces the four vectors of these two domains.
 - **Removed:** a compiled Python file that was tracked by mistake.
 - **Next.** The copy of this contract in IntelligenceOS follows once this is merged.
+
+### 2026-12-26: Chronos's harness for leases, fences and revocations
+
+- **Goal.** A tool that repeats Chronos's findings T1 to T6, T19 and T20 on the real `broker` and `brokerd`, so that they no longer rest on trials by hand. Built by the AI agent that keeps Chronos, on the owner's word.
+- **Built:** `code/tests/chronos-authority/` and its workflow. A library loaded into the daemon kills it, holds it up or refuses a write at a named step. Nothing in `code/crates/` changed, and no repair is proposed.
+- **Checked** on Linux in a container, as root: 168 runs at three pinned commits, all of which counted. T1 to T6 fail at `b5bd38c`, T19 and T20 at `4ede5de`, and none of them at `169912a` (PR 33). `check_harness.py` places faults wrongly on purpose and alters good results: 51 checks, all noticed. Sandbox's own tests were not run for this, because nothing they cover changed. macOS is not covered.
+- **Invariants touched:** none.
+- **Notes updated:** [[Chronos Lifecycle Model]]. No ADR.
+- **Next.** A draft pull request and its CI. The owner decides about the merge.

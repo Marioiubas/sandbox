@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t3-renewal-not-recorded",
+  "model": "sandbox-authority-b5bd38c",
+  "scenario": "t3-renewal-not-recorded",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "lease": 60, "work": 300}},
+    {"at": 30, "node": "n1", "renew": {"fence": 1, "ttl": 100}}
+  ],
+  "faults": [
+    {"at": 30, "kind": "log-down", "node": "n1", "ticks": 10}
+  ],
+  "description": "Trial T3: the audit log cannot be written while a lease is renewed."
+}

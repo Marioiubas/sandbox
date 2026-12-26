@@ -1,0 +1,17 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t7-ready-row-waits",
+  "model": "sandbox-authority-5b294e4",
+  "scenario": "t7-ready-row-waits",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "lease": 40, "work": 300}}
+  ],
+  "faults": [
+    {"at": 1, "kind": "slow", "node": "n1", "before": "ready-row", "ticks": 80}
+  ],
+  "description": "Trial T7, predicted by the model before it was tried: the log holds up the session.ready row, and the daemon looks at the lease only after it."
+}

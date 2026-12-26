@@ -1,0 +1,18 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-t19-server-of-a-refused-attempt",
+  "model": "sandbox-authority-4ede5de",
+  "scenario": "t19-server-of-a-refused-attempt",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "work": 300, "mcp": 300, "mcp_start": 80}}
+  ],
+  "faults": [
+    {"at": 1, "kind": "slow", "node": "n1", "before": "ready-row", "ticks": 20},
+    {"at": 18, "kind": "log-down", "node": "n1", "ticks": 40}
+  ],
+  "description": "Trial T19: the command has started and called its MCP server, and then its own row cannot be written. It is refused, and the server, whose rows come when the log is back, works for as long as after a normal end."
+}
