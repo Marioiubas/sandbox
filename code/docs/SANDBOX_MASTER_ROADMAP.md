@@ -35,6 +35,7 @@ The status of each phase of the Noetform Boundary roadmap, with where its eviden
 | 18b | The microvm tier as a backend: Firecracker under its jailer, behind brokerd, on a copied workspace that `broker.exec/v1` names; crash cleanup, session limits, no stand-in when KVM is missing. gVisor stays an experimental alternative for CPU-bound workloads | ADR-075 | built as a prototype (merged, PR 23); accepted by the owner (2026-12-23); external review pending; **not in any release** |
 | 19 | Tenants on one host: the host's policy lists them and what each may name; a request outside its tenant is refused, and no session sees another tenant's directory. One user and one kernel, so not a boundary for hostile code | ADR-085 | built (merged, PR 29) | `m19_tenants`; [execution-v1](contracts/execution-v1/README.md) |
 | 20 | Fleet governance and revocation: one root-owned file on every host names what the organisation has revoked; running sessions it names end and new ones are refused; an older edition of it or of the governance file is refused. Trust comes from file ownership, not from signatures. Approval by several people is not built, by the owner's decision (2026-12-25) | ADR-086 | built (merged, PR 30) | `m20_fleet`; [revocations-v1](contracts/revocations-v1/README.md) |
+| 21 | Execution evidence, the part that needs no signature: a witness on another machine follows the audit logs of enrolled hosts, accepts only growth and remembers a contradiction; a receipt can be checked against what it saw. Nothing is signed (G-CRYPTO) | ADR-087 | built (merged, PR 31) | `m21_witness` |
 
 ## Roadmap deliverables
 
@@ -67,7 +68,7 @@ These are proposals. None is approved for release, and each states what it depen
 | 16 | Cross-authority policy conformance: synthetic fixtures for deny precedence, obligations and unavailable authorities. Real transformation enforcement stays gated. | P0 | AegisQ, IntelligenceOS and CodeProof joint review |
 | 17 | Continuous adversarial assurance: 24 h fuzzing, Chronos counterexamples, and CodeProof regression evidence. | P0 | Owner-authorized isolated compute |
 | 18 | Hard isolation backend: a research prototype comparing an established microVM with gVisor, behind `broker.exec/v1`, with no silent downgrade. | P0 | Linux KVM hosts |
-| 21 | Authenticated execution evidence. The part that needs no signature is built, waiting for the owner's merge: a witness that knows which host a receipt belongs to ([ADR-087](../../95-decisions/ADR-087%20A%20Witness%20Knows%20Whose%20Log%20It%20Is.md)). Signing is not built; the ADR says what it would have to cover. | P1 | G-CRYPTO, for signing |
+| 21 | Signing the execution evidence. The part that needs no signature is built (above); [ADR-087](../../95-decisions/ADR-087%20A%20Witness%20Knows%20Whose%20Log%20It%20Is.md) says what a signature would have to cover. | P1 | G-CRYPTO |
 | 22 | Accelerator isolation (research only). | P2 | Constellation; physical validation; independent review |
 | 23 | Enterprise release qualification. | P1 | The external review, signing and the owner |
 

@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-25
+updated: 2026-12-26
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -1072,3 +1072,10 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Checked** on macOS 26.5.2: 80 test binaries, 822 passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean. 21 deliberate breaks of the new code, all noticed; one of them first showed a missing test, which was added. The fuzz target `witness_log` ran for 60 s without a crash. The Linux code was type-checked and not run here; gVisor, KVM and cvc5 were not run. No person has reviewed it.
 - **Fuzzing hours.** `execspec` changed, so the hours of the targets that reach it restart once this is merged. There is one more target, 38 in all. The running campaign was not touched.
 - **Next.** A draft pull request and its CI. The owner decides about the merge.
+
+### 2026-12-26: PR 31 merged; the contract's table of digests
+
+- **Merged.** [PR 31](https://github.com/Marioiubas/sandbox/pull/31) as `5db559e`, on the owner's word and with CI green at `3b5dbc5`. [[ADR-087 A Witness Knows Whose Log It Is]] is built.
+- **Contract `restrictions-v2`.** Its table of digest domains now lists `exec-evidence` and `exec-receipt` too ([[ADR-060 Execution Evidence and Training Workloads]], [[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]). No encoding changed. A second small encoder, written from the table alone, reproduces the four vectors of these two domains.
+- **Removed:** a compiled Python file that was tracked by mistake.
+- **Next.** The copy of this contract in IntelligenceOS follows once this is merged.
