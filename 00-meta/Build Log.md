@@ -1092,3 +1092,10 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Fuzzing hours.** `brokerd` changed, so the hours of the targets that reach it restart once this is merged. The running campaign was not touched.
 - **Two older faults on macOS**, found because CI failed once on a test that was there before. Sessions that start at the same moment shared the directory of the Seatbelt probe, so one of them could be refused ([[I2 Fail-Closed Launch]]). A teardown could stop and kill a process of another sandbox while a session's directory was being removed ([[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]). Both are repaired, with tests that fail without the repair. The full suite on macOS 26.5.2 after that: 841 passed, 0 failed, 2 ignored.
 - **Next.** A draft pull request. The Chronos session tests its last commit on Linux, and the owner decides about the merge.
+
+### 2026-12-26: PR 33 merged
+
+- **Merged.** [PR 33](https://github.com/Marioiubas/sandbox/pull/33) as `1252ed7`, on the owner's word and with CI green on macOS and Linux at `eb70709`. [[ADR-088 In Force from the Row On]] is built.
+- **What the Chronos session tested** is `169912a`, by its own account; we did not see that run. After it came the two repairs for macOS, changes in two test files and notes. The owner knew that when they agreed to the merge. No code that runs on Linux changed in between.
+- **Fuzzing hours.** Four of the 38 targets restart: `fetch_url`, `jsonrpc` and `kernel_report` (`brokerd`), and `shim_spec` (`launcher`). By the ledger they had no hours that counted before the merge either. The running campaign was not touched; it exercises `4c664d4`, and its hours count only for that code.
+- **Next.** The second time that running sessions are told of a revocation goes, with the owner's consent, in a pull request of its own.
