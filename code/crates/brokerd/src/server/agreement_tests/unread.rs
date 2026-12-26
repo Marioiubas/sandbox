@@ -3,6 +3,7 @@
 //! read.
 
 use super::*;
+use std::sync::Mutex;
 
 /// Exits 0 at once; `out` is there already.
 const DONE: &str = "exit 0";
@@ -14,7 +15,10 @@ struct Read {
 
 /// An attempt that has succeeded, but for its output being read.
 async fn reading(with: Value) -> Read {
-    let lab = Lab::new();
+    reading_in(Lab::new(), with).await
+}
+
+async fn reading_in(lab: Lab, with: Value) -> Read {
     sparse(&lab, "out");
     let mut req = lab.request("a1");
     req["argv"] = json!(["sh", "-c", DONE]);
@@ -59,6 +63,38 @@ async fn a_revocation_ends_the_reading_of_outputs() {
     std::fs::remove_file(lab.ws.join("out")).unwrap();
     lab.go();
     assert_eq!(lab.start("a2", None).await.unwrap().result().await.state, State::Succeeded);
+}
+
+/// The same while the revocation's file is still to be replaced, however long
+/// that takes (ADR-088): by attempt, and by the capability it runs under.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revocation_on_record_ends_the_reading_of_outputs_before_its_file_is_there() {
+    for method in ["session.revoke", "capability.revoke"] {
+        let lab = Lab::new();
+        let att = json!({"principal": "agent:a", "network": [], "ttl_secs": 3600});
+        let cap = lab.rpc("capability.issue", json!({ "attenuation": att })).unwrap()["id"].clone();
+        let (params, with) = match method {
+            "session.revoke" => (json!({"workspace_id": "ws", "workload_id": "wl"}), json!({})),
+            _ => (json!({ "capability": cap }), json!({ "capability": cap })),
+        };
+        let r = reading_in(lab, with).await;
+        let rec = r.lab.server.daemon.recorder.clone();
+        let looked = Arc::new(Mutex::new(false));
+        let l = looked.clone();
+        crate::revocation::BEFORE_FILE.set(Some(Box::new(move || {
+            // Tests that run beside this one share its gate, and may hold it
+            // for the 5 s that a row waits. The output takes hours.
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while rec.all_of(EventKind::SessionStop).unwrap().is_empty() {
+                assert!(Instant::now() < deadline, "{method}: it is read on while the file waits");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            *l.lock().unwrap() = true;
+        })));
+        r.lab.rpc(method, params).unwrap();
+        assert!(*looked.lock().unwrap(), "{method}: this showed nothing");
+        r.soon(State::Cancelled, FailureReason::Revoked).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
