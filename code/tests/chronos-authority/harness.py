@@ -1258,6 +1258,8 @@ def observe(build, scenario_path, out, number, lie=None):
             "exit_statuses": {str(c.number): c.exit for c in scenario.commands},
             "audit_verify": getattr(run, "verified", None),
             "harness_changed_since": build["harness_changed"],
+            # Under the names that `chronos campaign` reads: the daemon, and the archive of the commit it was built from.
+            "binary": {"binary_sha256": build["brokerd_sha256"], "archive_sha256": build["source_sha256"]},
             "binaries": {k: v for k, v in build.items() if k.endswith("_sha256") or k == "rustc"},
             "host": " ".join(os.uname()[i] for i in (0, 2, 4)),
         },
