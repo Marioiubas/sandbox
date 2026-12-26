@@ -10,7 +10,12 @@
 ///   default a process may make them; with the message this profile adds to
 ///   it, it may not. Named, so that nothing rests on that difference.
 /// - `iokit-get-properties`, `nvram*`: the machine's identity.
-pub const NOT_COVERED_BY_DEFAULT: &[&str] = &["process-info*", "ipc-sysv*", "iokit-get-properties", "nvram*"];
+/// - `iokit-open-service`: asking a driver for a connection. The default
+///   refuses the connection, but only once the driver has been asked: its
+///   code ran on the caller's number, and its own refusal came back. Neither
+///   `iokit-open` nor `iokit*` changes that (ADR-089).
+pub const NOT_COVERED_BY_DEFAULT: &[&str] =
+    &["process-info*", "ipc-sysv*", "iokit-get-properties", "iokit-open-service", "nvram*"];
 
 /// The values a session may read, by the start of their name: the machine's
 /// processor, its own routes, and the directory of names.

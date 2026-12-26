@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, evidence/unverified]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-25
+updated: 2026-12-26
 summary: "Every gap, source conflict and unverified claim from the report and research notes, each linked to the note that must carry the caveat."
 related: ["[[Landlock]]", "[[Filesystem Control and Rollback]]", "[[Audit Recorder and Event Schema]]", "[[EchoLeak M365 Copilot Exfiltration]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[Mythos Preview Evaluation Escape]]", "[[Broker Cedar Schema]]", "[[Tech Stack]]", "[[Netguard Ingress]]", "[[Measurement Gaps]]", "[[Macaroons and Biscuit]]", "[[July 2026 Artifactory Egress Incident]]", "[[ADR-041 Kernel Denials on the Audit Record]]"]
 sources: []
@@ -125,7 +125,8 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] ∅ Docker Sandboxes does not document its hypervisor per OS or its start times; Docker sbx and MCP Gateway enterprise pricing and interceptor semantics unknown. → [[Docker Sandboxes]], [[MCP Gateways]] (N01 Q1, N05 section 1)
 - [ ] ∅ QEMU `microvm` and krunvm boot and memory figures; Apple Virtualization.framework per-VM memory overhead; realistic coding-agent VM density per laptop. → [[Cloud Hypervisor]], [[Apple Virtualization Framework]], [[Two-Tier Isolation Design]] (N01 Q1 and Q7)
 - [ ] ∅ ~~No gVisor Sentry escape CVE found for 2023-2026~~ (corrected 2026-12-22: CVE-2026-96812 and CVE-2026-95702, see [[gVisor]]); no 2026 Systrap per-syscall latency; no crun or rootless Podman advisory review. → [[gVisor]], [[Container Runtimes and Escape History]] (N01 Q2)
-- [ ] ⚙ Which operations macOS allows under `(deny default)` unless a rule names them. Found by trying: `process-info*` and `iokit-get-properties`, on macOS 26.5.2. Apple documents none of it, so there may be more, and another version may differ. → [[ADR-084 What the Default Denial Does Not Cover on macOS]], [[Seatbelt]]
+- [ ] ⚙ Which operations macOS allows under `(deny default)` unless a rule names them. Found by trying: `process-info*` and `iokit-get-properties`, on macOS 26.5.2. Apple documents none of it, so there may be more, and another version may differ. → [[ADR-084 What the Default Denial Does Not Cover on macOS]], [[Seatbelt]] — 2026-12-26: one more, `iokit-open-service` ([[ADR-089 Accelerators Stay Out of Reach]]). Setting the properties of a driver was refused without a rule.
+- [ ] ⚙ Whether any accelerator can be given to a session safely. No discrete GPU was available, so nothing about reset, leftover data or DMA was measured on one; NVIDIA does not say, in the pages read, what happens to the memory of a MIG instance that is destroyed. → [[ADR-089 Accelerators Stay Out of Reach]], [[Accelerator Isolation Research]]
 - [ ] ⚙ Tenants on one host share one user and one kernel. Whether each needs its own user id, and who would create it, is not decided. The microVM tier is the only one meant for hostile code, and it has had no external review. → [[ADR-085 Tenants on One Host]]
 - [ ] ∅ Apple has made no statement on `sandbox-exec` removal or a replacement per-process sandbox API. → [[Seatbelt]] (N01 Q3, N05 section 4)
 - [ ] ∅ Windows AppContainer, Windows Sandbox and agent-workspace MCP containment details; Microsoft Hyperlight not reviewed. → [[MVP Plan]], [[Two-Tier Isolation Design]] (N01 Q3, N05 section 1)

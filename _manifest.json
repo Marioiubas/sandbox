@@ -3906,7 +3906,8 @@
       "ADR-085 Tenants on One Host",
       "ADR-086 Fleet Revocation and Editions of Managed Files",
       "ADR-087 A Witness Knows Whose Log It Is",
-      "ADR-088 In Force from the Row On"
+      "ADR-088 In Force from the Row On",
+      "ADR-089 Accelerators Stay Out of Reach"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -5311,8 +5312,9 @@
     "title": "Accelerator Isolation Research",
     "type": "eval",
     "section": "build",
-    "summary": "Phase 10 research record: sessions get no accelerator (measured on Apple M4 and Linux CI); NVIDIA allocation, residual-memory, cleanup and reset protocol written but not run; device exposure needs physical validation and independent review.",
+    "summary": "Research record of Phases 10 and 22: sessions get no accelerator (measured on Apple M4 and Linux CI); leftover GPU memory on an Apple M4 (none found); the NVIDIA protocol is written but not run; device exposure needs physical validation and independent review.",
     "links_to": [
+      "ADR-089 Accelerators Stay Out of Reach",
       "ADR-065 Accelerator Reporting Without Device Exposure",
       "ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation",
       "Isolation Tier Measurements",
@@ -5922,5 +5924,49 @@
       "T21"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-089 Accelerators Stay Out of Reach.md",
+    "title": "ADR-089 Accelerators Stay Out of Reach",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Roadmap Phase 22, research only. No tier gives a session an accelerator, and none is designed here. Three ways to give one were compared on published evidence: a device node, a forwarding driver such as gVisor's nvproxy, and a whole device passed to a microVM. The first two are ruled out, because the host's GPU driver stays within the workload's reach. The third is the only one worth validating, and this note says what it would have to show first. What was built: on macOS a request for an IOKit connection is refused before a driver of the host is asked, the microVM tier is pinned to no host device, and both are tested. Leftover GPU memory was measured on an Apple M4: none found, which proves nothing about isolation.",
+    "links_to": [
+      "ADR-065 Accelerator Reporting Without Device Exposure",
+      "Accelerator Isolation Research",
+      "ADR-084 What the Default Denial Does Not Cover on macOS",
+      "ADR-074 Hard Isolation Prototypes for gVisor and Firecracker",
+      "ADR-075 Jailed Firecracker on a Copied Workspace",
+      "Firecracker",
+      "gVisor",
+      "Seatbelt",
+      "I2 Fail-Closed Launch",
+      "Threat Model Non-Goals",
+      "Open Questions and Unverified Claims",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-089",
+      "Phase 22 accelerators",
+      "GPU isolation requirements",
+      "iokit-open-service"
+    ],
+    "sources": [
+      "https://arxiv.org/abs/2609.16546",
+      "https://gputhor.com/",
+      "https://gpubreach.ca/",
+      "https://gpuhammer.com/",
+      "https://arxiv.org/html/2507.08166v1",
+      "https://blog.trailofbits.com/2024/01/16/leftoverlocals-listening-to-llm-responses-through-leaked-gpu-local-memory/",
+      "https://kb.cert.org/vuls/id/446598",
+      "https://gvisor.dev/docs/user_guide/gpu/",
+      "https://docs.cloud.google.com/kubernetes-engine/docs/concepts/sandbox-pods",
+      "https://github.com/firecracker-microvm/firecracker/blob/main/docs/device-passthrough.md",
+      "https://docs.kernel.org/driver-api/vfio.html",
+      "https://docs.nvidia.com/datacenter/tesla/mig-user-guide/concepts.html",
+      "https://nvd.nist.gov/vuln/detail/CVE-2025-23266",
+      "https://nvd.nist.gov/vuln/detail/CVE-2024-0132"
+    ]
   }
 ]

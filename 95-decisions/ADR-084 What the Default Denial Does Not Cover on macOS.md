@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/isolation, invariant/i1, boundary/tb3]
 status: built
 confidence: high
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 summary: "On macOS `(deny default)` does not cover `process-info` or IOKit properties, and `(allow sysctl-read)` answered for every process. An agent in any macOS session could read the arguments and environment of the user's other processes, where tokens live. The profile now denies these by name, and a session may read only a list of kernel values that says nothing about other processes."
-related: ["[[I1 No Secrets in the Sandbox]]", "[[Seatbelt]]", "[[Sandbox Launcher]]", "[[ADR-016 macOS M0 Compatibility Exceptions]]", "[[ADR-041 Kernel Denials on the Audit Record]]", "[[MOC Decisions]]"]
+related: ["[[ADR-089 Accelerators Stay Out of Reach]]", "[[I1 No Secrets in the Sandbox]]", "[[Seatbelt]]", "[[Sandbox Launcher]]", "[[ADR-016 macOS M0 Compatibility Exceptions]]", "[[ADR-041 Kernel Denials on the Audit Record]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
 code: ["code/crates/launcher/src/backends/seatbelt/kernel_values.rs", "code/crates/launcher/src/backends/seatbelt/sbpl.rs", "code/tests/conformance/src/bin/conformance-probe/others.rs", "code/tests/conformance/tests/m19_others.rs"]
@@ -57,6 +57,7 @@ The cause: Seatbelt allows some operations unless a rule names them. `(deny defa
 ## Limits
 
 - **What else the default does not cover.** Operations were tried one by one; Apple documents none of this. The ones named here are those that were found. Another macOS version may add more.
+- **One more was found on 2026-12-26:** `iokit-open-service`. A refused session still reached the code of a driver. No connection was made. It is now named as well ([[ADR-089 Accelerators Stay Out of Reach]]).
 - **NVRAM.** With the rule, IOKit still answers a request for the properties of `IODeviceTree:/options`. They are readable by every program without privileges, and hold settings of the machine, not of the user.
 - **Notifications.** A session can post and hear Darwin notifications (`notify_post`), which carry a name and a number. Two sessions could signal each other with them. POSIX semaphores are the same kind of channel.
 - **Process ids** are not secret: the tools of a session may learn that an id exists from the answer to `getsid`.

@@ -69,7 +69,7 @@ These are proposals. None is approved for release, and each states what it depen
 | 17 | Continuous adversarial assurance: 24 h fuzzing, Chronos counterexamples, and CodeProof regression evidence. | P0 | Owner-authorized isolated compute |
 | 18 | Hard isolation backend: a research prototype comparing an established microVM with gVisor, behind `broker.exec/v1`, with no silent downgrade. | P0 | Linux KVM hosts |
 | 21 | Signing the execution evidence. The part that needs no signature is built (above); [ADR-087](../../95-decisions/ADR-087%20A%20Witness%20Knows%20Whose%20Log%20It%20Is.md) says what a signature would have to cover. | P1 | G-CRYPTO |
-| 22 | Accelerator isolation (research only). | P2 | Constellation; physical validation; independent review |
+| 22 | Accelerator isolation (research only). What needs no hardware is done: [ADR-089](../../95-decisions/ADR-089%20Accelerators%20Stay%20Out%20of%20Reach.md) says what is ruled out and what a design would have to show. No session gets a device. | P2 | A host with a discrete GPU; physical validation; independent review |
 | 23 | Enterprise release qualification. | P1 | The external review, signing and the owner |
 
 ## What remains open
