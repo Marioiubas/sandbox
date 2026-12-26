@@ -1114,3 +1114,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Not done:** anything on a discrete GPU. There is none here, and rented ones need the owner's authorization. Constellation is about Windows and splitting frames over two GPUs, its source is frozen, and it has nothing on isolation; only its PCI vocabulary is used, as before.
 - **Fuzzing hours.** Five of the 38 targets restart once this is merged: `fetch_url`, `jsonrpc`, `kernel_report` and `shim_spec` (`launcher`), and `vm_wire` (`microvm`).
 - **First CI run of PR 37:** the new Linux test passed on Ubuntu and failed on the gVisor prototype, which does not know `nodev`. Test repaired; the list of devices in gVisor's container description is pinned as well.
+
+### 2026-12-26: a test for outputs that are read while a revocation's file is slow
+
+- **Why.** Chronos's campaign found that at `4ede5de` the outputs of a revoked attempt were read on until the revocation's file was there. The repair of T20 ended that too, but no test looked at it. Nor did one revoke by capability while outputs were read. Proposed and written by the AI agent that keeps Chronos, on the owner's word.
+- **Added:** `server::agreement_tests::unread::a_revocation_on_record_ends_the_reading_of_outputs_before_its_file_is_there`. No code of the broker changed.
+- **Checked** on Linux in a container, as root: the library tests of `brokerd` three times (212 passed each time), and the new test 33 times, 30 of them with six at once. It fails when running sessions are told only after the file, for a revocation and for a capability. macOS and the other crates were left to CI.
+- **Fuzzing hours.** Hours are tied to the source folder of a crate, and this test is in one. So `fetch_url`, `jsonrpc` and `kernel_report` (`brokerd`) restart, by `hours.py`, though what they exercise is unchanged. The last nightly run was before PR 33 and 36 changed the same folder, so nothing that counts today is lost if this is merged before the next one.
+- **Invariants touched:** none.
+- **Notes updated:** [[ADR-088 In Force from the Row On]].
+- **Not reviewed** by anyone but its author.
