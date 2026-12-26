@@ -1115,6 +1115,16 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Fuzzing hours.** Five of the 38 targets restart once this is merged: `fetch_url`, `jsonrpc`, `kernel_report` and `shim_spec` (`launcher`), and `vm_wire` (`microvm`).
 - **First CI run of PR 37:** the new Linux test passed on Ubuntu and failed on the gVisor prototype, which does not know `nodev`. Test repaired; the list of devices in gVisor's container description is pinned as well.
 
+### 2026-12-26: a test for outputs that are read while a revocation's file is slow
+
+- **Why.** Chronos's campaign found that at `4ede5de` the outputs of a revoked attempt were read on until the revocation's file was there. The repair of T20 ended that too, but no test looked at it. Nor did one revoke by capability while outputs were read. Proposed and written by the AI agent that keeps Chronos, on the owner's word.
+- **Added:** `server::agreement_tests::unread::a_revocation_on_record_ends_the_reading_of_outputs_before_its_file_is_there`. No code of the broker changed.
+- **Checked** on Linux in a container, as root: the library tests of `brokerd` three times (212 passed each time), and the new test 33 times, 30 of them with six at once. It fails when running sessions are told only after the file, for a revocation and for a capability. macOS and the other crates were left to CI.
+- **Fuzzing hours.** Hours are tied to the source folder of a crate, and this test is in one. So `fetch_url`, `jsonrpc` and `kernel_report` (`brokerd`) restart, by `hours.py`, though what they exercise is unchanged. The last nightly run was before PR 33 and 36 changed the same folder, so nothing that counts today is lost if this is merged before the next one.
+- **Invariants touched:** none.
+- **Notes updated:** [[ADR-088 In Force from the Row On]].
+- **Not reviewed** by anyone but its author.
+
 ### 2026-12-26: Chronos's harness for leases, fences and revocations
 
 - **Goal.** A tool that repeats Chronos's findings T1 to T6, T19 and T20 on the real `broker` and `brokerd`, so that they no longer rest on trials by hand. Built by the AI agent that keeps Chronos, on the owner's word.
@@ -1124,4 +1134,4 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Invariants touched:** none.
 - **Notes updated:** [[Chronos Lifecycle Model]]. No ADR.
 - **A campaign beside it:** `code/tests/chronos-campaign/` has 46 scenarios that nobody had tried. Chronos committed its predictions before any of them ran here. They run ten times each when the label `chronos-campaign` is put on the pull request. That happened once: 1,320 runs, and all agree with the predictions. Three failures that only Chronos's model had shown came true at the older commits: success after a capability was revoked, in two ways, at `b5bd38c`, and outputs read on after a revocation at `4ede5de`. None of them is left at `169912a`. No new fault was found. The harness also names the daemon's digest in a field that Chronos reads.
-- **Next.** The CI of draft PR 34. The owner decides about the merge.
+- **Next.** The owner has agreed to the merge of PR 34 once its CI is green with PR 39 merged in.
