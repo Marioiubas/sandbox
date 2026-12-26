@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/isolation, topic/accelerators, invaria
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-26
 summary: "Roadmap Phase 10 (Constellation research). broker capabilities reports a broker.accelerators/v1 block (feature accelerators/v1): the host's GPUs and accelerators, read on the host with PCI identity fields that match Constellation's observed-manifest vocabulary, and per tier an exposure that is always 'none'. No tier gives a session a device, and requests with gpus > 0 stay refused. This was measured, not assumed. On an Apple M4, Metal finds the GPU on the host and none in a session, because Seatbelt never allows iokit-open. On Linux the session's /dev has no accelerator node. An NVIDIA measurement protocol (allocation visibility, residual memory, cleanup after SIGKILL, reset reporting) is written but not run: no such hardware is available here. No GPU sharing, device isolation or confidential execution is claimed."
-related: ["[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-056 Aggregate Session Limits via Delegated cgroup v2]]", "[[Accelerator Isolation Research]]", "[[Isolation Tier Measurements]]", "[[I2 Fail-Closed Launch]]", "[[Threat Model Non-Goals]]", "[[M4 Release-Gate Evidence Matrix]]", "[[MOC Decisions]]"]
+related: ["[[ADR-089 Accelerators Stay Out of Reach]]", "[[ADR-062 Exact Isolation Tiers and the Hard-Tier Investigation]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-056 Aggregate Session Limits via Delegated cgroup v2]]", "[[Accelerator Isolation Research]]", "[[Isolation Tier Measurements]]", "[[I2 Fail-Closed Launch]]", "[[Threat Model Non-Goals]]", "[[M4 Release-Gate Evidence Matrix]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by:
 ---
@@ -100,3 +100,4 @@ Constellation (`Marioiubas/constellation-phase0`, source frozen) identifies adap
   - **Docs:** `code/eval/accelerators/README.md`, the execution-v1 README section "Accelerators", `code/docs/PLATFORM_GUARANTEES.md`, `code/docs/SANDBOX_MASTER_ROADMAP.md` and `code/docs/NOETFORM_BOUNDARY_ARCHITECTURE.md`.
 - 2026-12-20: CI run 50638470250 (PR 11) passed. `m10_accelerators`: `a_session_finds_no_gpu` passed on macOS 15 and 26; `a_session_has_no_accelerator_device_nodes` passed on Ubuntu 22.04 and 24.04; `capabilities_report_no_exposure_for_any_tier` passed on all four. The hosted runners have no discrete GPU, so the Linux result shows the mechanism, not behaviour on a GPU host.
 - 2026-12-20: merged into main (PRs #5–#11 merged in stack order at the owner's request); status set to built.
+- 2026-12-26: Phase 22 ([[ADR-089 Accelerators Stay Out of Reach]]) found that the Metal test alone does not show that the GPU driver is closed, and added one that asks the drivers themselves. What this ADR decided is unchanged.

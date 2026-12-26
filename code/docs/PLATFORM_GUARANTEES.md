@@ -32,7 +32,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Whole-session memory, process and CPU limits | no (refused) | yes, with delegated cgroup v2 (ADR-056) | `m5_aggregate` |
 | Processes are ended at teardown, including those that leave the group | yes, by Seatbelt profile (ADR-049) | yes, by PID namespace | `m4_teardown`, `m8_lifecycle`, `m8_launch_crash` |
 | Refused kernel operations are recorded | partly (rate-limited reports) | seccomp refusals yes; Landlock no | `m4_kernel_denials` |
-| No accelerator reachable from a session | yes: Metal finds no device | yes: no device node in `/dev` | `m10_accelerators` |
+| No accelerator reachable from a session | yes: Metal finds no device; no driver or service of the GPU, the Neural Engine or the video units answers | yes: no device node in `/dev`, and none works elsewhere | `m10_accelerators`, `m22_accelerators` |
 | Managed governance (root-owned `governance.json`) only narrows; untrusted governance refuses every session (ADR-066) | yes | yes | `m11_governance` |
 | A fleet revocation list (root-owned `revocations.json`) ends the running sessions it names and refuses them; an unusable or older list refuses every start (ADR-086) | yes | yes | `m20_fleet` |
 
@@ -41,6 +41,8 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 - **No tier gives a session a GPU or other accelerator.**
   - `broker capabilities` lists the host's devices and reports `exposure: none` for each tier (ADR-065).
   - A request with `limits.gpus > 0` is refused.
+  - On macOS a session cannot even ask a driver of the host for a connection (ADR-089).
+  - The microVM prototype passes no host device, although Firecracker can since v1.19.0.
 - **On Linux a session can read the host's PCI device list in `/sys`.** That is device metadata, not access.
 - **What the broker does not claim:**
   - secure GPU sharing;
@@ -48,7 +50,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
   - confidential execution;
   - cross-device memory isolation.
 
-  Any of those needs physical validation on real hardware and an independent review first. The measurement protocol is in [`eval/accelerators/`](../eval/accelerators/README.md). It has not been run on a discrete GPU.
+  Any of those needs physical validation on real hardware and an independent review first. The measurement protocol is in [`eval/accelerators/`](../eval/accelerators/README.md). It has not been run on a discrete GPU. What a design would have to show first is in [ADR-089](../../95-decisions/ADR-089%20Accelerators%20Stay%20Out%20of%20Reach.md).
 
 ## Never claimed, on any platform
 
