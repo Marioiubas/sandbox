@@ -6,6 +6,8 @@
 //!   asked: the refusal is the sandbox's, not theirs.
 //! - Linux: no device node anywhere, not only in `/dev`: every other mount
 //!   it can reach is `nodev`, so a node on a disk does not open a device.
+//!   gVisor does not know `nodev`. There a node opens only what the Sentry
+//!   itself implements, so the test asks which nodes there are.
 //!
 //! What this does not show, and ADR-089 does not claim: anything about how
 //! an accelerator keeps its users apart. No session is given one.
@@ -79,22 +81,36 @@ fn no_mount_of_a_session_opens_a_device_node() {
     let host = String::from_utf8(out.unwrap().stdout).unwrap();
     assert!(host.lines().any(|l| l == "0 /dev"), "the control shows nothing: {host}");
 
-    let r = h.sh("python3 -I nodev.py && echo --- && ls -A /dev");
+    let r = h.sh("python3 -I nodev.py && echo --- && ls -A /dev && echo --- && find /dev -type c -o -type b");
     assert_eq!(r.code, 0, "{r:?}");
-    let (mounts, dev) = r.stdout.split_once("---").unwrap();
-    println!("session mounts:\n{mounts}session /dev:{}", dev.replace('\n', " "));
-    for point in ["/", ".", "/tmp"] {
-        assert!(mounts.lines().any(|l| l == format!("1 {point}")), "device nodes work on {point}: {mounts}");
+    let parts: Vec<&str> = r.stdout.split("---\n").collect();
+    let [mounts, dev, nodes] = parts[..] else { panic!("{r:?}") };
+    println!("session mounts:\n{mounts}session /dev: {}\nnodes: {}", dev.replace('\n', " "), nodes.replace('\n', " "));
+    let gvisor = conformance::tier() == "container";
+    if gvisor {
+        // Asked for on /tmp, and not reported. Once it is, ask here as well.
+        assert!(mounts.lines().any(|l| l == "0 /tmp"), "gVisor reports nodev now: {mounts}");
+    } else {
+        for point in ["/", ".", "/tmp"] {
+            assert!(mounts.lines().any(|l| l == format!("1 {point}")), "device nodes work on {point}: {mounts}");
+        }
+        for l in mounts.lines().filter(|l| l.starts_with("0 ")) {
+            // bubblewrap's own few nodes are mounts of their own.
+            assert!(l.starts_with("0 /dev/"), "device nodes work on a mount of a session: {l}");
+        }
     }
-    for l in mounts.lines().filter(|l| l.starts_with("0 ")) {
-        // bubblewrap's own few nodes are mounts of their own.
-        assert!(l.starts_with("0 /dev/"), "device nodes work on a mount of a session: {l}");
+    let mut files = vec!["null", "zero", "full", "random", "urandom", "tty", "console", "ptmx"];
+    let mut other = vec!["pts", "shm", "fd", "stdin", "stdout", "stderr", "core"];
+    if gvisor {
+        // Its own FUSE and TUN, not the host's; `char` holds links by number.
+        files.extend(["fuse", "net/tun"]);
+        other.extend(["char", "net"]);
     }
-    let own = [
-        "null", "zero", "full", "random", "urandom", "tty", "console", "ptmx", "pts", "shm", "fd", "stdin", "stdout",
-        "stderr", "core",
-    ];
     for n in dev.split_whitespace() {
-        assert!(own.contains(&n), "a node that is not bubblewrap's own: /dev/{n}");
+        assert!(files.contains(&n) || other.contains(&n), "not the sandbox's own: /dev/{n}");
+    }
+    assert!(nodes.contains("/dev/null"), "no node was found at all: {nodes}");
+    for n in nodes.split_whitespace().map(|n| n.trim_start_matches("/dev/")) {
+        assert!(files.contains(&n) || n.starts_with("pts/"), "a device node that is not the sandbox's own: /dev/{n}");
     }
 }

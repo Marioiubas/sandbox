@@ -114,7 +114,7 @@ See `sources:` in the frontmatter; every URL is cited inline above.
   - **Parent death.** `runsc run` does not die with its parent, although its children die with it. A supervisor must set the parent-death signal itself.
   - **Signals.** Attached `runsc run` does not forward signals; a SIGTERM to it ends the guest at once. `runsc kill` reaches the guest's init, rootless too (about 70 ms on a busy host).
 
-- 2026-12-26: **GPUs.** `--nvproxy` stays off: it hands calls on to the host's NVIDIA driver, and the exact arguments are pinned by `the_boundary_flags_are_constant`. Why it is ruled out: [[ADR-089 Accelerators Stay Out of Reach]].
+- 2026-12-26: **GPUs.** `--nvproxy` stays off: it hands calls on to the host's NVIDIA driver, and the exact arguments are pinned by `the_boundary_flags_are_constant`. A device listed in the container's description would need no flag, so that list is pinned too (`no_host_device_is_named_to_the_guest`). gVisor ignores `nodev`: a device node opens only if gVisor implements the device itself. Why it is ruled out: [[ADR-089 Accelerators Stay Out of Reach]].
 
 ## Build log
 
