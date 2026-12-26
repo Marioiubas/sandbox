@@ -21,7 +21,7 @@ code: ["code/crates/brokerd/src/fence.rs", "code/crates/brokerd/src/enforcer.rs"
 
 ## Status
 
-Built. Published as a draft pull request; the owner decides about the merge. AI agents wrote and reviewed it, and the review by the Chronos session was made by an AI agent too. No person has reviewed it.
+Built; merged with PR 33 (`1252ed7`, 2026-12-26) on the owner's word. AI agents wrote and reviewed it, and the review by the Chronos session was made by an AI agent too. No person has reviewed it.
 
 ## Context
 
@@ -100,6 +100,7 @@ In one existing test, what was there was changed: `revocation::tests::a_watch_ta
 - 2026-12-26: a third AI review, only of what changed after `e0d1d84`, found no fault. Its two small suggestions (a `must_use` mark, a comment on the order of locks) and one outdated sentence here are done.
 - 2026-12-26: checked again on macOS 26.5.2, with `main` at `5db559e` merged in: 80 test binaries, 838 passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean. Four more deliberate breaks, all noticed. After that only the mark, the comment and notes changed, and the library tests of `brokerd` were repeated (210 passed). The Linux code was type-checked, not run here. KVM, gVisor and cvc5 were not run.
 - 2026-12-26: the first CI run passed on Ubuntu 22.04 and 24.04. On macOS 15 and 26 the same new test failed, and nothing else: `m17_over::an_attempt_refused_for_want_of_its_ready_row_leaves_no_server`. The fault was in the test: it assumed that a row waits 5 s for the log, and on a slow machine it waits several times as long, so the test never found the moment it needs. Slowed down on purpose, the old test fails here in the same way. The new one measures that time and passed 9 of 9 runs, six of them slowed down, and it still notices the fault it is for. `brokerd` was not changed.
+- 2026-12-26: merged (PR 33, `1252ed7`) on the owner's word, with CI green on macOS and Linux at `eb70709`.
 - 2026-12-26: running sessions are told of a revocation once, no longer a second time after its file is there. The owner agreed to this and to the change of the one test that asked for it.
   - Nobody needs the second time. Every attempt begins to watch first and looks at the record next, where the revocation is from its row on. An MCP server's session follows the session it serves. Capabilities were told once already.
   - What it did: an attempt that came in while the file was written, and was admitted because the revocation had run out, was ended for it all the same. That no longer happens. A revocation that still lasts refuses that attempt, as before.
