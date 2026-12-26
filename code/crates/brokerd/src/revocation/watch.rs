@@ -87,8 +87,9 @@ fn log() -> MutexGuard<'static, Log> {
     LOG.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// A revocation is in force, or could not be recorded: called before
-/// [`super::revoking`] is released, and perhaps once more later.
+/// A revocation is in force, or could not be recorded: called once, before
+/// [`super::revoking`] is released. Who begins to watch after that finds it
+/// on the record, where admission looks next (ADR-088).
 pub(crate) fn note(dirs: &BrokerDirs, made: Made) {
     log().add(&dirs.state_dir, made);
 }
@@ -116,8 +117,8 @@ impl Watch {
 
     /// Whether a revocation counts for what began when this watch did. If that
     /// was before it was asked for, always. What began later counts by the
-    /// clock, as at admission: its row or its file may have taken so long that
-    /// it had run out by then (ADR-088).
+    /// clock, as at admission: its row may have taken so long that it had run
+    /// out by then (ADR-088).
     fn within(&self, t: &Term) -> bool {
         self.began.0 <= t.asked || self.began.1 < t.not_after
     }
@@ -169,6 +170,63 @@ impl Drop for Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::revocation::{BEFORE_FILE, BETWEEN_ROW_AND_FILE, is_revoked, revoke};
+
+    const JOB: Subject = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
+
+    type Hook = std::thread::LocalKey<std::cell::Cell<Option<Box<dyn FnOnce()>>>>;
+
+    fn until(at: i64) {
+        while crate::exec::now() < at {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// Revokes the job for a while. At `hook` the job comes in, `late` if only
+    /// once that has run out, and it is admitted when it has. Returns whether
+    /// its watch says that it was revoked.
+    fn ended(hook: &'static Hook, late: bool) -> bool {
+        // On a slow machine it may have run out before the job comes in.
+        let tries = [2, 4, 8, 16, 32].into_iter().find_map(|secs| ended_within(hook, late, secs));
+        tries.expect("the job came in too late every time")
+    }
+
+    fn ended_within(hook: &'static Hook, late: bool, secs: i64) -> Option<bool> {
+        let d = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(&d.path().canonicalize().unwrap());
+        dirs.ensure().unwrap();
+        let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
+        let _runs = watch(&dirs); // Nothing is kept while nobody watches.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (d2, now) = (dirs.clone(), crate::exec::now());
+        hook.set(Some(Box::new(move || {
+            if late {
+                until(now + secs);
+            }
+            let w = watch(&d2);
+            let in_time = late || w.began.1 < now + secs;
+            until(now + secs);
+            assert!(!is_revoked(&d2, &JOB, crate::exec::now()), "it has run out");
+            tx.send(in_time.then_some(w)).unwrap();
+        })));
+        let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
+        revoke(&dirs, &rec, scope, None, "local:u", secs, now).unwrap();
+        rx.try_recv().unwrap().map(|w| w.saw(&JOB, &[]))
+    }
+
+    /// It is told once, when it comes into force. One that comes in while the
+    /// file is written, and is admitted because it has run out, is not ended
+    /// for it afterwards.
+    #[test]
+    fn what_admission_let_in_is_not_ended_once_the_file_is_there() {
+        assert!(!ended(&BEFORE_FILE, false));
+    }
+
+    /// Its row may take longer than it lasts.
+    #[test]
+    fn a_revocation_that_ran_out_before_its_row_was_there_ends_nobody_later() {
+        assert!(!ended(&BETWEEN_ROW_AND_FILE, true));
+    }
 
     /// A host that is never idle keeps no more than its oldest watch needs.
     #[test]
