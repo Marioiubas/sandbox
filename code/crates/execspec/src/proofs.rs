@@ -210,14 +210,23 @@ impl Consistency {
         parse(bytes, CONSISTENCY_VERSION)
     }
 
-    /// Check that the new head extends the old one.
-    pub fn verify(&self) -> Result<(), Invalid> {
+    /// Whether it is a proof at all, right or wrong.
+    pub fn check(&self) -> Result<(), Invalid> {
+        self.parts().map(|_| ())
+    }
+
+    fn parts(&self) -> Result<(Hash, Hash, Vec<Hash>), Invalid> {
         if self.version != CONSISTENCY_VERSION {
             return Err(Invalid::new(format!("version must be {CONSISTENCY_VERSION}")));
         }
         need(&self.genesis, "genesis")?;
-        let (r1, r2) = (need(&self.old_root, "old_root")?, need(&self.new_root, "new_root")?);
-        if !merkle::verify_consistency(self.old_size, self.new_size, &r1, &r2, &path(&self.path)?) {
+        Ok((need(&self.old_root, "old_root")?, need(&self.new_root, "new_root")?, path(&self.path)?))
+    }
+
+    /// Check that the new head extends the old one.
+    pub fn verify(&self) -> Result<(), Invalid> {
+        let (r1, r2, path) = self.parts()?;
+        if !merkle::verify_consistency(self.old_size, self.new_size, &r1, &r2, &path) {
             return Err(Invalid::new(format!(
                 "the tree of size {} does not extend the tree of size {}",
                 self.new_size, self.old_size

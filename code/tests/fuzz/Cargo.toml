@@ -270,6 +270,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "witness_log"
+path = "fuzz_targets/witness_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "audit_proofs"
 path = "fuzz_targets/audit_proofs.rs"
 test = false

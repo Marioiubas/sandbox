@@ -3905,6 +3905,7 @@
       "ADR-083 What Runs Is What the Request Names",
       "ADR-085 Tenants on One Host",
       "ADR-086 Fleet Revocation and Editions of Managed Files",
+      "ADR-087 A Witness Knows Whose Log It Is",
       "ADR-088 In Force from the Row On"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
@@ -5866,6 +5867,33 @@
       "broker.revocations/v1",
       "fleet_revocations/v1",
       "revocations.json"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-087 A Witness Knows Whose Log It Is.md",
+    "title": "ADR-087 A Witness Knows Whose Log It Is",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "broker witness runs on another machine and follows the audit logs of the hosts its operator enrols. It asks a host over a channel the operator trusts, such as ssh, for its log's tree head and a proof that the log only grew, and keeps both the answer and the time by its own clock. A log that was replaced, shortened or rewritten contradicts what was witnessed; that is remembered for good, and receipts from that host are then refused. broker receipt verify --witnessed --host checks a receipt against this and says whose log has it and since when. Nothing is signed: what a signature has to cover is written down for the G-CRYPTO decision.",
+    "links_to": [
+      "ADR-064 Execution Receipts and Witnessed Audit Checkpoints",
+      "ADR-067 Merkle Proofs over the Audit Log",
+      "ADR-060 Execution Evidence and Training Workloads",
+      "ADR-086 Fleet Revocation and Editions of Managed Files",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "Audit Recorder and Event Schema",
+      "Open Questions and Unverified Claims",
+      "Threat Model Non-Goals",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-087",
+      "Phase 21 execution evidence",
+      "broker witness",
+      "broker.witness/v1",
+      "witness file"
     ],
     "sources": []
   },

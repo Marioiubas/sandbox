@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/audit, topic/evidence, invariant/i9, m
 status: built
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-25
 summary: "Roadmap Phase 12. An RFC 9162 Merkle tree over the audit log's chain hashes (leaf i = row i+1), computed from the log, with no change to its format. broker audit tree-head prints broker.tree-head/v1 for a witness. broker receipt prove writes broker.inclusion/v1: the receipt's session start and stop rows with their audit paths, so a verifier holding a witnessed head checks the receipt without the host's log. broker audit consistency and verify-consistency (broker.consistency/v1) let a witness accept a newer head only if the log was appended to, refusing rewrites, rollbacks and forks. Feature audit_proofs/v1. Hashes only: nothing is signed (G-CRYPTO)."
 related: ["[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[ADR-061 Console Interfaces for IntelligenceOS]]", "[[ADR-053 Evidence Export for Product Consoles]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Audit Recorder and Event Schema]]", "[[MOC Decisions]]"]
 sources: []
@@ -135,3 +135,4 @@ None is weakened.
   - **Also:** `AuditCmd` moved to `subcmd.rs` so `main.rs` stays under 500 lines.
   - **Local results (macOS 26):** `m12_proofs` 3/3; fuzz smoke of `audit_proofs` clean (3,411,777 runs in 61 s).
 - 2026-12-21: merged into main at the owner's request (PR #14, merge commit `f0c7a04`); CI green on macOS 15/26 and Ubuntu 22.04/24.04, fuzz-smoke included. Status set to built.
+- 2026-12-25: `broker witness` does the steps of "A witness that only appends" and remembers a contradiction ([[ADR-087 A Witness Knows Whose Log It Is]]).

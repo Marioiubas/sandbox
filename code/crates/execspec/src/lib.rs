@@ -30,6 +30,7 @@ pub mod merkle;
 pub mod proofs;
 pub mod receipt;
 pub mod tiers;
+pub mod witness;
 pub mod workspace_copy;
 pub use limits::{Cancellation, Enforcement, LimitSupport, Limits, ResourceUsage};
 mod validate;

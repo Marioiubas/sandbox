@@ -42,6 +42,7 @@ How Sandbox (`broker` and `brokerd`) sits between workloads and everything else,
 | Console | `broker.events/v1`, approvals, scoped revocation | IntelligenceOS | [console-v1](contracts/console-v1/) |
 | Evidence | `broker.evidence/v1`, `exec-evidence` digest | consoles, verifiers | execution-v1 |
 | Receipts and checkpoints | `broker.receipt/v1`, `broker.checkpoint/v1`; Merkle `broker.tree-head/v1`, `broker.inclusion/v1`, `broker.consistency/v1` (ADR-067); all unauthenticated | verifiers, witnesses | [receipt-v1](contracts/receipt-v1/README.md) |
+| Witness | `broker.witness/v1` (ADR-087); unsigned | A machine the hosts cannot write to; it asks each host for its tree head over a channel its operator chose | [witness-v1](contracts/witness-v1/README.md) |
 | Accelerator report | `broker.accelerators/v1` (inventory; exposure `none`) | schedulers placing GPU work elsewhere | execution-v1 |
 
 **Rules every contract follows:**

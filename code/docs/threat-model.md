@@ -133,6 +133,7 @@ ADR-064):
   `audit verify` still passes. Only a checkpoint kept off the host
   (`broker audit checkpoint`, checked with `audit verify --witness`) exposes
   that. A rewrite after the last checkpoint goes unseen until the next one.
+  `broker witness` on another machine keeps such a record for each host (ADR-087).
 - **Nothing is signed yet.** Execution evidence digests, receipts and
   checkpoints carry no signature until the signature scheme, key custody and
   trust anchors (G-CRYPTO) are decided. A receipt shows that an outcome is

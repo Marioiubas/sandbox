@@ -102,7 +102,7 @@ The heads and proofs are unsigned, like everything here.
 
 ## Limits
 
-- **No authenticity before G-CRYPTO.** A witness proves what the host showed it, over whatever channel it used. It does not prove who the host was.
+- **No authenticity before G-CRYPTO.** A witness knows what the host showed it, over whatever channel it used. `broker witness` ([witness-v1](../witness-v1/README.md), ADR-087) keeps that per host, and `receipt verify --witnessed --host` checks a receipt against it. That convinces whoever trusts the witness, and nobody else.
 - **Without a witnessed tree head, verifying an anchor needs the log.** A verifier holding a witnessed `broker.tree-head/v1` can check a receipt with a `broker.inclusion/v1` proof and nothing else (ADR-067). A verifier with neither the log nor a head can check only the receipt's internal consistency.
 - **Coverage is limited to what was witnessed.** A rewrite after the last witnessed checkpoint is not detected until the next one. Witness often.
 - **Content is bound at the time it was hashed.** Output files the workload may write can change after they were hashed. The receipt binds their hashes, not the files.
@@ -116,7 +116,7 @@ These are open. Nothing below is decided by Sandbox.
 
 1. Which signature scheme signs a receipt and a checkpoint? Would a detached signature over the canonical bytes of the receipt digest, placed in `authentication`, fit the scheme?
 2. Who holds the key: AegisQ, a KMS, or a per-host key enrolled with one of them? How are trust anchors distributed to verifiers (CodeProof, IntelligenceOS, schedulers)?
-3. Should a checkpoint be countersigned by its witness? If so, does the same scheme apply?
+3. Should the witness sign the tree heads it accepts, and nothing else be signed? ADR-087 proposes this: one key that no host has, and receipts tied to a signed head by an inclusion proof.
 4. Are the domains `exec-receipt` and the reserved extension list acceptable under `noetform.digest/v1`, or does the digest scheme need its own review first?
 
 **For CodeProof (a verifier):**

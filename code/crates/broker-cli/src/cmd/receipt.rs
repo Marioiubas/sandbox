@@ -12,6 +12,7 @@
 //! is signed: authenticity waits for G-CRYPTO, and the output says so.
 
 use super::ctl;
+use super::term::one_line;
 use audit::{ChainHash, Cursor, EventKind, SessionId, SqliteRecorder};
 use execspec::ExecutionResult;
 use execspec::receipt::{Anchor, Authentication, CHECKPOINT_VERSION, Checkpoint, RECEIPT_VERSION, Receipt};
@@ -34,11 +35,17 @@ pub enum ReceiptCmd {
         #[arg(long)]
         audit: Option<PathBuf>,
         /// Check without the log: a `broker receipt prove` file (ADR-067).
-        #[arg(long, requires = "tree_heads", conflicts_with_all = ["witness", "audit"])]
+        #[arg(long, requires = "heads", conflicts_with_all = ["witness", "audit"])]
         proof: Option<PathBuf>,
         /// Tree heads kept off the host (`broker audit tree-head` lines).
-        #[arg(long, requires = "proof")]
+        #[arg(long, requires = "proof", group = "heads", conflicts_with_all = ["witness", "audit", "host"])]
         tree_heads: Option<PathBuf>,
+        /// What this machine witnessed (the `--dir` of `broker witness`,
+        /// ADR-087); then `--host` says whose log it must be in.
+        #[arg(long, requires_all = ["proof", "host"], group = "heads", conflicts_with_all = ["witness", "audit"])]
+        witnessed: Option<PathBuf>,
+        #[arg(long, requires = "witnessed", conflicts_with_all = ["witness", "audit"])]
+        host: Option<String>,
     },
     /// Prove a receipt's session rows against a tree head (ADR-067), for a
     /// verifier who holds the head but not the log.
@@ -52,12 +59,34 @@ pub enum ReceiptCmd {
 
 pub fn run(cmd: ReceiptCmd) -> i32 {
     match cmd {
-        ReceiptCmd::Verify { file, challenge, proof: Some(p), tree_heads: Some(t), .. } => {
-            verify_proved(file, challenge, p, t)
+        // Every combination is named here: whoever asks for a check gets it
+        // or a refusal, whatever the argument parser lets through.
+        ReceiptCmd::Verify { file, challenge, witness, audit, proof, tree_heads, witnessed, host } => {
+            let log = witness.is_some() || audit.is_some();
+            let heads = match (tree_heads, witnessed, host) {
+                (Some(t), None, None) => Heads::File(t),
+                (None, Some(dir), Some(host)) => Heads::Of { dir, host },
+                (None, None, None) if proof.is_none() => return verify(file, challenge, witness, audit),
+                _ => return unclear(),
+            };
+            match proof {
+                Some(p) if !log => verify_proved(&file, challenge.as_deref(), &p, heads),
+                _ => unclear(),
+            }
         }
-        ReceiptCmd::Verify { file, challenge, witness, audit, .. } => verify(file, challenge, witness, audit),
         ReceiptCmd::Prove { file, size } => super::proofs::prove(file, size, None),
     }
+}
+
+/// Where the witnessed tree heads are.
+enum Heads {
+    File(PathBuf),
+    Of { dir: PathBuf, host: String },
+}
+
+fn unclear() -> i32 {
+    println!("receipt REJECTED: give --proof with either --tree-heads, or --witnessed and --host; or none of these");
+    1
 }
 
 const NOTE: &str = "unauthenticated: binding and anchor only; signing waits for G-CRYPTO";
@@ -212,7 +241,7 @@ pub fn verify(file: PathBuf, challenge: Option<String>, witness: Option<PathBuf>
     };
     match run() {
         Ok((r, covered)) => {
-            summary(&r);
+            println!("{}", summary(&r));
             match covered {
                 Some(s) => println!("witnessed: a checkpoint at seq {s} covers the anchor"),
                 None => println!("not witnessed: no checkpoint at or after the anchor"),
@@ -224,30 +253,61 @@ pub fn verify(file: PathBuf, challenge: Option<String>, witness: Option<PathBuf>
             0
         }
         Err(e) => {
-            println!("receipt REJECTED: {e:#}");
+            println!("{}", one_line(&format!("receipt REJECTED: {e:#}")));
             1
         }
     }
 }
 
-fn summary(r: &Receipt) {
-    println!(
-        "receipt OK: {} {} attempt {} is {} in session {}, anchored at seq {}",
-        r.result.workspace_id,
-        r.result.workload_id,
-        r.result.attempt_id,
-        r.result.state.as_str(),
-        r.result.session_id.as_deref().unwrap_or_default(),
-        r.anchor.seq
-    );
+fn summary(r: &Receipt) -> String {
+    let res = &r.result;
+    let names = [&res.workspace_id, &res.workload_id, &res.attempt_id].map(String::as_str);
+    summary_line(names, res.session_id.as_deref().unwrap_or_default(), res.state.as_str(), r.anchor.seq)
 }
 
-/// `broker receipt verify --proof --tree-heads`: without the log.
-fn verify_proved(file: PathBuf, challenge: Option<String>, proof: PathBuf, heads: PathBuf) -> i32 {
-    match super::proofs::verify_offline(&file, challenge.as_deref(), &proof, &heads) {
-        Ok((r, head)) => {
-            summary(&r);
-            println!("witnessed: the anchor is in the witnessed tree of size {} (checked without the log)", head.size);
+/// The names in it are the host's words.
+fn summary_line([workspace, workload, attempt]: [&str; 3], session: &str, state: &str, seq: i64) -> String {
+    one_line(&format!(
+        "receipt OK: {workspace} {workload} attempt {attempt} is {state} in session {session}, anchored at seq {seq}"
+    ))
+}
+
+/// In the log this machine knows as `host`'s, and that log never
+/// contradicted itself: when the anchor was seen there, in words.
+fn seen_on(dir: &Path, host: &str, file: &Path, challenge: Option<&str>, proof: &Path) -> anyhow::Result<Seen> {
+    use super::witness::{load, when};
+    let w = load(dir, host)?;
+    if let Some((c, at)) = w.contradiction() {
+        anyhow::bail!("{host} contradicted what was witnessed: {} (seen {})", c.says(), when(at));
+    }
+    let (r, size) = super::proofs::verify_offline(file, challenge, proof, |p| {
+        anyhow::ensure!(w.has(&p.genesis, p.size, &p.root), "no tree head of size {} was witnessed on {host}", p.size);
+        Ok(())
+    })?;
+    let seen = w.window(u64::try_from(r.anchor.seq)?).ok_or_else(|| anyhow::anyhow!("nobody saw the anchor"))?;
+    let before = seen.not_shown_at.map(|t| format!("; the log it showed at {} did not", when(t))).unwrap_or_default();
+    let says = format!("{host} showed a log with the anchor by {}{before} (this machine's clock)", when(seen.shown_at));
+    Ok((r, size, says))
+}
+
+type Seen = (Receipt, u64, String);
+
+/// `broker receipt verify --proof`: without the log.
+fn verify_proved(file: &Path, challenge: Option<&str>, proof: &Path, heads: Heads) -> i32 {
+    let checked = match heads {
+        Heads::Of { dir, host } => seen_on(&dir, &host, file, challenge, proof),
+        Heads::File(heads) => {
+            super::proofs::verify_offline(file, challenge, proof, |p| super::proofs::in_heads(&heads, p))
+                .map(|(r, size)| (r, size, String::new()))
+        }
+    };
+    match checked {
+        Ok((r, size, seen)) => {
+            println!("{}", summary(&r));
+            println!("witnessed: the anchor is in the witnessed tree of size {size} (checked without the log)");
+            if !seen.is_empty() {
+                println!("{seen}");
+            }
             if r.challenge.is_none() {
                 println!("no challenge: this receipt is not bound to any one verifier's request");
             }
@@ -255,7 +315,7 @@ fn verify_proved(file: PathBuf, challenge: Option<String>, proof: PathBuf, heads
             0
         }
         Err(e) => {
-            println!("receipt REJECTED: {e:#}");
+            println!("{}", one_line(&format!("receipt REJECTED: {e:#}")));
             1
         }
     }
@@ -303,5 +363,18 @@ pub fn verify_witness(witness: PathBuf, audit: Option<PathBuf>) -> i32 {
             println!("audit chain does NOT match the witness: {e:#}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host can record a session under any name and make a receipt of it.
+    #[test]
+    fn the_names_in_a_receipt_cannot_write_lines_of_their_own() {
+        let names = ["w", "l", "a\u{1b}[2K\nsigned by \u{202e}x"];
+        let s = summary_line(names, "s\u{9b}1", "succeeded", 7);
+        assert!(s.contains("signed by") && !s.contains(|c: char| c.is_control() || c == '\u{202e}'), "{s:?}");
     }
 }
