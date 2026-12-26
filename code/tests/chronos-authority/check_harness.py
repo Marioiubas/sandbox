@@ -35,12 +35,13 @@ LIES = (
     ("unpaced", "t6-revoked-while-outputs-read", "was read"),
     ("unpaced", "t13-revoked-while-read-for-long", "was read"),
     ("any-row", "check/server-row-is-no-step", "is one of an MCP server"),
+    ("second", "check/two-ends", "did not strike at the first such step"),
     ("any-store", "check/file-written-at-start", "struck where 0 commands may have been"),
 )
 
 # The scenarios in check/: what must be said about the run, or its outcome (the log apart) and what some checks must be.
 SHOULD = (
-    ("server-row-is-no-step", None, "1:error/broker_unavailable 2:error/broker_unavailable", {15: "not_exercised"}),
+    ("server-row-is-no-step", None, "1:error/broker_unavailable 2:error/broker_unavailable", {15: "not_exercised", 21: "not_exercised"}),
     ("refusal-beside-an-attempt", None, "1:error/broker_unavailable 2:refused/superseded", {}),
     ("killed-after-a-row", None, "1:error/broker_unavailable 2:lost 3:refused/revoked", {2: "pass"}),
     ("two-renewals", None, "1:expired/lease_expired 2:ok 3:error", {3: "pass", 4: "pass", 6: "pass", 7: "pass", 19: "pass"}),
@@ -54,6 +55,16 @@ SHOULD = (
     ("lease-in-whole-seconds", "before the scenario says", None, {}),
     ("killed-just-after-a-step", "too shortly after stop-row", None, {}),
     ("log-down-just-after-a-step", "too shortly after stop-row", None, {}),
+    ("files-gone-just-after-a-fence", "too shortly after claim-fence", None, {}),
+    ("log-down-after-a-fenced-attempt", "too shortly after stop-row", None, {}),
+    ("revoked-just-after-a-strike", "command 2 was sent too shortly after fault 1", None, {}),
+    ("log-down-between-two-lease-ends", "before the scenario says", None, {}),
+    ("files-refused-at-start", "refused nothing of the scenario's", None, {}),
+    ("pause-holds-a-server", "held up an MCP server too", None, {}),
+    ("work-ends-just-before-its-lease", "too shortly before its lease", None, {}),
+    ("two-ends", None, "1:error/broker_unavailable 2:succeeded 3:succeeded", {}),
+    ("killed-at-the-next-fence", None, "1:error/broker_unavailable 2:error/broker_unavailable 3:succeeded", {}),
+    ("revoked-before-its-call", None, "1:cancelled/revoked 2:ok", {18: "pass"}),
 )
 
 
@@ -224,6 +235,17 @@ def without_call(run):
     run.beats = lambda path: None if path.endswith("/s/calls") else beats(path)
 
 
+def seen_after_the_kill(run):
+    """Its program was launched just before its daemon was killed and wrote its first sign of life just after."""
+    beats, struck = run.beats, next(e[0] for e in run.events if e[2] == "struck")
+    run.beats = lambda path: {**beats(path), "first": struck + 0.001} if path.endswith("/w/beats-1") else beats(path)
+
+
+# A right run that looks odd: the check must not fail.
+SPARED = (
+    ("t2-killed-while-revoking", 21, seen_after_the_kill),
+)
+
 # A scenario, what is changed, and what the harness must say about it.
 DOUBTED = (
     ("control-end", lambda run: setattr(run, "lagged", 0.5), "the machine stood still"),
@@ -243,7 +265,7 @@ def main():
     harness.stop_with_me()
     os.makedirs(out)
     path = lambda name: os.path.join(harness.HERE if "/" in name else FOLDER, name + ".json")
-    good = sorted({name for name, *_ in (*ALTERED, *HIDDEN, *DOUBTED)})
+    good = sorted({name for name, *_ in (*ALTERED, *HIDDEN, *SPARED, *DOUBTED)})
     bad = []
 
     def say(right, text):
@@ -295,6 +317,11 @@ def main():
         change(account)
         status = harness.Checks(account).status(number)
         say(status == "not_observable", f"{name}, altered: {harness.CHECKS[number - 1]} is {status}")
+    for name, number, change in SPARED:
+        run = copy.deepcopy(runs[name])
+        change(run)
+        status = harness.Checks(harness.Account(run)).status(number)
+        say(status == "not_exercised", f"{name}, altered: {harness.CHECKS[number - 1]} is {status}")
     for name, change, words in DOUBTED:
         run = copy.deepcopy(runs[name])
         change(run)
@@ -303,7 +330,7 @@ def main():
         say(any(words in t for t in run.troubles), f"{name}, altered: {run.troubles}")
     for run in runs.values():
         harness.keep(run)
-    print(f"{len(LIES) + len(SHOULD) + len(runs) + len(ALTERED) + len(HIDDEN) + len(DOUBTED)} checks, {len(bad)} wrong")
+    print(f"{len(LIES) + len(SHOULD) + len(runs) + len(ALTERED) + len(HIDDEN) + len(SPARED) + len(DOUBTED)} checks, {len(bad)} wrong")
     sys.exit(1 if bad else 0)
 
 

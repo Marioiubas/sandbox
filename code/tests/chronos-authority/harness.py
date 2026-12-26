@@ -43,9 +43,10 @@ RECORDED = 12
 LOOK, BEAT = 0.02, 0.05
 # A run in which the machine stood still for longer than that, in seconds, is not judged.
 LAG = 0.2
-# In the model steps take ticks, and here next to none. A revocation or a renewal reaches its row 2 ticks after it was sent there. The
-# steps of an attempt add up to 10. A fault has to keep that far away from a step it is not for.
+# In the model steps take ticks, and here next to none. There a revocation or a renewal reaches its row 2 ticks after it was sent. The
+# steps of an attempt add up to 12, and with a fence to 18 at its end. A fault has to keep that far away from a step it is not for.
 SHORTLY = {"revoke-row": 5, "store-book": 5, "renew-row": 5}
+AN_ATTEMPTS, A_FENCED_END = 14, 20
 # Linux takes a file's time from a clock that may be that far behind.
 FILE_CLOCK = 0.01
 # Two things closer together than that, in seconds, may have come in either order.
@@ -127,8 +128,8 @@ class Fault:
             places = {"kill": {"supervise"}, "slow": set()}[self.kind] if self.side == "before" else set()
             places = places | set(ROWS.values()) | {"store-book"} | ({"claim-fence"} if self.side == "before" else set())
             need(self.step in places, f"fault {number}: {self.side} {self.step} is no system call, so this harness cannot place it")
-        # When it struck, and the command it held up.
-        self.struck = self.held = None
+        # When it struck, and the command and row it held up.
+        self.struck = self.held = self.row = None
 
     @property
     def window(self):
@@ -581,7 +582,9 @@ class Account:
             c.reading = self.reading(c, events) if c.body.get("outputs") else None
             c.settled = self.settled(c)
             # The daemon that ran it died before it was answered.
-            c.orphaned = next((t for t in self.deaths() if c.sent < t < c.answered and c.beats and c.beats["first"] < t), None)
+            # It was launched before the kill if its first row is older, even if its first sign of life is not.
+            begun = c.beats and min([c.beats["first"], *([c.start_row.t] if c.start_row else [])])
+            c.orphaned = next((t for t in self.deaths() if c.sent < t < c.answered and begun and begun < t), None)
         self.leases()
 
     def reading(self, c, events):
@@ -654,20 +657,23 @@ class Account:
                     start.lease_ends = int(silent[0].sent - self.run.wall) + silent[0].body["ttl"] * TICK + self.run.wall
                 elif not life["done"] and (start.word or "").startswith("expired"):
                     silent[0].extended = False
-            last = own[-1] if own and own[-1].row else None
-            said = self.run.at(last.at + last.body["ttl"]) if last else self.run.at(start.at + start.lease)
-            if not silent:
-                self.in_whole_seconds(start, said)
+            last = next((c for c in reversed(own) if c.row or c.extended), None)
+            self.in_whole_seconds(start, self.run.at(last.at + last.body["ttl"]) if last else self.run.at(start.at + start.lease))
 
     def in_whole_seconds(self, start, said):
         """Sandbox counts a lease in whole seconds, so it may end up to 1 s before the scenario says. If anything of the attempt is
-        due in between, the scenario means another run than this one."""
+        due in between, the scenario means another run than this one. The same holds if its work ends so shortly before the lease that the
+        model's slower steps would bring that after it."""
         real = start.lease_ends
-        if said - real < CLOSE or not start.beats:
+        if not start.beats:
             return
         work = start.beats["first"] + start.body.get("work", 1) * TICK
-        due = [work, work + start.body.get("outputs", 0) * TICK, *(self.run.at(c.at) for c in self.commands)]
-        if any(real - 3 * CLOSE < t < said + 3 * CLOSE for t in due):
+        done = work + start.body.get("outputs", 0) * TICK
+        if done < real < done + AN_ATTEMPTS * TICK:
+            self.troubles.append(f"the work of command {start.number} ended too shortly before its lease: slower steps would have brought that after it")
+        faults = [self.run.at(t) for f in self.run.scenario.faults for t in (f.at, f.at + (f.ticks or 0))]
+        due = [work, done, *faults, *(self.run.at(c.at) for c in self.commands)]
+        if said - real > CLOSE and any(real - 3 * CLOSE < t < said + 3 * CLOSE for t in due):
             self.troubles.append(f"the lease of command {start.number} ended {self.run.late(said, real):.0f} ticks before the scenario says, and something was due then")
 
     def outcome(self):
@@ -720,21 +726,58 @@ def confirm(run):
         confirm_reading(run, c, events, say)
 
 
-def confirm_margin(run, f, events, say):
-    """If a step that a fault is meant for came shortly before the fault, or was refused shortly before a refusal ended, a run whose
-    steps take as long as the model's would have been another one."""
+def shortly(run, step, agent):
+    """How much later than here the model may take a step, in seconds."""
+    fenced = any(c.agent == agent and c.fence for c in run.scenario.starts)
+    return (A_FENCED_END if step == "stop-row" and fenced else SHORTLY.get(step, AN_ATTEMPTS)) * TICK
+
+
+def of_commands(events, f):
+    """The steps that a fault is meant for, as far as one of the scenario's commands took them, or was refused them."""
     if f.kind == "log-down":
         names = set(ROWS.values())
-    elif f.kind == "files-down":
+    elif f.kind == "records-down":
         names = {"store-book", "claim-fence"}
     else:
         names = {"stop-row" if f.step == "supervise" else f.step}
-    came = [e for e in events if e[2] in ("row", "refused", "stored") and e[3] in names and not (len(e) > 7 and server(e[7]))]
-    close = lambda t, words: ", ".join(e[3] for e in came if e[2] in words and t - SHORTLY.get(e[3], 10) * TICK < e[0] < t)
+    recorded, found = set(), []
+    for e in events:
+        if e[2] == "row" and e[3] == "revoke-row":
+            recorded.add(e[1])
+        # A daemon that starts writes the same file. Only one that has recorded a revocation writes it for a command.
+        if e[2] in ("row", "refused", "stored") and e[3] in names and not (len(e) > 7 and server(e[7])) and (e[3] != "store-book" or e[1] in recorded):
+            found.append(e)
+    return found
+
+
+def confirm_margin(run, f, events, say):
+    """If a step that a fault is meant for came shortly before the fault, or was refused shortly before a refusal ended, a run whose
+    steps take as long as the model's would have been another one. The same holds if a command was sent shortly after a strike."""
+    came = of_commands(events, f)
+    close = lambda t, words: ", ".join(e[3] for e in came if e[2] in words and t - shortly(run, e[3], e[7] if len(e) > 7 else "") < e[0] < t)
     if early := close(run.at(f.at), ("row", "stored")):
         say(f"fault {f.number} ({f.kind}) came too shortly after {early}: slower steps would have brought that after it")
     if f.window and f.ticks and (late := close(run.at(f.at + f.ticks), ("refused",))):
         say(f"fault {f.number} ({f.kind}) ended too shortly after it refused {late}: slower steps would have brought that after it")
+    if f.held:
+        for c in (c for c in run.scenario.commands if f.struck < c.sent < f.struck + shortly(run, f.step, f.held.agent)):
+            say(f"command {c.number} was sent too shortly after fault {f.number} ({f.kind}) struck: slower steps would have brought it before that")
+
+
+def confirm_first(run, f, events, name, say):
+    """It struck at the first of these steps that was due."""
+    if f.step == "supervise":
+        return
+    others = [e for e in events if e[2] == "struck" and e[5] == f.step and e[3] != str(f.number) and e[0] <= f.struck]
+    earlier = [e for e in of_commands(events, f) if run.at(f.at) <= e[0] < f.struck and (e[2] != "refused" or f.side == "before")]
+    if f.step in ROWS.values():
+        numbers = {e[6] for e in others} | {str(f.row)}
+        earlier = [e for e in earlier if e[4] not in numbers]
+        late = len(earlier)
+    else:
+        late = len(earlier) - len(others) - (f.side == "after")
+    if late > 0:
+        say(f"{name} did not strike at the first such step: {late} came before it")
 
 
 def confirm_reading(run, c, events, say):
@@ -754,7 +797,10 @@ def confirm_server(run, c, events, say):
     """An MCP server that is ready gets its call. One that starts late does so once, and its program, if it ran at all, ran
     after that and soon."""
     served = run.beats(f"{run.folder}/s/beats")
-    if not run.beats(f"{run.folder}/s/calls") and any(e[2] == "row" and e[3] == "ready-row" and server(e[7]) for e in events):
+    ready = next((e[0] for e in events if e[2] == "row" and e[3] == "ready-row" and server(e[7])), None)
+    # One whose attempt was ended just then gets no call any more.
+    ended = any(e[2] in ("row", "refused") and e[3] in ("stop-row", "refuse-row") and e[7] == c.agent and ready and e[0] < ready + SOON * TICK for e in events)
+    if ready and not ended and not run.beats(f"{run.folder}/s/calls"):
         say(f"the MCP server of command {c.number} was ready and never got its call")
     if not c.body.get("mcp_start"):
         return None
@@ -773,8 +819,7 @@ def confirm_server(run, c, events, say):
 
 def confirm_window(run, f, events, say):
     start, end = run.at(f.at), run.at(f.at + f.ticks) if f.ticks else mono()
-    names = set(ROWS.values()) if f.kind == "log-down" else {"store-book", "claim-fence"}
-    refused = [e for e in events if e[2] == "refused" and e[3] in names and start <= e[0] <= end and not (len(e) > 4 and server(e[7]))]
+    refused = [e for e in of_commands(events, f) if e[2] == "refused" and start <= e[0] <= end]
     if not refused:
         say(f"fault {f.number} ({f.kind}) refused nothing of the scenario's")
     f.struck = refused[0][0] if refused else None
@@ -812,7 +857,7 @@ def confirm_strike(run, f, events, say):
     held = held_by(run, f, agent)
     if len(held) != 1:
         return say(f"{name} struck where {len(held)} commands may have been at that step")
-    f.held = held = held[0]
+    f.held, f.row = held[0], number
     # What must be there when it strikes, and what must not.
     if f.step in ROWS.values():
         changes = confirm_row(run, f, number, seen, events, name, say)
@@ -820,11 +865,12 @@ def confirm_strike(run, f, events, say):
         changes = confirm_file(run, f, struck[1], seen, events, name, say)
     if f.kind == "slow":
         # The first thing that shows outside of what it held up.
-        first = min(t for t in [*changes, held.answered] if t)
-        if not -0.03 < first - f.struck - f.ticks * TICK < SOON * TICK:
+        first = min(t for t in [*changes, f.held.answered] if t)
+        if not -0.03 < first - f.struck - f.ticks * TICK < LAUNCH * TICK:
             say(f"{name} lasted {first - f.struck:.2f} s and not {f.ticks * TICK:.1f} s")
         if f.step in ROWS.values():
             confirm_alone(run, f, events, name, say)
+    confirm_first(run, f, events, name, say)
     return None
 
 
@@ -841,7 +887,9 @@ def held_by(run, f, agent):
     if agent != "-":
         return [c for c in run.scenario.starts if c.agent == agent]
     verb = {"revoke-row": "revoke", "store-book": "revoke", "renew-row": "renew", "claim-fence": "start"}.get(f.step)
-    return [c for c in run.scenario.commands if c.verb == verb and c.sent <= f.struck <= c.answered and (verb != "start" or c.fence)]
+    # An attempt that has a row has its fence.
+    begun = {e[7] for e in run.events[run.events_before:] if e[2] in ("row", "refused") and len(e) > 7 and e[0] < f.struck}
+    return [c for c in run.scenario.commands if c.verb == verb and c.sent <= f.struck <= c.answered and (verb != "start" or c.fence and c.agent not in begun)]
 
 
 def confirm_row(run, f, number, seen, events, name, say):
@@ -889,6 +937,9 @@ def confirm_alone(run, f, events, name, say):
                 life and ended and until - CLOSE < ended < until + LAG and life["last"] < until - 3 * BEAT)
         if came or waited:
             say(f"{name} held up command {c.number} too")
+    # So may an MCP server have: its next row comes right after the pause.
+    if any(e[2] in ("row", "refused") and len(e) > 7 and server(e[7]) and until - CLOSE < e[0] < until + LAG for e in events):
+        say(f"{name} held up an MCP server too")
 
 
 # ----------------------------------------------------------------------------------------------------------- checks

@@ -12,7 +12,7 @@
     {"at": 60, "node": "n1", "start": {"attempt": "a2", "work": 50}}
   ],
   "faults": [
-    {"at": 15, "node": "n1", "kind": "kill", "before": "ready-row"}
+    {"at": 18, "node": "n1", "kind": "kill", "before": "ready-row"}
   ],
   "description": "The MCP server of command 1 has its rows first. The kill belongs to the ready row of command 2."
 }

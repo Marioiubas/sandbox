@@ -43,18 +43,19 @@ A run is `success` only if all of this holds. Otherwise it is `inconclusive`, sa
 
 - Every kill and pause struck once, at the step it names, and that step was one of the scenario's own commands. The rows of an MCP server are no such step, and neither is what a daemon writes into its files while it starts. What the log and the state files held at that moment is looked up from outside.
 - `kill before supervise` found an attempt at work.
-- No fault came shortly after such a step of another command: 5 ticks after a revocation's or a renewal's, 10 after an attempt's. In the model steps take that much longer than here, so it would strike there instead. The end of a time without a log or files keeps the same distance from what it refused.
-- No other command waited for the log while a pause held it.
-- The daemon was dead after a kill. A pause was as long as asked, neither shorter nor longer, by what changed outside afterwards. Outputs were read as slowly as asked.
-- While the log was down no row came, and while the state files were down none was replaced. A row or file of one of the commands was refused in that time.
+- It was the first such step after the fault's time.
+- **The model's slower steps would not have changed the run, as far as this can be seen here.** No fault came shortly after such a step of another command: 5 ticks after a revocation's or a renewal's, 14 after an attempt's, 20 after the end of one with a fence. The end of a time without a log or files keeps the same distance from what it refused, a command sent after a strike keeps it from the strike, and the end of an attempt's work from its lease. This catches much and not all of it: two commands sent in the same tick, or a revocation sent a tick or two after a start, can come in another order here than in the model. Whoever writes a scenario has to choose times that leave room.
+- No other command, and no MCP server, waited for the log while a pause held it.
+- The daemon was dead after a kill. A pause was as long as asked, and at most 0.5 s longer, by what changed outside afterwards. Outputs were read as slowly as asked.
+- While the log was down no row came, and while the state files were down none was replaced. A row or file of one of the commands was refused in that time. What a daemon writes while it starts does not count.
 - The library saw the same rows as the log has in the end, and `broker audit verify` accepts the log.
-- An MCP server that was ready got its call, and one that was to start late did so, once.
-- If a lease ended earlier than the scenario says, nothing was due in between.
+- An MCP server that was ready got its call, unless its attempt was ended just then, and one that was to start late did so, once.
+- If a lease ended earlier than the scenario says, no command, fault or end of work was due in between.
 - No command was sent more than 200 ms late, every command was answered, the host's clock was not set, and the machine never stood still for 200 ms.
 
 The harness never opens the log while the daemon may be killed. It reads copies. An open connection would change what a crash does: the next daemon then takes over SQLite's index of the log as it is, and does not see a row that was safe in the log and not yet in the index.
 
-`check_harness.py` makes `steps.c` strike elsewhere than it says, too briefly, for too long, or not at all. Each of these runs must become inconclusive, for the right reason. Then it runs the scenarios in `check/`. Most of them once fooled this harness: an independent AI review found them. Last, it changes what good runs left, one thing at a time, and each check that this harness can see must fail.
+`check_harness.py` makes `steps.c` strike elsewhere than it says, too briefly, for too long, or not at all. Each of these runs must become inconclusive, for the right reason. Then it runs the scenarios in `check/`. Most of them once fooled this harness: an independent AI reviewer found them. Last, it changes what good runs left, one thing at a time, and each check that this harness can see must fail. One right run that looks odd must not.
 
 "Soon", as in "ended soon", is 1 s here: 250 ms between two looks at a lease, and time for processes to be told, killed and seen. The faults last at least 1 s, most of them several. A sandbox may start up to 0.5 s after the daemon asked for the last time whether its attempt may still run (`b24`). Whatever ended the attempt before its first row counts without that allowance.
 
@@ -83,6 +84,8 @@ The files in `scenarios/` are copies from Chronos. **All of them are known:** a 
 
 - Linux on one host. macOS has other sandboxes and is not run.
 - Refused by name: a second host, clock changes, approvals, lost answers, and faults at a step that is no system call. T21 is such a step, so it is not here.
+- A renewal that fails while its attempt ends for another reason is often `not_observable` for `b3`, `b4` and `b7`: nothing outside shows whether it moved the lease.
+- `b11`, `b12`, `b13` and `b17` are never exercised here.
 - A pause before or after a row holds up the whole log. The model holds up one command only. Where that matters, the scenario is refused or the run is inconclusive.
 - `b14` sees what still runs after the answer. A process that ended between its last sign of life and the answer, up to 50 ms, looks the same either way.
 - A step is recognised by the files and system calls of these three commits. Another commit needs a pin of its own, and `check_harness.py` run on it.

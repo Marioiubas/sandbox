@@ -135,7 +135,7 @@ static int first(const char *id) {
 static void strike(const char *side, const char *step, long long number, const char *agent) {
     char text[4096], *rest = text;
     plan(text, sizeof text);
-    int shorter = lies(text, "short"), longer = lies(text, "long");
+    int shorter = lies(text, "short"), longer = lies(text, "long"), second = lies(text, "second");
     if (lies(text, "nothing")) return;
     /* An MCP server is started by the path of its program. */
     if (ends(agent, "/chronos-server") && !lies(text, "any-row")) return;
@@ -145,6 +145,11 @@ static void strike(const char *side, const char *step, long long number, const c
         long long from, length;
         if (sscanf(line, "strike %31s %7s %7s %31s %lld %lld", id, what, when, name, &from, &length) != 6) continue;
         if (strcmp(when, side) || strcmp(name, step) || now() < from) continue;
+        static long long passed;
+        if (second) {
+            if (!passed) passed = number;
+            if (passed == number) continue;
+        }
         if (!first(id)) continue;
         event("struck %s %s %s %lld %s", id, side, step, number, agent);
         if (!strcmp(what, "kill")) {

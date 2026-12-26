@@ -13,7 +13,7 @@
     {"at": 80, "node": "n1", "revoke": {"attempt": "a1"}}
   ],
   "faults": [
-    {"at": 15, "node": "n1", "kind": "log-down", "ticks": 20},
+    {"at": 15, "node": "n1", "kind": "log-down", "ticks": 28},
     {"at": 80, "node": "n1", "kind": "kill", "before": "store-book"}
   ],
   "description": "Two commands have the same attempt id. The first is refused without a row, and the daemon of the second is killed."

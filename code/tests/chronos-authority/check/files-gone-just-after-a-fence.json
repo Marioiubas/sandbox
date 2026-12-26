@@ -1,0 +1,19 @@
+{
+  "schema": "chronos-scenario/1",
+  "name": "sandbox-check-files-gone-just-after-a-fence",
+  "model": "sandbox-authority-169912a",
+  "scenario": "check-files-gone-just-after-a-fence",
+  "seed": 1,
+  "conditions": {"jitter": 0, "loss": 0},
+  "cluster": {"hosts": 1},
+  "horizon": 1000,
+  "workload": [
+    {"at": 1, "node": "n1", "start": {"attempt": "a1", "fence": 1, "work": 20}},
+    {"at": 48, "node": "n1", "start": {"attempt": "a2", "fence": 2, "work": 20}},
+    {"at": 80, "node": "n1", "start": {"attempt": "a3", "fence": 3, "work": 20}}
+  ],
+  "faults": [
+    {"at": 50, "node": "n1", "kind": "records-down", "ticks": 40}
+  ],
+  "description": "The files cannot be written just after a fence was stored. With slower steps that would have been refused."
+}

@@ -1,6 +1,6 @@
 name: chronos authority harness
 
-# Kills the real daemon, holds it up and takes its log and state files away, at three pinned commits, and keeps everything
+# Kills the real daemon, holds it up and takes its log and state files away, at three pinned commits, and keeps what
 # it left. See code/tests/chronos-authority/README.md. It judges whether the faults struck, not whether results are good.
 
 on:
