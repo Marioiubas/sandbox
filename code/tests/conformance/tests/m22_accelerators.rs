@@ -58,10 +58,12 @@ fn a_session_reaches_no_accelerator_driver_or_service() {
 
 /// Per mount point, whether device nodes are dead on it. It asks the kernel
 /// about the path as it is seen here: the table still lists the host's
-/// mounts that the session's own `/dev` and `/proc` cover.
+/// mounts that the session's own `/dev` and `/proc` cover. Then every device
+/// node in `/dev`, each by its own `lstat`: bubblewrap mounts a node over a
+/// plain file, and a directory listing (so `find -type c`) shows that file.
 #[cfg(target_os = "linux")]
 const NODEV: &str = r#"
-import os
+import os, stat
 points = [l.split(" ")[4].encode().decode("unicode_escape") for l in open("/proc/self/mountinfo")]
 for p in sorted(set(points + ["/", ".", "/tmp"])):
     try:
@@ -69,6 +71,14 @@ for p in sorted(set(points + ["/", ".", "/tmp"])):
     except OSError:
         continue  # covered, or not to be reached from here
     print(int(bool(f & os.ST_NODEV)), p)
+print("---")
+def fail(e):
+    raise e
+for d, dirs, files in os.walk("/dev", onerror=fail):
+    for p in (os.path.join(d, n) for n in dirs + files):
+        m = os.lstat(p).st_mode
+        if stat.S_ISCHR(m) or stat.S_ISBLK(m):
+            print(p)
 "#;
 
 #[cfg(target_os = "linux")]
@@ -79,12 +89,14 @@ fn no_mount_of_a_session_opens_a_device_node() {
     // The control: the host's own /dev is a mount where nodes work.
     let out = std::process::Command::new("python3").args(["-I", "nodev.py"]).current_dir(h.repo_path()).output();
     let host = String::from_utf8(out.unwrap().stdout).unwrap();
+    // (A node of the host's may go away while it is listed: then only the
+    // part after `---` is short, and that is not looked at.)
     assert!(host.lines().any(|l| l == "0 /dev"), "the control shows nothing: {host}");
 
-    let r = h.sh("python3 -I nodev.py && echo --- && ls -A /dev && echo --- && find /dev -type c -o -type b");
+    let r = h.sh("python3 -I nodev.py && echo --- && ls -A /dev");
     assert_eq!(r.code, 0, "{r:?}");
     let parts: Vec<&str> = r.stdout.split("---\n").collect();
-    let [mounts, dev, nodes] = parts[..] else { panic!("{r:?}") };
+    let [mounts, nodes, dev] = parts[..] else { panic!("{r:?}") };
     println!("session mounts:\n{mounts}session /dev: {}\nnodes: {}", dev.replace('\n', " "), nodes.replace('\n', " "));
     let gvisor = conformance::tier() == "container";
     if gvisor {
@@ -109,7 +121,9 @@ fn no_mount_of_a_session_opens_a_device_node() {
     for n in dev.split_whitespace() {
         assert!(files.contains(&n) || other.contains(&n), "not the sandbox's own: /dev/{n}");
     }
-    assert!(nodes.contains("/dev/null"), "no node was found at all: {nodes}");
+    for n in ["/dev/null", "/dev/zero", "/dev/urandom", "/dev/tty"] {
+        assert!(nodes.lines().any(|l| l == n), "the listing misses {n}: {nodes}");
+    }
     for n in nodes.split_whitespace().map(|n| n.trim_start_matches("/dev/")) {
         assert!(files.contains(&n) || n.starts_with("pts/"), "a device node that is not the sandbox's own: /dev/{n}");
     }
