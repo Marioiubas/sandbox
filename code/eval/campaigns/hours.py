@@ -11,7 +11,9 @@ the target exercises now, unless a coverage rationale carries them over.
       the logs of the workflow's runs, with each run's commit, and merge them
       into FILE (JSON lines, one record per target per run, sorted, no
       duplicates). Logs expire (90 days on public repositories), so fetch at
-      least that often and commit the ledger.
+      least that often and commit the ledger. A job that failed and left no
+      such line (a lost runner, a failed build) is recorded too, with no
+      hours and exit "unknown": nobody can say that it found nothing.
 
   hours.py import DIR --bundle BUNDLE --ledger FILE
       Merge the task records of a campaign run elsewhere (`soak.py`, or
@@ -25,7 +27,7 @@ the target exercises now, unless a coverage rationale carries them over.
       whose commit has the same fingerprint for that target as REV, the
       seconds on other fingerprints (stale), and every non-zero exit on the
       current fingerprint (an unresolved crash). Exits 1 if any target is
-      under 24 h or has an unresolved crash.
+      under 24 h, has an unresolved crash or a run with an unknown end.
 
 A target's fingerprint at a commit covers: the target's source file, the
 fuzz crate's [dependencies] and the root [workspace.dependencies] lines for
@@ -37,13 +39,15 @@ checksum). Any change in any of them makes earlier hours stale. That is
 deliberately coarse: it may discard hours a reviewer would keep, never the
 reverse. Hours are carried across fingerprints only by an entry in the
 carry-over file ({"target", "from", "to", "rationale", "by"}), which a
-person writes; this script never writes one.
+person writes; this script never writes one. The same file explains a run
+with an unknown end: {"target", "run", "rationale", "by"}.
 
 The report is an evidence record, not a verdict: whether hours count toward
 M4 E1 is decided by the M4 Release-Gate Evidence Matrix and its owners.
 Standard library only.
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -58,6 +62,7 @@ import campaign  # noqa: E402
 
 CODE = os.path.dirname(os.path.dirname(HERE))
 GATE_SECONDS = 24 * 3600
+UNKNOWN = "unknown"  # the exit of a job that failed and left no result
 RUN_LINE = re.compile(r"\b([a-z0-9_]+): (\d+) s this run \(exit (\d+)\)")
 
 
@@ -76,6 +81,9 @@ class Repo:
         self.prefix = git("rev-parse", "--show-prefix", cwd=code).stdout.strip()
         self._fp = {}
         self.parts = {}
+        # A commit never changes, so each question is put to git once.
+        for f in ("oid", "show", "crates", "lock", "dep_lines"):
+            setattr(self, f, functools.lru_cache(maxsize=None)(getattr(self, f)))
 
     def oid(self, rev, path):
         r = git("rev-parse", "--verify", "--quiet", f"{rev}:{self.prefix}{path}", cwd=self.code, check=False)
@@ -205,22 +213,52 @@ def save(path, records):
             f.write(json.dumps(uniq[k], sort_keys=True) + "\n")
 
 
+def gh(*args):
+    r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def without_result(jobs, seen, passed=False):
+    """Targets without a line in `seen` whose job did not pass (or did)."""
+    ended = [j for j in jobs if j["conclusion"] != "skipped" and (j["conclusion"] == "success") == passed]
+    named = {m.group(1) for j in ended if (m := re.fullmatch(r"fuzz \(([a-z0-9_]+)\)", j["name"]))}
+    return sorted(named - set(seen))
+
+
 def fetch(args):
     have = load(args.ledger)
-    done = {r["run"] for r in have}
+    done = {}
+    for r in have:
+        done.setdefault(r["run"], set()).add(r["target"])
     runs = json.loads(subprocess.run(
         ["gh", "run", "list", "--repo", args.repo, "--workflow", args.workflow, "--limit", str(args.limit),
-         "--json", "databaseId,headSha,createdAt,status"], capture_output=True, text=True, check=True).stdout)
+         "--json", "databaseId,headSha,createdAt,status,conclusion,attempt"], capture_output=True, text=True, check=True).stdout)
     added = 0
     for run in runs:
-        if run["status"] != "completed" or run["databaseId"] in done:
+        n, repo = str(run["databaseId"]), ("--repo", args.repo)
+        seen = done.get(run["databaseId"], set())
+        if run["status"] != "completed" or seen and run["conclusion"] == "success":
             continue
-        log = subprocess.run(["gh", "run", "view", str(run["databaseId"]), "--repo", args.repo, "--log"],
-                             capture_output=True, text=True)
-        if log.returncode != 0:
-            print(f"run {run['databaseId']}: log unavailable ({log.stderr.strip()[:80]})", file=sys.stderr)
+        if run.get("attempt", 1) > 1:
+            print(f"run {n}: run again {run['attempt'] - 1} times; only the last is read, so look at the others", file=sys.stderr)
+        jobs = json.loads(gh("run", "view", n, *repo, "--json", "jobs") or '{"jobs": []}')["jobs"]
+        if not jobs:
+            print(f"run {n}: its jobs could not be read; fetch again", file=sys.stderr)
             continue
-        for t, s, e in parse_log(log.stdout):
+        new = []
+        if not seen:
+            # One missing job log makes the log of the whole run unreadable.
+            text = gh("run", "view", n, *repo, "--log")
+            if text is None:
+                text = "\n".join(gh("run", "view", *repo, "--job", str(j["databaseId"]), "--log") or "" for j in jobs)
+            new = parse_log(text)
+        known = seen | {t for t, _, _ in new}
+        for t in without_result(jobs, known, passed=True):
+            print(f"run {n}: no result of {t} could be read though its job passed; its hours are not counted", file=sys.stderr)
+        lost = without_result(jobs, known)
+        for t in lost:
+            print(f"run {n}: the job of {t} failed and left no result", file=sys.stderr)
+        for t, s, e in new + [(t, 0, UNKNOWN) for t in lost]:
             have.append({"run": run["databaseId"], "sha": run["headSha"], "date": run["createdAt"][:10],
                          "target": t, "seconds": s, "exit": e})
             added += 1
@@ -270,20 +308,25 @@ def report(records, repo, rev, carry=()):
     rows = []
     for t in repo.targets(rev):
         now = repo.fingerprint(t, rev)
-        carried = {c["from"] for c in carry if c.get("target") == t and c.get("to") == now
+        carried = {c["from"] for c in carry if c.get("target") == t and "from" in c and c.get("to") == now
                    and c.get("rationale") and c.get("by")}
+        explained = {c["run"] for c in carry if c.get("target") == t and "run" in c
+                     and c.get("rationale") and c.get("by")}
         row = {"target": t, "fingerprint": now, "counted_s": 0, "carried_s": 0, "stale_s": 0,
-               "runs": 0, "crashes": [], "stale": {}}
+               "runs": 0, "crashes": [], "unknown": [], "stale": {}}
         for r in records:
             if r["target"] != t:
                 continue
             fp = repo.fingerprint(t, r["sha"])
-            if fp == now and r["exit"] != 0:
+            if r["exit"] == UNKNOWN:
+                if (fp == now or fp in carried) and r["run"] not in explained:
+                    row["unknown"].append(r["run"])
+            elif (fp == now or fp in carried) and r["exit"] != 0:
                 row["crashes"].append(r["run"])
             elif fp == now:
                 row["counted_s"] += r["seconds"]
                 row["runs"] += 1
-            elif fp in carried and r["exit"] == 0:
+            elif fp in carried:
                 row["carried_s"] += r["seconds"]
             else:
                 row["stale_s"] += r["seconds"]
@@ -291,7 +334,7 @@ def report(records, repo, rev, carry=()):
                     st = row["stale"].setdefault(fp, {"seconds": 0, "last_sha": r["sha"], "changed": changed(repo, fp, now)})
                     st["seconds"] += r["seconds"]
         row["stale"] = sorted(row["stale"].values(), key=lambda x: -x["seconds"])
-        row["meets_24h"] = row["counted_s"] + row["carried_s"] >= GATE_SECONDS and not row["crashes"]
+        row["meets_24h"] = row["counted_s"] + row["carried_s"] >= GATE_SECONDS and not row["crashes"] and not row["unknown"]
         rows.append(row)
     return {"version": "broker.fuzz-hours/v1", "at": rev, "gate_seconds": GATE_SECONDS, "targets": rows}
 
@@ -328,7 +371,8 @@ def main():
             flag = "ok " if t["meets_24h"] else "NO "
             print(f"{flag} {t['target']:18} {t['counted_s'] / 3600:7.1f} h counted  {t['carried_s'] / 3600:6.1f} h carried"
                   f"  {t['stale_s'] / 3600:7.1f} h stale  {t['runs']:3} runs"
-                  + (f"  CRASH runs {t['crashes']}" if t["crashes"] else ""))
+                  + (f"  CRASH runs {t['crashes']}" if t["crashes"] else "")
+                  + (f"  UNKNOWN END of runs {t['unknown']}" if t["unknown"] else ""))
             for st in t["stale"][:2]:
                 print(f"      stale {st['seconds'] / 3600:6.1f} h (last at {st['last_sha'][:8]}): changed {', '.join(st['changed'])}")
     sys.exit(0 if all(t["meets_24h"] for t in rep["targets"]) else 1)

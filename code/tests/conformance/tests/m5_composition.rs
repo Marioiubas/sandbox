@@ -58,6 +58,8 @@ fn an_approved_v2_overlay_composes_by_intersection() {
     // Any change to the file needs a new approval.
     std::fs::write(&file, v2(&["allowed.test", "other.test"], None).to_string()).unwrap();
     assert_eq!(connect("allowed.test", up.port).code, 125, "a changed overlay is not the approved one");
+    let why = h.refusals();
+    assert!(why.len() == 2 && why.iter().all(|w| w.contains("not approved")), "both on the record: {why:?}");
     h.verify_audit().unwrap();
 }
 
@@ -72,6 +74,8 @@ fn a_required_overlay_that_is_missing_refuses_every_session() {
     let r = h.probe(&["proxy", "connect", "allowed.test", &up.port.to_string(), "allowed.test"]);
     assert_eq!(r.code, 125, "{r:?}");
     assert!(r.stderr.contains("requires a restriction overlay"), "{r:?}");
+    let why = h.refusals();
+    assert!(why.len() == 1 && why[0].contains("requires a restriction overlay"), "on the record: {why:?}");
     std::fs::write(h.config_dir().join("restrictions.json"), v2(&["allowed.test"], None).to_string()).unwrap();
     assert_eq!(h.broker(&["restrictions", "approve"]).code, 0);
     assert!(h.probe(&["proxy", "connect", "allowed.test", &up.port.to_string(), "allowed.test"]).allowed());

@@ -184,6 +184,22 @@ class Hours(unittest.TestCase):
         self.assertEqual(rep["canon"]["crashes"], [3])
         self.assertFalse(rep["canon"]["meets_24h"])
 
+    def test_a_run_with_an_unknown_end_is_shown_until_a_person_explains_it(self):
+        jobs = [{"name": "fuzz (canon)", "conclusion": "failure"}, {"name": "fuzz (jwt)", "conclusion": "failure"},
+                {"name": "fuzz (pack)", "conclusion": "success"}, {"name": "covert", "conclusion": "failure"}]
+        self.assertEqual(hours.without_result(jobs, {"jwt"}), ["canon"], "jwt left its line: a crash, not unknown")
+        self.assertEqual(hours.without_result(jobs, {"jwt"}, passed=True), ["pack"])
+        recs = [{"run": 1, "sha": self.c1, "target": "canon", "seconds": 30 * 3600, "exit": 0},
+                {"run": 2, "sha": self.c1, "target": "canon", "seconds": 0, "exit": hours.UNKNOWN}]
+        why = {"target": "canon", "run": 2, "rationale": "the runner was lost", "by": "owner"}
+        for carry, meets in [([], False), ([{**why, "by": ""}], False), ([{**why, "run": 3}], False), ([why], True)]:
+            row = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), self.c1, carry)["targets"]}["canon"]
+            self.assertEqual((row["meets_24h"], row["unknown"], row["crashes"]), (meets, [] if meets else [2], []), carry)
+        write(self.code, "crates/netguard/src/lib.rs", "// v2\n")
+        c2 = self.commit("netguard")
+        row = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2)["targets"]}["canon"]
+        self.assertEqual(row["unknown"], [], "it says nothing about code that has changed since")
+
     def test_hours_carry_over_only_with_a_rationale_and_an_author(self):
         write(self.code, "crates/policy/src/lib.rs", "// v2\n")
         c2 = self.commit("policy")
@@ -193,6 +209,13 @@ class Hours(unittest.TestCase):
                             ([{"target": "overlay", "from": old, "to": new, "rationale": "r", "by": "owner"}], 30 * 3600)]:
             rep = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2, carry)["targets"]}
             self.assertEqual(rep["overlay"]["carried_s"], want, carry)
+        # What went wrong on the older code comes along with its hours.
+        carry = [{"target": "overlay", "from": old, "to": new, "rationale": "r", "by": "owner"}]
+        for exit, crashes, unknown in [(0, [], []), (77, [9], []), (hours.UNKNOWN, [], [9])]:
+            more = recs + [{"run": 8, "sha": self.c1, "target": "overlay", "seconds": 30 * 3600, "exit": 0},
+                           {"run": 9, "sha": self.c1, "target": "overlay", "seconds": 5, "exit": exit}]
+            row = {t["target"]: t for t in hours.report(more, hours.Repo(self.code), c2, carry)["targets"]}["overlay"]
+            self.assertEqual((row["crashes"], row["unknown"], row["meets_24h"]), (crashes, unknown, exit == 0))
 
     def bundle(self, sha, dirty=False):
         b = os.path.join(self.root, "bundle")

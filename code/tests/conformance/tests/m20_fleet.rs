@@ -177,6 +177,7 @@ fn a_list_that_cannot_be_used_starts_nothing_and_ends_nothing() {
         m.write("revocations.json", &body);
         let r = h.sh("true");
         assert!(r.code == 125 && r.stderr.contains(says), "{what}: {r:?}");
+        assert!(h.refusals().last().unwrap().contains(says), "{what}, on the record: {:?}", h.refusals());
         std::thread::sleep(Duration::from_millis(1200)); // read while it runs
         assert!(runs.try_wait().unwrap().is_none(), "{what} ended a session");
         let r = show(&h);
@@ -192,6 +193,7 @@ fn a_list_that_cannot_be_used_starts_nothing_and_ends_nothing() {
     m.list(6, json!([{"kind": "everything"}]));
     assert!(ended(&mut runs, Duration::from_secs(20)).is_some(), "and the next one in force does end it");
     assert_eq!(h.sh("true").code, 125);
+    assert_eq!(h.refusals().len(), 7, "each refusal once: {:?}", h.refusals());
 }
 
 #[test]

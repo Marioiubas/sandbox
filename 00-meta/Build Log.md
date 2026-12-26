@@ -1114,3 +1114,16 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Not done:** anything on a discrete GPU. There is none here, and rented ones need the owner's authorization. Constellation is about Windows and splitting frames over two GPUs, its source is frozen, and it has nothing on isolation; only its PCI vocabulary is used, as before.
 - **Fuzzing hours.** Five of the 38 targets restart once this is merged: `fetch_url`, `jsonrpc`, `kernel_report` and `shim_spec` (`launcher`), and `vm_wire` (`microvm`).
 - **First CI run of PR 37:** the new Linux test passed on Ubuntu and failed on the gVisor prototype, which does not know `nodev`. Test repaired; the list of devices in gVisor's container description is pinned as well.
+
+## 2026-12-26 — Phase 23: release qualification, what can be prepared ([[ADR-090 One Commit for a Release Candidate]])
+
+- **PR 37 merged** (`6ff86e7`), so [[ADR-089 Accelerators Stay Out of Reach]] is `built`.
+- **Nothing is ready to release, and this session did not say otherwise.** Four hard gates wait for others: E6 and with it category 12, E7, and Apple credentials and a published release (E9). E1 waits for the code to stop changing.
+- **Fuzzing, counted again:** 78 h on today's code, of more than 4,100. The running campaign runs `4c664d4`; for 31 of its 34 targets the code has changed since. So the gates are to be judged at one candidate commit, and the long runs come after it is chosen.
+- **`hours.py`** had left out the whole night of 2026-12-23, and with it a failed `sni` job, because one job log was gone. It now reads job by job and records an unknown end. Five were found since September; none on current code.
+- **Probe rows** P1 to P20 in `code/tests/conformance/probes.toml` for the surfaces added since ADR-050, checked in CI by `code/eval/release/probes.py`. For 16 of them the tests do not read every reason from the record.
+- **Fifteen tests** now also read from the record why a launch was refused or an attempt ended. No product code changed.
+- **One test repaired for good, it is hoped:** the timing test of [[ADR-088 In Force from the Row On]] that had failed twice in CI failed here under load. It no longer has to guess a moment.
+- **Brought up to date:** [[M4 Release-Gate Evidence Matrix]], [[Risk Register]] (R21 to R25 new), [[External Security Review Package]], the roadmap, the platform guarantees and the README, which still said M2 was in progress.
+- **Wording:** docs, README and the help texts of the CLI searched for claims that go too far. None found.
+- **An AI review** found that one row cited a test showing the opposite, that eight rows claimed more of the record than their tests read, and that `hours.py` would have hidden a crash on carried-over code. All repaired ([[ADR-090 One Commit for a Release Candidate]] build log).

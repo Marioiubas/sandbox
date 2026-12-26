@@ -4,7 +4,7 @@ aliases: ["ADR-089", "Phase 22 accelerators", "GPU isolation requirements", "iok
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/isolation, topic/accelerators, invariant/i2, boundary/tb3]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-26
 updated: 2026-12-26
@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/backends/seatbelt/kernel_values.rs", "code/crat
 
 ## Status
 
-Proposal (2026-12-26). It becomes `built` when its pull request is merged. AI agents wrote it. No person has reviewed it.
+Built; merged with PR 37 (`6ff86e7`, 2026-12-26) on the owner's word. AI agents wrote it, and an AI agent reviewed it. No person has reviewed it.
 
 ## Context
 
@@ -119,3 +119,4 @@ The owner's directive for Phase 22: secure accelerator access is wanted in the e
   - **Checked on macOS 26.5.2:** 81 test binaries, 845 passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean. For Linux the code was only type-checked; the first run of the Linux test is in CI.
 - 2026-12-26: first CI run of the pull request, at `b217257`. `no_mount_of_a_session_opens_a_device_node` passed on Ubuntu 22.04 and 24.04 and failed on the gVisor prototype, where every mount reports that device nodes work, also those we ask to be `nodev`. The fault was in the test, which asked the wrong question for that tier. It now asks per tier, and looks for device nodes in all of `/dev`, not only at its top. Reading gVisor's source for this showed that its container description was not pinned: `no_host_device_is_named_to_the_guest` does that now, and noticed a listed device.
 - 2026-12-26: second CI run, at `facc715`. The test passed on the gVisor prototype and failed on Ubuntu, again through its own fault: it listed device nodes with `find`, which trusts the type in the directory listing. bubblewrap mounts each node over a plain file, so `find` saw none of them. The test's own check that the listing finds `/dev/null` caught it. It now asks with `lstat` about each entry.
+- 2026-12-26: merged on the owner's word with CI green at `3904166` ([PR 37](https://github.com/Marioiubas/sandbox/pull/37), `6ff86e7`).

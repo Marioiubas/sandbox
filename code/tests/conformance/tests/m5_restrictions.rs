@@ -52,4 +52,6 @@ fn an_overlay_narrows_every_session_and_cannot_be_edited_from_inside() {
     let r = h.probe(&["write", &h.repo_path().join("x").display().to_string()]);
     assert_eq!(r.code, 125, "a broken overlay must refuse the launch: {r:?}");
     assert!(r.stderr.contains("restriction overlay"), "{r:?}");
+    let why = h.refusals();
+    assert!(why.len() == 1 && why[0].contains("restriction overlay"), "on the record: {why:?}");
 }

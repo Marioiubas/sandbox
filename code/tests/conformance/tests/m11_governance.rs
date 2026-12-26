@@ -169,9 +169,12 @@ fn governance_that_cannot_be_trusted_refuses_every_session() {
         (json!({"version": "broker.governance/v1", "issuer": "x", "id": "y", "approvals": {"forbid": ["net.connect"]}}).to_string(), 0o644, "an ungoverned action"),
     ] {
         write_governance(gov.path(), &body, mode);
+        let before = h.refusals().len();
         let r = touch(&h);
         assert_eq!(r.code, 125, "{what} must refuse the launch: {r:?}");
         assert!(r.stderr.contains("governance"), "{what}: {r:?}");
+        let new = h.refusals().split_off(before);
+        assert!(new.len() == 1 && new[0].contains("governance"), "{what}, on the record: {new:?}");
         let show = h.broker(&["governance", "show"]);
         assert_eq!(show.code, 1, "{what}: {show:?}");
     }

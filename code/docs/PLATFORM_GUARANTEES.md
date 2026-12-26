@@ -1,6 +1,6 @@
 # Supported platforms and security guarantees
 
-What `broker` enforces, on which platform, and what it does not claim. Each row names the test that checks it. The threat model and its residual risks are in [threat-model.md](threat-model.md); this page summarises them by platform. As of 2026-12-20, no release has been published and the M4 release gates are not met.
+What `broker` enforces, on which platform, and what it does not claim. Each row names the test that checks it. The threat model and its residual risks are in [threat-model.md](threat-model.md); this page summarises them by platform. As of 2026-12-26, no release has been published and the M4 release gates are not met.
 
 ## Platforms
 
@@ -10,7 +10,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Ubuntu 22.04, Ubuntu 24.04 | supported | `broker`: bubblewrap with no network interface, seccomp, Landlock (ABI ≥ 1; ABI ≥ 4 also confines TCP) | `ubuntu-22.04`, `ubuntu-24.04` |
 | Other Linux with the same kernel features | expected to work, not tested | as Ubuntu | — |
 | Windows | not supported: the backend offers no tier, so every request is refused | none | — |
-| Hard tier (microVM, gVisor) | research prototypes, not shipped (ADR-062, ADR-074, ADR-075); release programs are checked to contain neither | none | non-gating `isolation-bench` |
+| Hard tier (microVM, gVisor) | research prototypes, not shipped (ADR-062, ADR-074, ADR-075); release programs are checked to contain neither | none | workflow `isolation-bench`, job `tiers`; says nothing about a release |
 
 `broker doctor` checks every layer. Launch is refused if any required layer is missing (I2), and no flag skips a layer (I8).
 

@@ -39,6 +39,12 @@ jobs:
         run: |
           python3 -I eval/campaigns/test_hours.py
           python3 -I eval/campaigns/test_soak.py
+      - name: probe rows of the newer surfaces (ADR-090)
+        # Every surface added since ADR-050 names a test that tries what is
+        # out of policy and a control, and the tests exist.
+        run: |
+          python3 -I eval/release/test_probes.py
+          python3 -I eval/release/probes.py --check
 
   supply-chain:
     # Risk R14: RustSec advisories, licenses, sources and bans on every push.

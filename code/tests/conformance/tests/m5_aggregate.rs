@@ -44,9 +44,11 @@ fn caps(h: &Harness) -> Capabilities {
 }
 
 fn refused_unsupported(h: &Harness, ws: &Path, limits: Value) {
+    let before = h.refusals().len();
     let r = exec(h, "unsupported", &request(h, ws, "touch ran", limits));
     assert_eq!((r.state, r.failure.unwrap().reason), (State::Refused, FailureReason::LimitUnsupported));
     assert!(!ws.join("ran").exists(), "a refused request runs nothing");
+    assert_eq!(h.refusals()[before..], ["limit_unsupported"], "on the record");
 }
 
 /// Whatever the host, a control it does not enforce is refused, never run

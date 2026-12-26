@@ -165,6 +165,7 @@ fn a_newer_fence_supersedes_the_running_attempt_and_refuses_stale_ones() {
         assert_eq!((r.state, reason(&r)), (State::Refused, Some(FailureReason::Superseded)), "{attempt}: {r:?}");
         assert!(!lab.ws.join(format!("beat-{attempt}")).exists(), "{attempt} never ran");
     }
+    assert_eq!(lab.h.refusals(), ["superseded"; 3], "each on the record");
     lab.finish("a7");
     let r7 = lab.result(a7);
     assert_eq!(r7.state, State::Succeeded, "{r7:?}");

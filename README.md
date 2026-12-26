@@ -24,18 +24,19 @@ authority the task legitimately holds. See
 
 ## Status
 
-Milestones **M0 (contained run)** and **M1 (secrets outside)** are
-implemented and tested; see [`00-meta/Build Log.md`](00-meta/Build%20Log.md)
-for exactly what is and is not verified yet. Since M1 the sandbox holds only
-per-session sentinels: the broker terminates TLS where rules or credentials
-apply, attaches real credentials after authorization (including Claude
-Code's own login), rejects credentials it did not issue, and scopes git
-pushes per repository, branch and force.
+**There is no release yet, and none of this has had an outside security
+review.** AI agents wrote most of the code and reviewed it.
 
-**M2 (policy, audit and learn)** is in progress: every decision goes
-through Cedar, repository policy only narrows and needs approval,
-`broker learn` records and `broker suggest` proposes a least-privilege
-diff (never applied automatically), and decisions export as OCSF events.
+- The milestones M0 to M3 (contained run, secrets outside, policy and
+  learning, CI identity and MCP) are implemented and tested on macOS 15 and
+  26 and on Ubuntu 22.04 and 24.04. M0, M2 and M3 still wait for checks that
+  need outside accounts.
+- M4 (harden and ship) is open. What each release gate has as evidence and
+  what is missing is in the
+  [evidence matrix](90-build/evaluation/M4%20Release-Gate%20Evidence%20Matrix.md).
+- What holds on which platform, and what is never claimed:
+  [platform guarantees](code/docs/PLATFORM_GUARANTEES.md).
+- What each later phase added: [roadmap](code/docs/SANDBOX_MASTER_ROADMAP.md).
 
 ## Quick start
 

@@ -10,12 +10,12 @@
 
 pub mod fs_fixture;
 pub mod m1;
+mod record;
 
 pub use fs_fixture::{
     CanaryHome, FileState, assert_denied_or, assert_fs_denied, assert_read_denied, assert_unlisted_host_file, host_tmp,
 };
 
-use audit::{AuditEvent, DecisionResult, EventKind, Reason, SqliteRecorder};
 use std::io::{Read, Write};
 use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -249,51 +249,6 @@ impl Harness {
                 }
             })
             .collect()
-    }
-
-    pub fn events(&self) -> Vec<AuditEvent> {
-        let db = self.home.path().join("state/audit.db");
-        match SqliteRecorder::open_read_only(&db) {
-            Ok(r) => r.tail(1_000_000).map(|v| v.into_iter().map(|s| s.event).collect()).unwrap_or_default(),
-            Err(_) => vec![],
-        }
-    }
-
-    /// I9: every row of a session carries the attribution its
-    /// `session.start` row does (end user, groups, agent and its hash,
-    /// task, sandbox). Returns the number of session rows checked.
-    pub fn assert_attributed(&self) -> usize {
-        let evs = self.events();
-        let mut n = 0;
-        for start in evs.iter().filter(|e| e.kind == EventKind::SessionStart) {
-            assert!(start.enduser.is_some() && start.agent.is_some() && start.task.is_some(), "{start:?}");
-            assert!(start.sandbox.is_some() && start.agent_sha256.is_some(), "{start:?}");
-            for e in evs.iter().filter(|e| e.session == start.session) {
-                let who = |e: &AuditEvent| {
-                    (e.enduser.clone(), e.enduser_groups.clone(), e.agent.clone(), e.agent_sha256.clone())
-                };
-                assert_eq!(who(e), who(start), "{:?} {:?}", e.kind, e.detail);
-                assert_eq!((&e.task, &e.sandbox), (&start.task, &start.sandbox), "{:?}", e.kind);
-                n += 1;
-            }
-        }
-        n
-    }
-
-    pub fn deny_reasons(&self) -> Vec<Reason> {
-        self.events()
-            .into_iter()
-            // The broker's decisions: kernel-enforced denials are recorded
-            // after the fact (ADR-041), several per session including the
-            // shim's launch checks, and are asserted by m4_kernel_denials.
-            .filter(|e| e.kind != EventKind::KernelDenied)
-            .filter(|e| matches!(&e.decision, Some(d) if d.result == DecisionResult::Deny))
-            .filter_map(|e| e.reason)
-            .collect()
-    }
-
-    pub fn verify_audit(&self) -> Result<u64, audit::VerifyError> {
-        SqliteRecorder::verify_path(&self.home.path().join("state/audit.db"))
     }
 
     pub fn audit_db(&self) -> PathBuf {
