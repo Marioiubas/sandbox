@@ -123,7 +123,7 @@ impl Conn {
             let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
                 .await
                 .map_err(|_| Reason::UpstreamConnectFailed)?;
-            tokio::spawn(async move {
+            self.ctx.live.run(async move {
                 let _ = conn.await;
             });
             up.sender = Some(sender);

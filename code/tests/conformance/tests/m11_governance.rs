@@ -102,7 +102,10 @@ fn governance_holds_forbids_and_rules_every_approval() {
             .expect("the PR is held for approval");
     let id = req.detail["approval"].as_str().unwrap().to_string();
     assert_eq!(req.detail["reason"], "needs_approval");
-    assert_eq!(req.detail["authority_diff"], json!(["+ github pr.create github.com/acme/web"]));
+    // Exactly this request: its path and its body, `{}` (ADR-092).
+    let one = "+ github pr.create github.com/acme/web POST /repos/acme/web/pulls \
+               body=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+    assert_eq!(req.detail["authority_diff"], json!([one]));
 
     // Governance decides how it may be granted.
     for (args, why) in [

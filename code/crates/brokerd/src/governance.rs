@@ -109,7 +109,7 @@ pub fn load() -> Result<Option<Governance>, String> {
     match read_from(&dir(), expected_owner())? {
         State::Absent => Ok(None),
         State::Present(g) => {
-            policy::fleet::current(g.file.valid_until, crate::exec::now())?;
+            policy::fleet::current(g.file.valid_until, crate::clock::now())?;
             Ok(Some(*g))
         }
     }

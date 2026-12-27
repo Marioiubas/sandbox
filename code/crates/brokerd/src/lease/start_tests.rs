@@ -75,7 +75,7 @@ fn lab(fails: bool) -> Lab {
 }
 
 fn params(l: &Lab) -> (StartParams, Vec<OwnedFd>) {
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let p = json!({
         "argv": ["true"],
         "cwd": l.ws,

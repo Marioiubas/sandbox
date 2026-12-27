@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/identity, topic/policy, topic/integrat
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-24
+updated: 2026-12-27
 summary: "broker.capability/v1: the host user issues short-lived capabilities (grants by name, limit ceilings, tiers, delegation depth) to named principals; a holder delegates only narrower ones; revocation cascades to descendants and ends their running sessions; broker exec requests may name a capability and are admitted only within it. Step-up approvals are bound to principal, session, exact operation, policy identity and an expiry. Capabilities live in brokerd behind the control socket, never in a sandbox."
 related: ["[[ADR-037 Step-Up Approvals as Built]]", "[[ADR-044 Grant JWT Deferred Until a Remote Mode Exists]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-051 MCP Tool Allowlists and Per-Call Approvals]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[ADR-056 Aggregate Session Limits via Delegated cgroup v2]]", "[[I1 No Secrets in the Sandbox]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Object Capabilities]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]"]
 sources: []
@@ -158,3 +158,4 @@ Tests: `policy::cedar::github_tests::an_approval_names_the_exact_body_and_commit
 - 2026-12-20: CI green on Linux and macOS at 3b71780 (https://github.com/Marioiubas/sandbox/pull/4); status set to built.
 - 2026-12-20: ADR-063: a grant also checks session, workload and attempt revocation (ADR-061), and a session ending cannot fall between an `approval.granted` row and its grant.
 - 2026-12-24: [[ADR-076 The Audit Record Decides What Is Revoked]]: a capability revocation on the audit record is in force though its file could not be written or brokerd died there; one issued but never stored is recorded as revoked (`delegation::recover`).
+- 2026-12-27: corrected: actions other than plain HTTP did not carry their content. An approved merge covered every pull request of that repository. GitHub, S3 and publish keys now bind method, path, query and body; a push still names its commit ([[ADR-092 What the Debugging Review Found]]).

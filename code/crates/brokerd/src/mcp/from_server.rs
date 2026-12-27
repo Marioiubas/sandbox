@@ -117,8 +117,10 @@ impl Relay<'_> {
     }
 
     /// The server sent a frame too large to read. Which one is not known: if
-    /// the broker waits for its tools, that counts as the answer. The agent
-    /// is told if it can only be the answer to its one call.
+    /// the broker waits for its tools, that counts as the answer. If the
+    /// agent waits for one call, it is told that this one failed: better than
+    /// to wait for ever. Should it have been something else, the real answer
+    /// is dropped when it comes.
     pub fn on_too_large(&mut self) -> Option<Value> {
         if self.relist.is_some() {
             self.relisted(Err("a frame over the size limit while re-listing".into()));
@@ -138,7 +140,11 @@ impl Relay<'_> {
     /// re-read).
     fn on_relist(&mut self, id: &str, v: &Value) -> Option<Value> {
         let expected_prefix = format!("broker-relist-{}-", self.relists);
-        let (page, mut acc) = self.relist.take().filter(|_| id.starts_with(&expected_prefix))?;
+        // The answer to an earlier question, if it changed again since.
+        if !id.starts_with(&expected_prefix) {
+            return None;
+        }
+        let (page, mut acc) = self.relist.take()?;
         let res = v.get("result");
         let tools = res.and_then(|r| r.get("tools")).and_then(|t| t.as_array());
         let next = res.and_then(|r| r.get("nextCursor")).filter(|c| !c.is_null()).cloned();

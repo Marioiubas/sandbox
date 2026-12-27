@@ -315,7 +315,7 @@ fn new_nested_repositories_are_quarantined_at_teardown() {
     std::fs::create_dir_all(f.repo.join("sub/deep/.git/hooks")).unwrap();
     std::fs::create_dir_all(f.repo.join("lib")).unwrap();
     std::fs::write(f.repo.join("lib/.git"), "gitdir: x\n").unwrap();
-    let q = at_launch.quarantine("abcd1234");
+    let q = at_launch.quarantine("abcd1234", None);
     assert_eq!(q.left, vec![]);
     let mut moved = q.moved;
     moved.sort();

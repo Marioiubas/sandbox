@@ -1,0 +1,45 @@
+# Who may depend on whom (ADR-091). `layers.py --check` compares this with the
+# code, in CI. A new crate or module has to be given its place here.
+
+# Every crate and the workspace crates it may use. An entry nobody needs any
+# more fails too.
+[crates]
+audit = []
+execspec = []
+grant = []
+mcpguard = []
+microvm = []
+netguard = ["audit"]
+launcher = ["microvm"]
+policy = ["audit", "netguard"]
+tls = ["netguard"]
+creds = ["audit", "netguard", "policy"]
+l7 = ["audit", "netguard", "policy"]
+learn = ["audit", "netguard", "policy"]
+brokerd = ["audit", "creds", "execspec", "grant", "l7", "launcher", "mcpguard", "netguard", "policy", "tls"]
+broker-cli = ["audit", "brokerd", "creds", "execspec", "launcher", "learn", "netguard", "policy", "tls"]
+
+# The modules of brokerd, lowest layer first. A module may use its own layer
+# and those below it.
+[[brokerd]]
+name = "base"
+what = "no knowledge of sessions or of each other"
+modules = ["accelerators", "aside", "audit_query", "clock", "dirs", "harden", "host_policy", "kernel_denials", "profiles", "proto", "refusal", "rewind", "state_file", "upstream", "workspace"]
+
+[[brokerd]]
+name = "rules"
+what = "says whether something may run; never starts, ends or knows a running session"
+modules = ["delegation", "fence", "fetch", "governance", "identity", "leftovers", "repo_policy", "restrictions", "revocation", "session_util", "shadow", "single", "tenants"]
+
+[[brokerd]]
+name = "run"
+what = "running sessions: launch, traffic, end"
+modules = ["approvals", "enforcer", "exec", "fleet", "l7_pipeline", "labels", "lease", "login", "mcp", "pipeline", "session", "session_l7"]
+# These use each other in a circle, through `session::Daemon` and
+# `pipeline::PipelineCtx`. Whether it may grow is for who reviews the change.
+circle = ["approvals", "enforcer", "exec", "fleet", "l7_pipeline", "labels", "lease", "login", "mcp", "pipeline", "session", "session_l7"]
+
+[[brokerd]]
+name = "serve"
+what = "the control socket and the process"
+modules = ["process", "server"]

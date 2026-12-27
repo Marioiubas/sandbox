@@ -132,7 +132,7 @@ impl Held {
     }
 
     pub fn lapsed(&self) -> bool {
-        self.d.leases.lapsed(&self.ws, &self.wl, self.fence, crate::exec::now())
+        self.d.leases.lapsed(&self.ws, &self.wl, self.fence, crate::clock::now())
     }
 }
 
@@ -150,7 +150,7 @@ pub fn rpc(d: &crate::session::Daemon, p: &serde_json::Value) -> Result<serde_js
     let fence = p.get("fence").and_then(|v| v.as_u64()).ok_or("fence must be a positive integer")?;
     let ttl = p.get("ttl_secs").and_then(|v| v.as_i64()).ok_or("ttl_secs must be an integer")?;
     let by = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
-    let l = d.leases.renew((ws, wl, fence), ttl, crate::exec::now, |l| {
+    let l = d.leases.renew((ws, wl, fence), ttl, crate::clock::now, |l| {
         let mut ev = AuditEvent::new(EventKind::LeaseRenewed)
             .detail("workspace_id", ws)
             .detail("workload_id", wl)

@@ -1,4 +1,5 @@
 use super::*;
+use crate::clock::deadline;
 use execspec::{ArtifactRef, Limits, OutputSpec};
 
 type Case = (Box<dyn Fn(&mut ExecutionRequest)>, FailureReason);

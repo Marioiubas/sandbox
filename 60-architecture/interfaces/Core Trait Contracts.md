@@ -7,7 +7,7 @@ tags: [sandbox/architecture, interface, topic/build, invariant/i1, invariant/i2,
 status: proposal
 confidence: medium
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2026-12-27
 summary: "The four Rust traits where crates meet, with SandboxSpec: SandboxBackend (probe, launch, must fail closed), ProtocolAdapter (claims, classify into Cedar requests that must all allow), CredentialIssuer (mint, attach; material never leaves broker memory) and Recorder (append returns chain hash)."
 related: ["[[Sandbox Launcher]]", "[[Git Smart-HTTP Adapter]]", "[[Credential Injector and Issuers]]", "[[Audit Recorder and Event Schema]]", "[[Policy Engine and Entity Builder]]", "[[I1 No Secrets in the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[Repository Layout]]", "[[M0 Contained Run]]", "[[GitHub API Adapter]]", "[[Registry and LLM API Adapters]]", "[[MCP Guard]]", "[[Hostname Canonicaliser]]", "[[Netguard Ingress]]", "[[TLS Termination and Per-Session CA]]", "[[Broker Cedar Schema]]", "[[I6 Single Canonicaliser]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Tech Stack]]", "[[Internal Grant JWT]]", "[[ADR-015 Rust for the Endpoint and Custom Proxy]]"]
 sources: ["https://github.com/omjadas/hudsucker", "https://crates.io/crates/landlock", "https://github.com/craigbalding/safeyolo/issues/620"]
@@ -28,6 +28,20 @@ These four traits are the module boundaries of the endpoint. Each crate in [[Rep
 | `ProtocolAdapter` | `l7/adapters/{git_smart_http,github_api,npm,pypi,crates,llm_apis,mcp}` | `l7` pipeline | [[I6 Single Canonicaliser]] (takes `CanonicalHost`) |
 | `CredentialIssuer` | `creds/issuers/{static,github_app,aws_sts,oauth_exchange,vault}` | `l7` pipeline after authorization | [[I1 No Secrets in the Sandbox]] |
 | `Recorder` | `audit` | every crate that decides | [[I9 Hash-Chained Audit Outside the Sandbox]] |
+
+## The interfaces that exist (2026-12-27)
+
+The plan below named four traits. Two were built, two became plain functions, and three others were needed. `code/` is the authority; this is the map.
+
+| Interface | Where | What it separates |
+|---|---|---|
+| `SandboxBackend` | `launcher` | the daemon from Seatbelt, bubblewrap, a microVM or gVisor; has `tier()` beside the planned methods |
+| `Recorder` | `audit` | decisions from the log they are written to |
+| `PolicyResolver` | `netguard` | the pipeline from DNS |
+| `SecretReader` | `creds` | credentials from where they are kept |
+| `Transport` | `creds` | issuers from the network |
+
+`ProtocolAdapter` became `l7::classify::{plan, actions}`, which return `policy::Action`s. `CredentialIssuer` became `creds::SessionCreds::get(&AllowedBinding)` and `creds::attach`. Which crate may use which is in `code/eval/architecture/layers.toml` ([[ADR-091 Modules Keep to Their Layers]]).
 
 ## Signatures (verbatim from the report; Proposal; not compiled)
 
@@ -215,3 +229,4 @@ Implemented by (each of these notes carries `implements:: [[Core Trait Contracts
 
 - 2026-09-24: `SandboxBackend` (`code/crates/launcher/src/lib.rs`) and `Recorder` (`code/crates/audit/src/lib.rs`) implemented with the documented contracts. `launch` takes the spec by value (it owns the stdio descriptors). `ProtocolAdapter` and `CredentialIssuer` arrive with their first implementations in M1. `CanonicalHost` has private fields and only `netguard::canon` constructs it.
 - 2026-09-24 (M1): `CredentialIssuer` is realised as `creds::SessionCreds::get(&AllowedBinding)` plus `creds::attach`; issuers reach their APIs through the `creds::issuers::Transport` trait (implemented by brokerd). `ProtocolAdapter` is realised as `l7::classify::{plan, actions}` returning `policy::Action`s; adapters never touch credentials.
+- 2026-12-27: the section "The interfaces that exist" added; two traits of the plan were never built ([[ADR-091 Modules Keep to Their Layers]]).

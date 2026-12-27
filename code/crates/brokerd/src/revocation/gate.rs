@@ -67,7 +67,7 @@ mod tests {
         dirs.ensure().unwrap();
         let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let (d2, now) = (dirs.clone(), crate::exec::now());
+        let (d2, now) = (dirs.clone(), crate::clock::now());
         AFTER_GATE.set(Some(Box::new(move || {
             let job = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
             tx.send(is_revoked(&d2, &job, now)).unwrap();

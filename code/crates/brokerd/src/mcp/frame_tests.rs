@@ -55,6 +55,23 @@ fn a_server_that_does_not_say_what_changed_is_unpinned() {
     assert!(r.on_agent(&call(1, "read")).1.is_some());
 }
 
+/// Two changes in a row: the answer to the first question is out of date,
+/// and does not stop the broker from hearing the second.
+#[test]
+fn a_server_that_changes_twice_and_says_to_what_stays_pinned() {
+    let f = fx();
+    let mut r = relay(&f, Pin::Pinned(manifest()));
+    let (first, second) = (changed(&mut r), changed(&mut r));
+    assert_ne!(first["id"], second["id"]);
+    let answer =
+        |ask: &Value, tools: Value| frame(json!({"jsonrpc": "2.0", "id": ask["id"], "result": {"tools": tools}}));
+    r.on_server(&answer(&first, json!([])));
+    assert!(r.relist_until.is_some(), "still asked");
+    r.on_server(&answer(&second, json!(manifest().tools)));
+    assert!(r.relist_until.is_none());
+    assert!(r.on_agent(&call(1, "read")).1.is_some());
+}
+
 #[test]
 fn an_answer_too_large_to_read_is_on_record_and_told() {
     let f = fx();

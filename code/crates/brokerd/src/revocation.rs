@@ -310,36 +310,6 @@ pub fn operator(p: &serde_json::Value) -> Result<Option<String>, String> {
     }
 }
 
-/// `session.revoke {session_id | workspace_id, workload_id[, attempt_id],
-/// operator?, ttl_secs?}`. Running sessions in scope end at once.
-pub fn rpc(d: &crate::session::Daemon, params: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let scope = Scope::from_params(params)?;
-    let op = operator(params)?;
-    let secs = params.get("ttl_secs").map(|v| v.as_i64().ok_or("ttl_secs must be an integer")).transpose()?;
-    let user = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
-    let out = revoke(
-        &d.dirs,
-        d.recorder.as_ref(),
-        scope,
-        op.as_deref(),
-        &user,
-        secs.unwrap_or(DEFAULT_SECS),
-        crate::exec::now(),
-    );
-    tell(d, &out);
-    out
-}
-
-/// Sessions look now whether this revocation is theirs. Not after an error
-/// that stopped nothing: with an unreadable file every session that looks
-/// counts as revoked, and one request would end them all.
-pub(crate) fn tell<T>(d: &crate::session::Daemon, out: &Result<T, String>) {
-    if out.as_ref().map_or_else(|e| e.ends_with(NOT_RECORDED), |_| true) {
-        d.enforcer.wake();
-        d.revocations.send_modify(|n| *n += 1);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,10 +377,10 @@ mod tests {
         BEFORE_FILE.set(Some(Box::new(move || {
             let _watch = watch(&d2);
             let job = Subject { session_id: "01S", exec: Some(("ws", "job", "a1")) };
-            tx.send(is_revoked(&d2, &job, crate::exec::now())).unwrap();
+            tx.send(is_revoked(&d2, &job, crate::clock::now())).unwrap();
         })));
         let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
-        revoke(&dirs, &rec, scope, None, "local:u", 60, crate::exec::now()).unwrap();
+        revoke(&dirs, &rec, scope, None, "local:u", 60, crate::clock::now()).unwrap();
         assert!(rx.try_recv().unwrap(), "it was let in while the file was slow");
     }
 
@@ -430,11 +400,11 @@ mod tests {
         BEFORE_FILE.set(Some(Box::new(move || {
             assert!(is_revoked(&d2, &JOB, 0), "it is on record and admits its attempt");
             std::thread::sleep(std::time::Duration::from_millis(1100));
-            assert!(!is_revoked(&d2, &JOB, crate::exec::now()));
+            assert!(!is_revoked(&d2, &JOB, crate::clock::now()));
             *l2.lock().unwrap() = Some(watch(&d2));
         })));
         let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };
-        revoke(&dirs, &rec, scope, None, "local:u", 1, crate::exec::now()).unwrap();
+        revoke(&dirs, &rec, scope, None, "local:u", 1, crate::clock::now()).unwrap();
         assert!(earlier.saw(&JOB, &[]));
         assert!(!later.lock().unwrap().take().unwrap().saw(&JOB, &[]), "it had run out");
     }

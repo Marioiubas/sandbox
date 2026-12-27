@@ -20,12 +20,22 @@ fn setup(other: &str) -> Fx {
     let ca = TestCa::new(dir.path());
     let github: Handler = Arc::new(|s: &Seen| match (s.method.as_str(), s.path.as_str()) {
         ("GET", "/repos/acme/public") => Reply::new(200, r#"{"private": false, "visibility": "public"}"#),
+        // Long enough for the session to change while the broker asks.
+        ("GET", "/repos/acme/slow") => {
+            std::thread::sleep(Duration::from_secs(3));
+            Reply::new(200, r#"{"private": false, "visibility": "public"}"#)
+        }
         ("GET", "/repos/acme/secret") => Reply::new(200, r#"{"private": true, "visibility": "private"}"#),
         ("GET", _) => Reply::new(200, "[]"),
         _ => Reply::new(201, "{}"),
     });
     let api = HttpsServer::start(&ca, "api.github.com", github);
-    let sink: Handler = Arc::new(|_: &Seen| Reply::new(200, "ok"));
+    let sink: Handler = Arc::new(|s: &Seen| {
+        if s.path == "/slow" {
+            std::thread::sleep(Duration::from_secs(10));
+        }
+        Reply::new(200, "ok")
+    });
     let up = HttpsServer::start(&ca, "up.example", sink);
     let h = Harness::new("version = 1\n");
     h.write_secret("gh-token", TOKEN.as_bytes());
@@ -117,6 +127,61 @@ fn an_approval_for_the_session_covers_the_same_write_only() {
     f.h.verify_audit().unwrap();
 }
 
+/// A write that was allowed at first and is held only once the broker knows
+/// the repository: its approval, too, names the request.
+#[test]
+fn an_approval_names_its_request_however_late_it_is_held() {
+    let f = setup("");
+    let script = format!(
+        "curl -sS -o /dev/null -w '%{{http_code}}' -X POST -H \"Authorization: Bearer $GH_TOKEN\" -d '{{\"title\": \"late\"}}' \
+         https://api.github.com:{}/repos/acme/slow/pulls & sleep 1; {} wait",
+        f.api.port,
+        both_labels(f.api.port)
+    );
+    let r = f.h.sh(&script);
+    assert_eq!(r.stdout.trim(), "403", "{r:?}");
+    let evs = f.h.events();
+    let req = evs.iter().find(|e| e.kind == EventKind::ApprovalRequested).expect("an approval to give");
+    let held = evs.iter().find(|e| e.request_id == req.request_id && e.reason == Some(Reason::RuleOfTwo)).unwrap();
+    assert!(held.detail.contains_key("approval"));
+    for key in req.detail["authority_diff"].as_array().unwrap() {
+        let key = key.as_str().unwrap();
+        assert!(key.contains("/repos/acme/slow/pulls") && key.contains(" body=sha256:"), "{key}");
+    }
+}
+
+/// What the user allowed is published, and only that. A package nobody can
+/// read is said to be one, also when the session may not write either.
+#[test]
+fn an_approved_package_is_published() {
+    let f = setup("protocol = \"registry\"\nmethods = [\"GET\", \"PUT\"]");
+    let put = |what: &str| {
+        format!(
+            "printf '{what}' | curl -sS -o /dev/null -w '%{{http_code}} ' -X PUT --data-binary @- https://up.example:{}/left-pad; ",
+            f.other.port
+        )
+    };
+    let script = format!(
+        "{}{}i=0; while [ ! -f approved ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; {}{}",
+        both_labels(f.api.port),
+        put("\\377\\376one"),
+        put("\\377\\376two"),
+        put("\\377\\376one"),
+    );
+    let child = f.h.spawn_sh(&script);
+    let id = wait_for(Duration::from_secs(60), || {
+        let e = f.h.events().into_iter().find(|e| e.kind == EventKind::ApprovalRequested)?;
+        Some(e.detail["approval"].as_str()?.to_string())
+    })
+    .expect("a pending approval");
+    let r = f.h.broker(&["approve", &id, "--yes"]);
+    assert!(r.code == 0 && r.stdout.contains("body of 5 bytes that is binary"), "{r:?}");
+    std::fs::write(f.h.repo_path().join("approved"), b"").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "403 403 200");
+    assert_eq!(f.other.seen().iter().map(|s| s.body.clone()).collect::<Vec<_>>(), [b"\xff\xfeone".to_vec()]);
+}
+
 /// A registry grant that names a write method lets the agent ask to
 /// publish; the user decides.
 #[test]
@@ -131,4 +196,18 @@ fn a_publish_waits_for_approval() {
     let req = evs.iter().find(|e| e.kind == EventKind::ApprovalRequested).expect("an approval to give");
     assert_eq!(req.detail["reason"].as_str(), Some("needs_approval"));
     assert!(f.other.seen().iter().all(|s| s.method == "GET"), "nothing was published");
+}
+
+/// The agent is gone and the server has not answered yet: what went through
+/// a connection that is only passed on is on record before the end is.
+#[test]
+fn a_cut_off_connection_is_on_record_before_the_end() {
+    let f = setup("");
+    let r = f.h.sh(&format!("curl -skS -o /dev/null https://up.example:{}/slow & sleep 2", f.other.port));
+    assert_eq!(r.code, 0, "{r:?}");
+    let evs = f.h.events();
+    let at = |k: EventKind| evs.iter().position(|e| e.kind == k);
+    let (out, stop) = (at(EventKind::RequestOutcome).expect("the outcome"), at(EventKind::SessionStop).unwrap());
+    assert!(out < stop, "{out} {stop}");
+    assert!(evs[out].detail["bytes_out"].as_u64() > Some(100) && evs[out].detail["bytes_in"].as_u64() > Some(100));
 }

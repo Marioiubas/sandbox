@@ -257,11 +257,11 @@ pub async fn session_identity(
         match cur.as_ref() {
             Some(c) if c.spec.issuer != spec.issuer || c.spec.client_id != spec.client_id => {
                 *cur = None;
-                return none("the login is for another identity provider").map(Held::Known);
+                none("the login is for another identity provider").map(Held::Known)
             }
             Some(c) if c.until <= SystemTime::now() => {
                 *cur = None;
-                return none("the login has expired").map(Held::Known);
+                none("the login has expired").map(Held::Known)
             }
             Some(c) if c.id_exp - now() > REFRESH_MARGIN => Ok(Held::Known(Some(c.identity.clone()))),
             Some(Current { refresh: Some(r), endpoints, .. }) => Ok(Held::Stale(endpoints.clone(), r.clone())),
@@ -301,9 +301,13 @@ pub async fn session_identity(
     match refreshed {
         Ok((id, exp, new_rt)) => {
             let mut cur = d.logins.current.lock().map_err(|_| "login state poisoned")?;
-            // Signed out, or signed in anew, while the answer was awaited.
             let Some(c) = cur.as_mut().filter(|c| c.holds(&rt)) else {
-                return none("the login changed while it was refreshed");
+                // Signed out, or signed in anew, while the answer was awaited.
+                drop(cur);
+                return match held()? {
+                    Held::Known(id) => Ok(id),
+                    Held::Stale(..) => none("the login changed while it was refreshed"),
+                };
             };
             if id.subject != c.identity.subject {
                 *cur = None;

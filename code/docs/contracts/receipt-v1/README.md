@@ -8,7 +8,7 @@ A verifier asks for one execution and later accepts its outcome. CodeProof judgi
 
 1. **This outcome answers my request.** The request carries the verifier's `challenge`, and the receipt binds it. This is replay resistance: a receipt for another request, or an earlier run, does not verify against a new challenge.
 2. **The host recorded this outcome.** The receipt names the session's hash-chained `session.stop` row (the anchor). Verification compares every result field that the row chains with the receipt's:
-   - state, failure, outputs, executable, effective policy, exit code and evidence digest;
+   - state, failure, outputs, executable, effective policy and its digest, exit code, signal, usage, workspace copy, start, end and evidence digest (rows written before ADR-092 have no start and end);
    - from the `session.start` row, the challenge and the workspace, workload and attempt ids.
 3. **The record was not rewritten since.** A witness kept checkpoints of the log off the host. Verification requires the log to still match them.
 

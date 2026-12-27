@@ -204,7 +204,7 @@ impl Running {
         // from a member: stopped first, then killed.
         self.kill_and_wait();
         self.clients.wait();
-        let git = super::workspace::restore(self.id.as_str(), &self.placeholders, &self.repositories);
+        let git = crate::workspace::restore(self.id.as_str(), &self.placeholders, &self.repositories);
         let _ = std::fs::remove_dir_all(&self.session_dir);
         let _ = std::fs::remove_dir_all(&self.session_tmp);
         if let Ok(mut s) = daemon.sessions.lock() {
@@ -221,7 +221,7 @@ impl Running {
             .detail("exit_code", exited.code.map(i64::from))
             .detail("exit_signal", exited.signal.map(i64::from))
             .detail("stats", self.stats.snapshot());
-        let ev = super::workspace::note(ev, &git);
+        let ev = crate::workspace::note(ev, &git);
         let (held, d) = how();
         let ev = match d {
             Some((k, v)) => ev.detail(k, v),

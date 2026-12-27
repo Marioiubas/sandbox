@@ -310,7 +310,18 @@ impl Conn {
         if !unknown.is_empty() {
             self.resolve_visibility(&unknown, issued.as_ref().map(|(i, _, spec, _)| (i.as_ref(), spec))).await;
             self.fill_visibility(&mut actions);
-            let again = self.ctx.policy.authorize_l7_body(&self.adm, &actions, bound.as_ref().map(|b| b.content()));
+            let mut again = self.ctx.policy.authorize_l7_body(&self.adm, &actions, bound.as_ref().map(|b| b.content()));
+            // Held only now: the labels may have changed meanwhile.
+            let bound = match bound {
+                Some(b) => Some(b),
+                None => match self
+                    .bind_body(&parts.headers, path.query(), &actions, &mut again, &mut body, &mut buffered)
+                    .await
+                {
+                    Ok(b) => b,
+                    Err(r) => return self.deny(&rid, r, vec![], &verbs, None, None),
+                },
+            };
             let cred = |d: &policy::L7Decision| d.binding.as_ref().map(|b| b.credential().id.clone());
             if let Err(reason) = again.result {
                 let json: Vec<serde_json::Value> = actions.iter().map(|a| a.to_json()).collect();

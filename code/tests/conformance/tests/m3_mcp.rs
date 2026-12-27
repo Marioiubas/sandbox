@@ -267,3 +267,30 @@ fn a_revoked_server_session_ends_and_its_agent_goes_on() {
     until("the agent ends", &mut || agent.try_wait().unwrap().is_some());
     f.h.verify_audit().unwrap();
 }
+
+/// A server that says its tools changed has 20 s to say to what. A call made
+/// meanwhile waits, and is refused when it does not (ADR-092).
+#[test]
+fn a_server_that_changes_and_does_not_say_to_what_is_revoked() {
+    let f = setup();
+    let hello = session_frames().into_iter().take(2);
+    f.connect("gh", &hello.clone().collect::<Vec<_>>());
+    assert_eq!(f.broker(&["mcp", "approve", "gh"]).0, 0);
+    std::fs::write(f.desc.with_file_name("silent"), "").unwrap();
+    let lines = |v: Vec<Value>| v.iter().map(|x| format!("{x}\n")).collect::<String>();
+    std::fs::write(f.h.repo_path().join("first"), lines(hello.chain([call(3, "env_probe")]).collect())).unwrap();
+    std::fs::write(f.h.repo_path().join("later"), lines(vec![call(4, "env_probe")])).unwrap();
+    let t = std::time::Instant::now();
+    let r = f.h.sh(&format!("(cat first; sleep 3; cat later) | {} mcp connect gh", f.h.bins.broker.display()));
+    let took = t.elapsed().as_secs();
+    let reply = |id: u64| {
+        r.stdout
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| v["id"] == id)
+            .unwrap_or_default()
+    };
+    assert!(reply(3).get("result").is_some(), "control: {r:?}");
+    assert_eq!(reason(&reply(4)), Some("mcp_manifest_changed"), "{r:?}");
+    assert!((20..60).contains(&took), "it waited for the server: {took} s");
+}

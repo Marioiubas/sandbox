@@ -25,7 +25,6 @@ mod mcp_launch;
 #[cfg(test)]
 mod replaced_tests;
 mod running;
-pub(crate) mod workspace;
 
 pub use mcp_launch::{McpProcess, McpStartError, Serves};
 pub(crate) use running::Supervised;
@@ -122,8 +121,8 @@ impl<E: std::fmt::Display> From<E> for StartFailure {
     }
 }
 
-impl From<crate::exec::Refusal> for StartFailure {
-    fn from(r: crate::exec::Refusal) -> Self {
+impl From<crate::refusal::Refusal> for StartFailure {
+    fn from(r: crate::refusal::Refusal) -> Self {
         StartFailure { message: r.message, layers: vec![], exec_reason: Some(r.reason) }
     }
 }
@@ -257,14 +256,14 @@ impl Daemon {
         let mut workload_slot = None;
         // What ends the attempt also ends the reading that admits it.
         let claimed = params.execution.as_ref().and_then(|r| r.capability.as_deref());
-        let chain = claimed.and_then(|c| crate::delegation::lookup(&self.dirs, c, crate::exec::now()).ok());
+        let chain = claimed.and_then(|c| crate::delegation::lookup(&self.dirs, c, crate::clock::now()).ok());
         let held = chain.map(|c| c.chain.into_iter().chain([c.id]).collect()).unwrap_or_default();
         let terms =
             crate::enforcer::Terms::new(watch, id.as_str(), params.execution.clone(), held, self.leases.clone());
         let ask = || match terms.over() {
-            Some(c) => Err(crate::exec::Refusal::of(c)),
+            Some(c) => Err(crate::refusal::Refusal::of(c)),
             None if self.stopping() => {
-                Err(crate::exec::Refusal::new(execspec::FailureReason::BrokerUnavailable, "brokerd is stopping"))
+                Err(crate::refusal::Refusal::new(execspec::FailureReason::BrokerUnavailable, "brokerd is stopping"))
             }
             None => Ok(()),
         };
@@ -275,7 +274,7 @@ impl Daemon {
                 }
                 crate::exec::same::check(&params, req)?;
                 let tier = crate::exec::tier_of(self.backend.as_ref());
-                let a = crate::exec::admit_while(&self.dirs, req, &cwd, crate::exec::now(), tier, &ask)?;
+                let a = crate::exec::admit_while(&self.dirs, req, &cwd, crate::clock::now(), tier, &ask)?;
                 (a.full_policy, Some((a.narrowed, a.effective)))
             }
             None => (crate::tenants::local(load_user_policy(&self.dirs)?, &cwd)?, None),
@@ -302,18 +301,18 @@ impl Daemon {
             if held_to.governance.as_ref().map(|g| &g.digest) != admitted {
                 let m = "the managed governance changed between admission and launch";
                 let reason = execspec::FailureReason::EffectivePolicyMismatch;
-                return Err(crate::exec::Refusal::new(reason, m).into());
+                return Err(crate::refusal::Refusal::new(reason, m).into());
             }
             ask()?;
             // Consumed now (ADR-068); attempts it supersedes end, and
             // this one launches only once they are torn down.
             let slot = self.workloads.enter(&req.workspace_id, &req.workload_id, id.as_str());
-            if crate::fence::claim(&self.dirs, req, crate::exec::now())? {
+            if crate::fence::claim(&self.dirs, req, crate::clock::now())? {
                 self.revocations.send_modify(|n| *n += 1);
                 self.enforcer.wake();
                 let superseded = || {
                     let (ws, wl) = (&req.workspace_id, &req.workload_id);
-                    crate::fence::superseded(&self.dirs, ws, wl, req.fence, crate::exec::now())
+                    crate::fence::superseded(&self.dirs, ws, wl, req.fence, crate::clock::now())
                 };
                 self.workloads.wait_alone(&slot, superseded, crate::fence::slots::WAIT).await?;
             }
@@ -343,7 +342,7 @@ impl Daemon {
                 capability: cap.map(|c| c.id.clone()),
                 policy_digest: match &effective {
                     Some(e) => e.digest(),
-                    None => execspec::policy_digest(&crate::exec::policy_bytes(&self.dirs).unwrap_or_default()),
+                    None => execspec::policy_digest(&crate::host_policy::policy_bytes(&self.dirs).unwrap_or_default()),
                 },
                 not_after: exec_not_after,
                 governance_digest: crate::fleet::governance(self).ok().flatten().map(|g| g.digest),
@@ -367,13 +366,13 @@ impl Daemon {
             }
             // What was asked at admission, once more: an attempt may have
             // waited for the one it supersedes (ADR-068, ADR-076).
-            Ok(_) if lease.as_ref().is_some_and(|l| l.lapsed()) => Err(crate::exec::Refusal::new(
+            Ok(_) if lease.as_ref().is_some_and(|l| l.lapsed()) => Err(crate::refusal::Refusal::new(
                 execspec::FailureReason::LeaseExpired,
                 "the scheduler's lease lapsed before the launch",
             )
             .into()),
             Ok(a) => {
-                match params.execution.as_ref().map(|r| crate::exec::not_revoked(&self.dirs, r, crate::exec::now())) {
+                match params.execution.as_ref().map(|r| crate::exec::not_revoked(&self.dirs, r, crate::clock::now())) {
                     Some(Err(e)) => Err(e.into()),
                     _ => {
                         let who = a.identity.as_ref().map(|i| (i.issuer.clone(), i.subject.clone()));

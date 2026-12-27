@@ -27,7 +27,9 @@ addrs = ["10.20.30.40"]        # optional pinned addresses; no DNS query is made
 allow_addr_classes = ["private"]  # needed to reach a non-public address
 
 [filesystem]
-write = ["~/scratch"]          # extra writable roots (never $HOME itself)
+write = ["~/scratch"]          # extra writable roots (never $HOME itself);
+                               # git repositories in them are NOT protected:
+                               # the agent can change their hooks
 deny_read = ["~/secrets"]      # added to the built-in secret list; inside the
                                # workspace it cannot be written or moved either
 ```
@@ -269,6 +271,15 @@ The review shows exactly which action would be allowed (for example
 `+ git.push github.com/acme/web refs/heads/agent/fix force=false`) and
 which requests set the labels, from the broker's own records. The agent
 then retries. An agent cannot approve its own requests.
+
+An approval covers the request that was shown and no other: its method,
+path, query and body. With `--for-session` the same request may be repeated.
+A client that sends other bytes on each try (some choose a new multipart
+boundary) asks again every time.
+A write to a package registry (`protocol = "registry"` with a write method
+in `methods`) is a publish and always needs approval; if the package is
+binary or over 64 KiB, the review gives its size and digest instead of its
+content.
 
 A write tool of a pinned MCP server (`tools.write`) held by the Rule of
 Two is approved the same way, for exactly that call: the review shows the

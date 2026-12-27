@@ -68,7 +68,7 @@ impl Clients {
     /// Return once the last one is over: its peer is dead, so it ends by
     /// itself and says so in the log, or it is dropped.
     pub(super) fn wait(&self) {
-        let until = Instant::now() + PATIENCE + Duration::from_millis(200);
+        let until = Instant::now() + 2 * PATIENCE;
         while !self.task.is_finished() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -101,8 +101,10 @@ async fn accept(l: Listener, ctx: Arc<PipelineCtx>, stop: Arc<Notify>) {
         }
     }
     drop(l);
-    // What is left then is dropped with the set.
     let _ = tokio::time::timeout(PATIENCE, async { while open.join_next().await.is_some() {} }).await;
+    // What is left is stopped, and has stopped: it writes no row after this.
+    open.shutdown().await;
+    ctx.live.stopped().await;
 }
 
 #[cfg(test)]

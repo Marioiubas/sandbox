@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/mcp, invariant/i1, invariant/i5, invar
 status: built
 confidence: medium
 created: 2026-09-25
-updated: 2026-12-25
+updated: 2026-12-27
 summary: "Stdio MCP servers are pinned by name in user/org policy, reached by the in-sandbox stub `broker mcp connect <name>` through the session proxy's reserved name, started by the daemon as their own sandboxed session with their own egress grants and sentinel credentials, pinned by a canonical digest of their whole tools list, approved on the host, and relayed with every tools/call authorized; remote servers, `mcp wrap`, argument-schema validation and non-tool capabilities are not built."
 related: ["[[MCP Guard]]", "[[ADR-012 MCP Servers as Pinned Sandboxed Principals]]", "[[Trifecta Session Labels]]", "[[I1 No Secrets in the Sandbox]]", "[[I5 Config Outside Writable Mounts]]", "[[postmark-mcp Rug Pull]]", "[[M3 CI Identity and MCP]]", "[[ADR-038 MCP Server Sessions Share Agent Labels]]", "[[ADR-047 MCP Pin Covers What Reaches the Agent]]", "[[MOC Decisions]]"]
 sources: []
@@ -69,3 +69,4 @@ Upholds I1 (sentinels for server credentials), I5 (definitions and approvals out
 - 2026-10-06: amended by [[ADR-047 MCP Pin Covers What Reaches the Agent]] after a configuration-trust review (F7 to F10): server `instructions`, `serverInfo` and capabilities reached the agent unpinned; server notifications reached it in any pin state; the command was pinned by path only; the approve view truncated descriptions. Tests: see ADR-047.
 - 2026-12-25 (T17): the stub copies with plain reads and writes. `std::io::copy` uses `splice(2)` on Linux, and the one from the socket into the stdout pipe is enough to keep the answers from the agent: on Linux 6.18 an agent that used the stub through pipes and waited for each answer got the one to `initialize` and nothing after it, and the stub stayed when the agent had gone (found by the Chronos session, 0 of 20 calls). It does not show on macOS, where `std::io::copy` does not splice, and the repair was not run on Linux here. Chronos ran it there: 20 of 20 answers. Test: `m17_over::an_agent_that_waits_for_each_answer_gets_it_through_pipes`.
 - 2026-12-25: the cause above is corrected. We first wrote that it takes two splices on one socket. Chronos tried each direction alone: the splice from the socket into the stdout pipe is enough (0 of 20 answers), the other one alone does no harm (20 of 20). Probably it holds the pipe while it waits for the socket; nobody checked that in the kernel. The repair stays as it was.
+- 2026-12-27: a call is sent with only name, arguments and progress token; a server that announces a change and does not list its tools within 20 s is unpinned ([[ADR-092 What the Debugging Review Found]]).

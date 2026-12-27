@@ -107,17 +107,17 @@ async fn a_revocation_that_cannot_be_recorded_ends_the_reading_of_outputs() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_end_of_a_lease_ends_the_reading_of_outputs() {
-    let at = crate::exec::now() + 6;
+    let at = crate::clock::now() + 6;
     let r = reading(json!({"fence": 7, "lease_expires_at": at})).await;
-    std::thread::sleep(Duration::from_secs((at - crate::exec::now()).max(0) as u64));
+    std::thread::sleep(Duration::from_secs((at - crate::clock::now()).max(0) as u64));
     r.soon(State::Expired, FailureReason::LeaseExpired).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_deadline_ends_the_reading_of_outputs() {
-    let at = crate::exec::now() + 6;
+    let at = crate::clock::now() + 6;
     let r = reading(json!({"not_after": at})).await;
-    std::thread::sleep(Duration::from_secs((at - crate::exec::now()).max(0) as u64));
+    std::thread::sleep(Duration::from_secs((at - crate::clock::now()).max(0) as u64));
     r.soon(State::Expired, FailureReason::Deadline).await;
 }
 

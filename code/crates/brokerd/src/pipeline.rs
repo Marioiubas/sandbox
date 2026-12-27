@@ -90,12 +90,17 @@ pub struct PipelineCtx {
     pub live: Live,
 }
 
+/// What a dead process had sent still goes out for this long.
+const LAST_BYTES: Duration = Duration::from_millis(500);
+
 /// Whether a session's connections may still be granted anything. One can
 /// outlast its process: a request that waited for a credential, say.
 #[derive(Clone, Default)]
 pub struct Live {
     session: Option<Arc<crate::enforcer::Session>>,
     ended: Arc<tokio::sync::watch::Sender<bool>>,
+    /// Connections to servers, which may outlive the request they were for.
+    upstream: Arc<std::sync::Mutex<tokio::task::JoinSet<()>>>,
 }
 
 impl Live {
@@ -111,6 +116,19 @@ impl Live {
     /// Return when its teardown began.
     pub async fn ended(&self) {
         let _ = self.ended.subscribe().wait_for(|e| *e).await;
+    }
+
+    /// Run a connection to a server for as long as the session lasts.
+    pub fn run(&self, conn: impl Future<Output = ()> + Send + 'static) {
+        let mut set = self.upstream.lock().unwrap_or_else(|p| p.into_inner());
+        while set.try_join_next().is_some() {}
+        set.spawn(conn);
+    }
+
+    /// Return once none of them does anything any more.
+    pub async fn stopped(&self) {
+        let mut set = std::mem::take(&mut *self.upstream.lock().unwrap_or_else(|p| p.into_inner()));
+        set.shutdown().await;
     }
 
     pub fn over(&self) -> bool {
@@ -425,7 +443,12 @@ where
 
     // 9b. Splice and record the outcome.
     ctx.stats.allowed.fetch_add(1, Ordering::Relaxed);
-    let stats = netguard::splice::splice(&mut client, &mut upstream, &buf).await.unwrap_or_default();
+    // Its peer is dead once the session is over; the server may never close.
+    let over = async {
+        ctx.live.ended().await;
+        tokio::time::sleep(LAST_BYTES).await;
+    };
+    let stats = netguard::splice::splice(&mut client, &mut upstream, &buf, over).await;
     ctx.stats.bytes_out.fetch_add(stats.bytes_out, Ordering::Relaxed);
     ctx.stats.bytes_in.fetch_add(stats.bytes_in, Ordering::Relaxed);
     let out = ctx

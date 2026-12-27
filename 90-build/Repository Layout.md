@@ -7,19 +7,19 @@ tags: [sandbox/build, concept, topic/build]
 status: proposal
 confidence: medium
 created: 2026-09-24
-updated: 2026-09-24
-summary: "The Cargo workspace tree that code/ must follow: crates (broker-cli, brokerd, launcher, netguard, tls, l7, creds, policy, grant, audit, learn, mcpguard), profiles, policies, integrations, ee/, tests (e2e, conformance, bypass-corpus, fuzz), eval, packaging and docs."
+updated: 2026-12-27
+summary: "The Cargo workspace tree that code/ must follow: crates (broker-cli, brokerd, launcher, netguard, tls, l7, creds, policy, grant, audit, learn, mcpguard, execspec, microvm), profiles, policies, integrations, ee/, tests (e2e, conformance, bypass-corpus, fuzz), eval, packaging and docs."
 related: ["[[Tech Stack]]", "[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[Netguard Ingress]]", "[[TLS Termination and Per-Session CA]]", "[[Credential Injector and Issuers]]", "[[Policy Engine and Entity Builder]]", "[[Audit Recorder and Event Schema]]", "[[MCP Guard]]", "[[Internal Grant JWT]]", "[[L1 Conformance Suite]]", "[[Evaluation Harness]]"]
 sources: []
 ---
 
 # Repository Layout
 
-> The Cargo workspace tree that code/ must follow: crates (broker-cli, brokerd, launcher, netguard, tls, l7, creds, policy, grant, audit, learn, mcpguard), profiles, policies, integrations, ee/, tests (e2e, conformance, bypass-corpus, fuzz), eval, packaging and docs.
+> The Cargo workspace tree that code/ must follow: crates (broker-cli, brokerd, launcher, netguard, tls, l7, creds, policy, grant, audit, learn, mcpguard, execspec, microvm), profiles, policies, integrations, ee/, tests (e2e, conformance, bypass-corpus, fuzz), eval, packaging and docs.
 
 ## Summary
 
-`code/` at the vault root is the repository root of the product ([[CLAUDE]] section 7). It follows the report's `broker/` tree exactly: one Cargo workspace, twelve crates that meet at four traits ([[Core Trait Contracts]]), Apache-2.0 everywhere except `ee/` ([[ADR-014 Apache-2.0 Endpoint with Commercial ee]]). This note gives the verbatim tree, a file-level expansion Claude Code creates milestone by milestone, and the rules that keep the layout honest.
+`code/` at the vault root is the repository root of the product ([[CLAUDE]] section 7). It follows the report's `broker/` tree exactly: one Cargo workspace, fourteen crates that meet at the interfaces in [[Core Trait Contracts]], Apache-2.0 everywhere except `ee/` ([[ADR-014 Apache-2.0 Endpoint with Commercial ee]]). This note gives the verbatim tree, a file-level expansion Claude Code creates milestone by milestone, and the rules that keep the layout honest.
 
 ## Details
 
@@ -163,3 +163,4 @@ code/
 
 - 2026-09-24: created `code/` with the twelve crates (`tls` holds only the SNI peek, and `l7`, `creds`, `grant`, `learn`, `mcpguard` are placeholders until their milestones), `profiles/*.toml` (embedded into brokerd), `tests/conformance` (a workspace crate with the `conformance-probe` binary and the harness), `tests/conformance/NN-*/` category directories, `tests/bypass-corpus/hosts.toml`, `tests/fuzz` (cargo-fuzz, outside the workspace), `tests/e2e/fix_failing_test.sh`, `packaging/apparmor/broker-bwrap`, `docs/threat-model.md`, `docs/policy-reference.md`. CI lives at the repository root (`.github/workflows/ci.yml`) because the vault and `code/` share one git repository.
 - 2026-09-24 (M1): `crates/tls/src/{session_ca,trust_bundle,upstream}.rs`; `crates/creds/src/{sentinel,foreign,secrets,session}.rs`, `issuers/{mod,github_app}.rs`; `crates/l7/src/{head,filter,classify}.rs`, `git/{pktline,receive_pack,pack}.rs`; `crates/policy/src/{l7,repo,glob}.rs`; `crates/brokerd/src/{l7_pipeline,upstream,rewind,session_l7,session_util}.rs`; `profiles/claude-code-apikey.toml`; `tests/conformance/src/m1.rs` and `tests/m1_{secrets,git,redirect_fronting}.rs`; fuzz targets `pktline`, `pack`, `delta`, `filter`, `remote_url`, `foreign`.
+- 2026-12-27: 14 crates, not twelve: `execspec` and `microvm` came later. Who may use whom is in `code/eval/architecture/layers.toml`, checked in CI ([[ADR-091 Modules Keep to Their Layers]]).

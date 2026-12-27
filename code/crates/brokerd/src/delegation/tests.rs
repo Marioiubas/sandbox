@@ -42,7 +42,7 @@ fn kinds(rec: &SqliteRecorder) -> Vec<EventKind> {
 #[test]
 fn issue_is_bounded_by_the_host_policy_and_on_record() {
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let c = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi", "gh"], 2), now).unwrap();
     assert!(c.id.starts_with("cap-") && c.id.len() == 30);
     assert_eq!(c.policy_digest, execspec::policy_digest(POLICY.as_bytes()));
@@ -58,7 +58,7 @@ fn issue_is_bounded_by_the_host_policy_and_on_record() {
 #[test]
 fn revocation_takes_everything_delegated_from_it() {
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let root = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi", "gh"], 2), now).unwrap();
     let child = delegate(&dirs, &rec, &root.id, &att("agent:coder", &["pypi"], 1), now).unwrap();
     let grandchild = delegate(&dirs, &rec, &child.id, &att("agent:tester", &["pypi"], 0), now).unwrap();
@@ -84,7 +84,7 @@ fn revocation_takes_everything_delegated_from_it() {
 fn a_record_others_can_write_fails_closed() {
     use std::os::unix::fs::PermissionsExt;
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let c = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi"], 0), now).unwrap();
     std::fs::set_permissions(path(&dirs), std::fs::Permissions::from_mode(0o620)).unwrap();
     assert!(lookup(&dirs, &c.id, now).is_err());
@@ -99,7 +99,7 @@ fn exec_admission_stays_within_the_capability() {
     let ws = dirs.state_dir.parent().unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
     std::fs::set_permissions(&ws, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let c = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi"], 0), now).unwrap();
     let mut r: execspec::ExecutionRequest = serde_json::from_value(serde_json::json!({
         "version": "broker.exec/v1", "workspace_id": "w", "workload_id": "j", "attempt_id": "a",
@@ -140,7 +140,7 @@ fn block_file(dirs: &BrokerDirs) -> std::path::PathBuf {
 #[test]
 fn a_capability_revocation_on_record_holds_though_its_file_was_not_written() {
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let a = issue(&dirs, &rec, "local:alice", &att("agent:planner", &["pypi"], 2), now).unwrap();
     let b = delegate(&dirs, &rec, &a.id, &att("agent:coder", &["pypi"], 0), now).unwrap();
     let blocked = block_file(&dirs);
@@ -162,7 +162,7 @@ fn a_capability_revocation_on_record_holds_though_its_file_was_not_written() {
 #[test]
 fn a_daemon_starts_with_what_its_audit_record_says_of_capabilities() {
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let a = issue(&dirs, &rec, "local:alice", &att("agent:a", &["pypi"], 1), now).unwrap();
     let b = issue(&dirs, &rec, "local:alice", &att("agent:b", &["pypi"], 0), now).unwrap();
     let c = delegate(&dirs, &rec, &a.id, &att("agent:c", &["pypi"], 0), now).unwrap();
@@ -186,7 +186,7 @@ fn a_daemon_starts_with_what_its_audit_record_says_of_capabilities() {
 #[test]
 fn a_capability_that_could_not_be_stored_is_on_record_as_revoked() {
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     block_file(&dirs);
     assert!(issue(&dirs, &rec, "local:alice", &att("agent:a", &["pypi"], 0), now).is_err());
     assert_eq!(kinds(&rec), [EventKind::CapabilityIssued, EventKind::CapabilityRevoked]);
@@ -198,7 +198,7 @@ fn a_capability_that_could_not_be_stored_is_on_record_as_revoked() {
 fn a_file_that_was_unreadable_at_start_lifts_no_revocation() {
     use std::os::unix::fs::PermissionsExt;
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let a = issue(&dirs, &rec, "local:alice", &att("agent:a", &["pypi"], 0), now).unwrap();
     let before = std::fs::read(path(&dirs)).unwrap();
     revoke(&dirs, &rec, &a.id, "local:alice", now).unwrap();
@@ -216,7 +216,7 @@ fn a_file_that_was_unreadable_at_start_lifts_no_revocation() {
 #[test]
 fn nothing_is_delegated_inside_a_revocation() {
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let root = issue(&dirs, &rec, "local:u", &att("agent:planner", &["pypi"], 2), now).unwrap();
     // Another test may hold `LOCK` and wait for this revocation. Then the
     // delegation waits for that test, and the round shows nothing.
@@ -245,7 +245,7 @@ fn nothing_is_delegated_inside_a_revocation() {
 #[test]
 fn a_capability_is_revoked_when_the_gate_is_released() {
     let (_d, dirs, rec) = fx();
-    let now = crate::exec::now();
+    let now = crate::clock::now();
     let c = issue(&dirs, &rec, "local:u", &att("agent:planner", &["pypi"], 2), now).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let (d2, id) = (dirs.clone(), c.id.clone());

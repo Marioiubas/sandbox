@@ -131,7 +131,7 @@ impl Timed {
     /// that starts it too slowly for that gets more time.
     fn start_due(&self, secs: i64, with: impl Fn(i64) -> Value) -> (Started, f64) {
         for n in 1..=5 {
-            let at = crate::exec::now() + secs * n;
+            let at = crate::clock::now() + secs * n;
             match self.try_start(&format!("due{n}"), BUSY, with(at)) {
                 Ok(started) if wall() + 1.5 < at as f64 => return (started, at as f64),
                 Ok(_) => {}
@@ -246,8 +246,8 @@ async fn a_revocation_on_record_ends_its_attempt_before_its_file_is_there() {
         crate::revocation::BEFORE_FILE.set(Some(Box::new(move || {
             let subject = crate::revocation::Subject { session_id: "01S", exec: Some(("ws", "a1", "a1")) };
             let refused = match method {
-                "session.revoke" => crate::revocation::is_revoked(&dirs, &subject, crate::exec::now()),
-                _ => crate::delegation::lookup(&dirs, &cap, crate::exec::now()).is_err(),
+                "session.revoke" => crate::revocation::is_revoked(&dirs, &subject, crate::clock::now()),
+                _ => crate::delegation::lookup(&dirs, &cap, crate::clock::now()).is_err(),
             };
             assert!(refused, "{method}: it is on record and admits an attempt");
             on_time(method, wall(), pid);
@@ -295,7 +295,7 @@ async fn a_revocation_waits_for_no_other_ones_file() {
             let others = std::thread::spawn(move || {
                 let scope = json!({"workspace_id": "ws", "workload_id": attempt});
                 let scope = crate::revocation::Scope::from_params(&scope).unwrap();
-                let now = crate::exec::now();
+                let now = crate::clock::now();
                 std::thread::scope(|s| {
                     s.spawn(|| crate::revocation::revoke(&dirs, &*rec, scope, None, "local:u", 60, now).unwrap());
                     s.spawn(|| crate::delegation::revoke(&dirs, &*rec, &cap, "local:u", now).unwrap());
@@ -316,7 +316,7 @@ async fn a_revocation_waits_for_no_other_ones_file() {
         // They were on record while the first file was written, and are filed.
         crate::revocation::forget(&t.lab.dirs);
         crate::delegation::forget(&t.lab.dirs);
-        let (a, now) = (format!("a{}", k + 1), crate::exec::now());
+        let (a, now) = (format!("a{}", k + 1), crate::clock::now());
         let subject = crate::revocation::Subject { session_id: "01S", exec: Some(("ws", &a, &a)) };
         assert!(crate::revocation::is_revoked(&t.lab.dirs, &subject, now), "{a}: lost");
         assert!(crate::delegation::lookup(&t.lab.dirs, &caps[k], now).is_err(), "its capability: lost");
@@ -341,7 +341,7 @@ async fn a_lease_ends_on_time_while_the_attempts_own_row_waits_for_the_log() {
     // in that time shows anything: how long a start takes is not known.
     for secs in 3..=20 {
         let t = Timed::new(Some(Duration::from_millis(4500)));
-        let at = crate::exec::now() + secs;
+        let at = crate::clock::now() + secs;
         let started = t.try_start("a1", BUSY, leased(at));
         let left = at as f64 - wall();
         if let Ok((_c, pid)) = started

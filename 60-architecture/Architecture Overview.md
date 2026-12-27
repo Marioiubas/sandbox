@@ -7,7 +7,7 @@ tags: [sandbox/architecture, concept, topic/egress, topic/credentials, topic/pol
 status: proposal
 confidence: medium
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2026-12-27
 summary: "One Rust binary across three planes (control plane, endpoint data plane, learning plane), the component diagram, and the four deployment modes: laptop daemon, CI, Kubernetes (phase 2) and remote-sandbox gateway (phase 2)."
 related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[Netguard Ingress]]", "[[TLS Termination and Per-Session CA]]", "[[Policy Engine and Entity Builder]]", "[[Credential Injector and Issuers]]", "[[Audit Recorder and Event Schema]]", "[[Control Plane and Policy Bundles]]", "[[Request and Session Lifecycle]]", "[[Policy Learning Loop]]", "[[MCP Guard]]", "[[Repository Layout]]", "[[Hostname Canonicaliser]]", "[[Broker DNS Resolver]]", "[[Git Smart-HTTP Adapter]]", "[[GitHub API Adapter]]", "[[Registry and LLM API Adapters]]", "[[Core Trait Contracts]]", "[[Internal Grant JWT]]", "[[Trust Boundaries]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[I1 No Secrets in the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[I6 Single Canonicaliser]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-001 Value Lives in the Broker]]", "[[ADR-015 Rust for the Endpoint and Custom Proxy]]", "[[Tech Stack]]", "[[L4 Product Metrics]]", "[[Conformance Probe Matrix]]", "[[M0 Contained Run]]", "[[MVP Plan]]", "[[Cloud Sandbox Runtimes]]", "[[Open Questions and Unverified Claims]]", "[[CLAUDE]]", "[[MOC Architecture]]", "[[Threat Model Non-Goals]]"]
 sources: ["https://github.com/anthropic-experimental/sandbox-runtime", "https://vercel.com/blog/a-sandbox-without-a-network-boundary-is-only-half-a-sandbox", "https://vercel.com/docs/sandbox/concepts/firewall", "https://blog.cloudflare.com/sandbox-auth/", "https://github.com/kubernetes-sigs/agent-sandbox", "https://www.anthropic.com/engineering/how-we-contain-claude", "https://code.claude.com/docs/en/sandboxing", "https://github.com/craigbalding/safeyolo/issues/620", "https://raw.githubusercontent.com/openai/codex/main/codex-rs/linux-sandbox/README.md"]
@@ -292,3 +292,7 @@ Flows are specified in [[Request and Session Lifecycle]]; cross-host grants in [
 - https://code.claude.com/docs/en/sandboxing
 - https://github.com/craigbalding/safeyolo/issues/620
 - Report: "Reference architecture: one Rust binary across three planes (Proposal)" (component diagram verbatim, request life, deployment modes, tech stack); research note 05 §3 takeaway, §3.1 and §3.6.
+
+## Build log
+
+- 2026-12-27: the interfaces between crates that exist are listed in [[Core Trait Contracts]]; the layers inside `brokerd` in [[ADR-091 Modules Keep to Their Layers]].

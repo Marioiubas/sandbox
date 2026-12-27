@@ -110,6 +110,6 @@ fn a_replaced_workspace_gives_no_output() {
     std::fs::create_dir_all(other.join("sub/.git")).unwrap();
     let mut replaced = there.clone();
     replaced.root = ws;
-    assert!(replaced.quarantine("t").moved.is_empty());
-    assert_eq!(there.quarantine("t").moved.len(), 1);
+    assert!(replaced.quarantine("t", None).moved.is_empty());
+    assert_eq!(there.quarantine("t", None).moved.len(), 1);
 }

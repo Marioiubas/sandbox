@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/identity, invariant/i1, invariant/i4, 
 status: built
 confidence: medium
 created: 2026-09-25
-updated: 2026-09-25
+updated: 2026-12-27
 summary: "`broker login` runs the OIDC device flow (RFC 8628) through brokerd against the `[identity.login]` issuer (discovery endpoints on the issuer's host, public or pinned addresses, verified TLS); the ID token is verified (RS256, exact issuer, audience = client ID, expiry), its subject and groups name every new session and audit row, and groups become Cedar `Group` parents of the `User`. Identity and refresh token live in daemon memory only (the daemon stays up while a login is held); refresh rotates tokens; `required` refuses sessions without a login. Keychain persistence is not built."
 related: ["[[M3 CI Identity and MCP]]", "[[ADR-031 CI Identity as Built]]", "[[Okta Cross App Access]]", "[[Entra Agent ID]]", "[[Broker CLI and Daemon]]", "[[Audit Recorder and Event Schema]]", "[[I1 No Secrets in the Sandbox]]", "[[I4 Repo Policy Only Narrows]]", "[[MOC Decisions]]"]
 sources: ["https://www.rfc-editor.org/rfc/rfc8628"]
@@ -58,3 +58,7 @@ Upholds I1 (no IdP token in the sandbox), I4 (repository policy cannot configure
 
 - decided-by:: M3 build
 - extends:: [[ADR-031 CI Identity as Built]]
+
+## Build log
+
+- 2026-12-27: sessions that start together refresh once; a login that was signed out during a refresh stays signed out ([[ADR-092 What the Debugging Review Found]]).

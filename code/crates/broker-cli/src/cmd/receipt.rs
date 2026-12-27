@@ -345,7 +345,7 @@ pub fn checkpoint(audit: Option<PathBuf>) -> i32 {
             genesis: checked.genesis.to_hex(),
             seq: checked.head.seq,
             hash: checked.head.hash.to_hex(),
-            at: brokerd::exec::now(),
+            at: brokerd::clock::now(),
         })
     };
     match run() {

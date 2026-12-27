@@ -19,7 +19,7 @@
 //! ends every running `broker exec` attempt: fail closed.
 
 use crate::dirs::BrokerDirs;
-use crate::exec::Refusal;
+use crate::refusal::Refusal;
 use crate::revocation::Made;
 use execspec::{ExecutionRequest, FailureReason, bounds::FENCE_HORIZON_SECS};
 use serde::{Deserialize, Serialize};

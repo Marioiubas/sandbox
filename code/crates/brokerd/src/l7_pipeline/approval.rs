@@ -48,9 +48,10 @@ impl Bound {
     /// seeing it. An upload or a GitHub or S3 write has a name that says what
     /// it does: there they are told that its content is not shown.
     fn subject(&self, keys: &[String]) -> Option<serde_json::Value> {
+        let has = |verb: &str| keys.iter().any(|k| k.starts_with(verb));
         let mut s = match &self.body {
             Some(b) => serde_json::json!({ "http_body": b }),
-            None if keys.iter().any(|k| k.starts_with("http ")) => return None,
+            None if has("http ") && !has("pkg.publish ") => return None,
             None => serde_json::json!({ "http_body_not_shown": { "bytes": self.bytes } }),
         };
         if let Some(q) = &self.query {
@@ -58,6 +59,12 @@ impl Bound {
         }
         Some(s)
     }
+}
+
+/// Its content has to be bound before it can be approved. A push names its
+/// commit.
+fn names_no_content(actions: &[Action]) -> bool {
+    actions.iter().any(|a| matches!(a, Action::Http { .. }))
 }
 
 impl Conn {
@@ -72,6 +79,9 @@ impl Conn {
         body: Option<&Bound>,
     ) -> Option<(&'static str, serde_json::Value)> {
         let reason = dec.result.as_ref().err().copied()?;
+        if body.is_none() && names_no_content(actions) {
+            return None; // It would cover every request like this one.
+        }
         let keys = self.ctx.policy.approvable_body(&self.adm, actions, dec, body.map(Bound::content))?;
         let subject = match body {
             Some(b) if keys.iter().any(|k| k.contains(" body=")) => Some(b.subject(&keys)?),
@@ -115,7 +125,7 @@ impl Conn {
         buffered: &mut Option<Bytes>,
     ) -> Result<Option<Bound>, Reason> {
         let held = dec.result.is_err_and(policy::approvals::is_approval_reason);
-        if !held || !actions.iter().any(|a| matches!(a, Action::Http { .. })) {
+        if !held || !names_no_content(actions) {
             return Ok(None);
         }
         if let Some(b) = body.take() {

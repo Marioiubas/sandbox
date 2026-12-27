@@ -58,7 +58,7 @@ impl Daemon {
         let platform_tmp = platform_tmp.filter(|_| !closed);
         let path_var = params.env.get("PATH").cloned();
         let repositories = launcher::fs_compile::Snapshot::take(&repo_root(cwd));
-        super::workspace::remember(session_dir, &repositories).map_err(|e| format!("{e:#}"))?;
+        crate::workspace::remember(session_dir, &repositories).map_err(|e| format!("{e:#}"))?;
         let fs = launcher::fs_compile::compile(&FsInputs {
             home: home.to_path_buf(),
             repo: repo_root(cwd),
@@ -307,7 +307,7 @@ impl Daemon {
         // Its row may have waited for the log: is there still somebody to work
         // for (ADR-088)?
         if let Some(c) = guard.session().over() {
-            let r = crate::exec::Refusal::of(c);
+            let r = crate::refusal::Refusal::of(c);
             return Err(StartFailure { message: r.message, layers: probe_layers, exec_reason: Some(r.reason) });
         }
         // Forked from a thread that lives as long as the session (Linux
@@ -360,7 +360,7 @@ impl Daemon {
             let _ = child.wait();
             // It ran until now, and may have written.
             launcher::reap::wait_session(session_dir);
-            super::workspace::restore(id.as_str(), &handle.placeholders, &repositories);
+            crate::workspace::restore(id.as_str(), &handle.placeholders, &repositories);
             return Err(StartFailure {
                 message: "audit log unavailable".into(),
                 layers: handle.verified,

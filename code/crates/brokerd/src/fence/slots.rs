@@ -3,7 +3,7 @@
 //! session of its workload has been torn down, so a superseded attempt is
 //! gone, its placeholders included, before the newer one launches.
 
-use crate::exec::Refusal;
+use crate::refusal::Refusal;
 use execspec::FailureReason;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
