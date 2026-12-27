@@ -249,3 +249,15 @@ control = ["m0_categories::cat10_git_commit_still_works"]
 record = "partly"
 recorded = ["m4_kernel_denials::kernel_denials_are_on_the_sessions_record", "m4_kernel_denials::seccomp_denials_are_on_the_sessions_record"]
 gap = "macOS: best effort, the kernel leaves reports out under load. Linux: system calls yes; what Landlock and mounts refuse no (only in the host's own audit log, where one runs). The control shows that a commit works beside the protected hook, if git is there. The direct connection and the system calls have none."
+
+[[probe]]
+id = "P21"
+surface = "Requests that outlive their ground: held late, streamed, published, or to an MCP server that changed"
+adr = ["ADR-092"]
+category = [1, 8, 9]
+out_of_policy = "another write under an approval that was given; the rest of an upload once the session may not write; publishing without an approval; a call to an MCP server that changed its tools and does not say to what"
+denied = ["m24_repairs::an_approval_for_the_session_covers_the_same_write_only", "m24_repairs::an_approval_names_its_request_however_late_it_is_held", "m24_repairs::an_upload_is_cut_off_when_the_session_may_no_longer_write", "m24_repairs::a_publish_waits_for_approval", "m3_mcp::a_server_that_changes_and_does_not_say_to_what_is_revoked"]
+control = ["m24_repairs::an_approval_for_the_session_covers_the_same_write_only", "m24_repairs::an_upload_is_cut_off_when_the_session_may_no_longer_write", "m24_repairs::an_approved_package_is_published", "m3_mcp::a_server_that_changes_and_does_not_say_to_what_is_revoked"]
+record = "partly"
+recorded = ["m24_repairs::an_approval_names_its_request_however_late_it_is_held", "m24_repairs::an_upload_is_cut_off_when_the_session_may_no_longer_write", "m24_repairs::a_publish_waits_for_approval"]
+gap = "What had gone out before an upload was cut off has been sent. The reason for the MCP server is read from the answer to the agent, not from the record."

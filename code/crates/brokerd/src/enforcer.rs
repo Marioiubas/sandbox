@@ -160,7 +160,7 @@ impl Terms {
         if self.serves.as_ref().and_then(|s| s.ended.get()).is_some_and(|t| t.elapsed() >= AFTER_END) {
             return Some(Cause::Served);
         }
-        let (r, now) = (r?, crate::exec::now());
+        let (r, now) = (r?, crate::clock::now());
         let (ws, wl) = (&r.workspace_id, &r.workload_id);
         if self.watch.superseded(ws, wl, r.fence) {
             return Some(Cause::Superseded);
@@ -189,7 +189,7 @@ impl Terms {
         match self.over() {
             // Whichever came first says which it was.
             None | Some(Cause::Deadline(_)) if full.is_some() => {
-                full.map(|r| Cause::Deadline(crate::exec::deadline(r, started_at).1))
+                full.map(|r| Cause::Deadline(crate::clock::deadline(r, started_at).1))
             }
             c => c,
         }
@@ -221,12 +221,12 @@ impl Session {
     }
 
     fn began(&self) -> (Instant, i64) {
-        self.began.get().copied().unwrap_or_else(|| (Instant::now(), crate::exec::now()))
+        self.began.get().copied().unwrap_or_else(|| (Instant::now(), crate::clock::now()))
     }
 
     /// The state its deadline ends it in, if that had passed `at` a moment.
     pub fn late(&self, at: Instant) -> Option<State> {
-        crate::exec::past_deadline(self.exec()?, self.began(), at)
+        crate::clock::past_deadline(self.exec()?, self.began(), at)
     }
 
     fn process(&self) -> MutexGuard<'_, Process> {
@@ -414,7 +414,7 @@ impl Guard {
     /// anything first.
     pub fn arm(&self, pid: u32, kill: impl Fn() + Send + 'static) {
         let began = Instant::now();
-        let _ = self.session.began.set((began, crate::exec::now()));
+        let _ = self.session.began.set((began, crate::clock::now()));
         *self.session.process() = Process::Running(began, pid, Box::new(kill));
         self.enforcer.wake();
     }

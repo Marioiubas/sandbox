@@ -24,6 +24,8 @@ pub enum Plan {
     GitHubGraphql(Action, Result<netguard::CanonicalHost, Reason>),
     /// An S3 request: its Http action and its operation (or why none).
     S3(Action, Result<crate::s3::Route, Reason>),
+    /// A write to a package registry.
+    Publish(Action),
 }
 
 impl Plan {
@@ -57,6 +59,9 @@ pub fn plan(
     if protocols.contains(&Protocol::S3) {
         return Plan::S3(http, crate::s3::route(host, method, path, query));
     }
+    if protocols.contains(&Protocol::Registry) && !matches!(method, "GET" | "HEAD" | "OPTIONS") {
+        return Plan::Publish(http);
+    }
     Plan::Http(http)
 }
 
@@ -64,6 +69,13 @@ pub fn plan(
 pub fn actions(plan: &Plan, body: Option<&[u8]>) -> Result<(Vec<Action>, Option<git::PushInfo>), Reason> {
     match plan {
         Plan::Http(a) => Ok((vec![a.clone()], None)),
+        Plan::Publish(a) => match a {
+            Action::Http { method, path } => {
+                let publish = Action::Publish { method: method.clone(), path: path.clone() };
+                Ok((vec![a.clone(), publish], None))
+            }
+            _ => Err(Reason::L7NoRuleMatched),
+        },
         Plan::Git(r) => git::actions(r, body),
         Plan::GitHub(_, Err(reason)) => Err(*reason),
         Plan::GitHub(http, Ok(r)) => {

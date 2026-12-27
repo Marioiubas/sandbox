@@ -45,7 +45,7 @@ async fn no_approval_is_granted_to_a_superseded_attempt() {
         let mut newer = lab.request("a2");
         newer["fence"] = json!(1000);
         let newer = serde_json::from_value(newer).unwrap();
-        assert!(crate::fence::claim(&lab.dirs, &newer, crate::exec::now()).unwrap());
+        assert!(crate::fence::claim(&lab.dirs, &newer, crate::clock::now()).unwrap());
     });
     r.await.unwrap_err();
 }

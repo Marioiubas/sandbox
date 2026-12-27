@@ -28,7 +28,7 @@ impl Server {
         }
         // What the audit record says was revoked is in force before anything
         // is admitted, or this daemon does not serve (ADR-076).
-        let (rec, now) = (&self.daemon.recorder, crate::exec::now());
+        let (rec, now) = (&self.daemon.recorder, crate::clock::now());
         let restored = crate::revocation::recover(&self.daemon.dirs, rec, now)
             .and_then(|n| Ok(n + crate::delegation::recover(&self.daemon.dirs, rec, now)?))
             .map_err(|e| anyhow::anyhow!("the revocations on the audit record cannot be put in force: {e}"))?;

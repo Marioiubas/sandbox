@@ -235,7 +235,7 @@ pub fn issue(
     now: i64,
 ) -> Result<Capability, String> {
     let _one = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let (bytes, policy) = crate::exec::host_policy(dirs).map_err(|r| r.message)?;
+    let (bytes, policy) = crate::host_policy::host_policy(dirs).map_err(|r| r.message)?;
     check_against_policy(&policy, a)?;
     let c = Capability::root(new_id(), issuer, a, &execspec::policy_digest(&bytes), now)?;
     let mut book = load(dirs)?;
@@ -314,32 +314,6 @@ pub fn list(dirs: &BrokerDirs, now: i64) -> Result<serde_json::Value, String> {
             v
         })
         .collect())
-}
-
-/// The control-socket methods. The caller is the host user (the socket
-/// admits no one else and no sandbox reaches it): it is the authenticated
-/// issuer of every root, and it delegates and revokes on holders' behalf.
-pub fn rpc(d: &crate::session::Daemon, method: &str, params: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let now = crate::exec::now();
-    let rec = d.recorder.as_ref();
-    let att = || -> Result<Attenuation, String> {
-        serde_json::from_value(params.get("attenuation").cloned().unwrap_or_default())
-            .map_err(|e| format!("attenuation: {e}"))
-    };
-    let id = |k: &str| params.get(k).and_then(|v| v.as_str()).map(str::to_string).ok_or(format!("{k} is required"));
-    let user = crate::dirs::passwd_user().map(|u| format!("local:{}", u.name)).unwrap_or_else(|_| "local".into());
-    match method {
-        "capability.issue" => Ok(serde_json::to_value(issue(&d.dirs, rec, &user, &att()?, now)?).expect("serialises")),
-        "capability.delegate" => {
-            Ok(serde_json::to_value(delegate(&d.dirs, rec, &id("parent")?, &att()?, now)?).expect("serialises"))
-        }
-        "capability.revoke" => {
-            let ids = revoke(&d.dirs, rec, &id("capability")?, &user, now);
-            crate::revocation::tell(d, &ids);
-            Ok(serde_json::json!({ "revoked": ids? }))
-        }
-        _ => list(&d.dirs, now),
-    }
 }
 
 #[cfg(test)]

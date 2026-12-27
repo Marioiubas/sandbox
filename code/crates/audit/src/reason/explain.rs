@@ -109,6 +109,7 @@ impl Reason {
             ApprovalUsed => {
                 "the single-use approval this request relied on was already used by another request; the user must approve again"
             }
+            SessionOver => "the session has ended or was stopped, so nothing more is granted to it",
             CeilingPasteSite => "paste sites are outside the org ceiling",
             CeilingTunnel => "tunnel services are outside the org ceiling",
             UpstreamConnectFailed => "the broker could not connect to the resolved address",

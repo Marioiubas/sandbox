@@ -66,15 +66,19 @@ impl Server {
 
     pub async fn run(self: Arc<Self>, listener: UnixListener) -> anyhow::Result<()> {
         let my_uid = nix::unistd::getuid().as_raw();
-        let mut last_busy = Instant::now();
+        let (mut last_busy, mut last_retry) = (Instant::now(), Instant::now());
         crate::fleet::follow(&self.daemon)?;
+        tokio::spawn(crate::leftovers::stay_alive(self.daemon.dirs.clone()));
         let mut tick = tokio::time::interval(Duration::from_millis(500));
-        let mut last_retry = Instant::now();
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         loop {
             tokio::select! {
                 acc = listener.accept() => {
-                    let Ok((stream, _)) = acc else { continue };
+                    let Ok((stream, _)) = acc else {
+                        // Out of descriptors, say: not at once again.
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    };
                     match stream.peer_cred() {
                         Ok(c) if c.uid() == my_uid => {}
                         other => {
@@ -143,7 +147,7 @@ impl Server {
                 json!({"pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "sessions": d.active_sessions(),
                        "backend": d.backend.name(), "audit_db": d.dirs.audit_db(),
                        // From its memory too; null: the file cannot be read.
-                       "revocations": crate::revocation::status(&d.dirs, crate::exec::now()).ok(),
+                       "revocations": crate::revocation::status(&d.dirs, crate::clock::now()).ok(),
                        "fleet": crate::fleet::status_json(d)}),
             ),
             "daemon.shutdown" => {
@@ -161,7 +165,7 @@ impl Server {
                     crate::exec::plan(
                         &d.dirs,
                         &r,
-                        crate::exec::now(),
+                        crate::clock::now(),
                         crate::exec::tier_of(d.backend.as_ref()),
                         crate::fleet::start(d, Some(&r), None).map(|_| ()),
                     ),
@@ -313,14 +317,14 @@ impl Server {
                     &r.workspace_id,
                     &r.workload_id,
                     r.fence,
-                    crate::exec::now(),
+                    crate::clock::now(),
                 )
             })
         };
         let revoked_now = || {
             watch.saw(&subject, &held)
                 || (!held.is_empty() && crate::delegation::any_revoked(&self.daemon.dirs, &held))
-                || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::exec::now())
+                || crate::revocation::is_revoked(&self.daemon.dirs, &subject, crate::clock::now())
                 || superseded_now()
                 || me.by_fleet()
         };
@@ -488,7 +492,7 @@ async fn read_first(stream: &UnixStream) -> anyhow::Result<(Vec<u8>, Vec<OwnedFd
 
 #[cfg(test)]
 mod agreement_tests;
-mod operator;
+pub(crate) mod operator;
 #[cfg(test)]
 mod review_tests;
 mod serving;

@@ -55,3 +55,20 @@ async fn a_workspace_replaced_during_the_start_is_refused() {
     assert!(e.contains("was replaced while the session started"), "{e}");
     assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0, "nothing was made there");
 }
+
+/// ADR-092: the hash on record is of the file that runs, also after one of
+/// the same size took its place and was given its modification time.
+#[test]
+fn a_replaced_binary_is_hashed_again() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("agent");
+    std::fs::write(&p, "one").unwrap();
+    let before = std::fs::metadata(&p).unwrap();
+    assert_eq!(super::this_file(&p, &before), super::this_file(&p, &std::fs::metadata(&p).unwrap()), "control");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&p, "two").unwrap();
+    std::fs::File::open(&p).unwrap().set_modified(before.modified().unwrap()).unwrap();
+    let after = std::fs::metadata(&p).unwrap();
+    assert_eq!(before.modified().unwrap(), after.modified().unwrap());
+    assert_ne!(super::this_file(&p, &before), super::this_file(&p, &after));
+}

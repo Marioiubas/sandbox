@@ -108,7 +108,7 @@ impl Slowed {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_lease_ends_on_time_beside_attempts_whose_kill_takes_long() {
     let t = Slowed::new();
-    let at = crate::exec::now() + 12;
+    let at = crate::clock::now() + 12;
     let mut all = Vec::new();
     for a in ["slow1", "slow2", "slow3"] {
         all.push(t.start(a, BUSY, true, Some(at)).await);
@@ -124,7 +124,7 @@ async fn a_lease_ends_on_time_beside_attempts_whose_kill_takes_long() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_lease_ends_on_time_beside_attempts_that_ended_and_whose_kill_takes_long() {
     let t = Slowed::new();
-    let at = crate::exec::now() + 12;
+    let at = crate::clock::now() + 12;
     let until = at as f64 - 0.4;
     let script = format!("exec perl -MTime::HiRes=time,sleep -e 'sleep(0.01) while time < {until}'");
     let mut all = Vec::new();

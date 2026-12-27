@@ -104,7 +104,7 @@ impl Lab {
         json!({
             "version": execspec::VERSION, "workspace_id": "ws", "workload_id": "wl", "attempt_id": attempt,
             "argv": ["sh", "-c", SCRIPT], "workspace": self.ws, "isolation": "broker", "outputs": [{"path": "out"}],
-            "policy_digest": execspec::policy_digest(b""), "not_after": crate::exec::now() + 600,
+            "policy_digest": execspec::policy_digest(b""), "not_after": crate::clock::now() + 600,
         })
     }
 
@@ -112,7 +112,7 @@ impl Lab {
     async fn start(&self, attempt: &str, lease: Option<i64>) -> Result<Client, String> {
         let mut req = self.request(attempt);
         if let Some(secs) = lease {
-            (req["fence"], req["lease_expires_at"]) = (json!(7), json!(crate::exec::now() + secs));
+            (req["fence"], req["lease_expires_at"]) = (json!(7), json!(crate::clock::now() + secs));
         }
         self.start_with(req).await
     }
@@ -281,7 +281,7 @@ async fn a_revocation_that_expires_while_the_attempt_ends_still_decides_it() {
         lab.rpc("capability.revoke", json!({"capability": cap})).unwrap();
         // As if the capability had expired and a later one were stored.
         std::fs::remove_file(lab.dirs.state_dir.join("capabilities.json")).unwrap();
-        while crate::exec::now() <= not_after {
+        while crate::clock::now() <= not_after {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -342,7 +342,7 @@ async fn an_attempt_superseded_while_it_ends_did_not_succeed() {
         lab.wait_for_teardown(&c);
         let mut newer: execspec::ExecutionRequest = serde_json::from_value(lab.request("a2")).unwrap();
         newer.fence = Some(8);
-        assert!(crate::fence::claim(&lab.dirs, &newer, crate::exec::now()).unwrap());
+        assert!(crate::fence::claim(&lab.dirs, &newer, crate::clock::now()).unwrap());
     }
     let res = c.result().await;
     assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::Superseded), "{res:?}");
@@ -358,7 +358,7 @@ async fn a_lease_that_lapses_while_the_attempt_ends_decides_its_result() {
         let _teardown_waits = lab.server.daemon.sessions.lock().unwrap();
         lab.go();
         lab.wait_for_teardown(&c);
-        lab.server.daemon.leases.hold("ws", "wl", 7, crate::exec::now() - 1, crate::exec::now() + 60, &c.session);
+        lab.server.daemon.leases.hold("ws", "wl", 7, crate::clock::now() - 1, crate::clock::now() + 60, &c.session);
     }
     let res = c.result().await;
     assert_eq!(res.failure.as_ref().map(|f| f.reason), Some(FailureReason::LeaseExpired), "{res:?}");
@@ -424,7 +424,7 @@ async fn a_renewal_that_is_not_on_record_extends_nothing() {
     let c = lab.start("a1", Some(30)).await.unwrap();
     let renew =
         || lab.rpc("exec.renew", json!({"workspace_id": "ws", "workload_id": "wl", "fence": 7, "ttl_secs": 200}));
-    let in_100 = crate::exec::now() + 100;
+    let in_100 = crate::clock::now() + 100;
     lab.fail_rows(EventKind::LeaseRenewed);
     assert!(renew().is_err(), "the caller is told");
     assert!(lab.server.daemon.leases.lapsed("ws", "wl", 7, in_100), "yet the lease was extended");

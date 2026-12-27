@@ -83,10 +83,56 @@ impl Relay<'_> {
             return None;
         }
         self.relists += 1;
+        // However often it changes meanwhile, it has this long in all.
+        self.relist_until.get_or_insert_with(|| tokio::time::Instant::now() + super::relay::pin_timeout());
         self.relist = Some((0, Vec::new()));
         Some(
             json!({"jsonrpc": "2.0", "id": format!("broker-relist-{}-0", self.relists), "method": "tools/list", "params": {}}),
         )
+    }
+
+    /// The re-listing is over: the pin holds if nothing changed.
+    fn relisted(&mut self, got: Result<Manifest, String>) {
+        (self.relist, self.relist_until) = (None, None);
+        let Pin::Pinned(old) = &self.pin else { return };
+        let (got, diff) = match got {
+            Ok(m) if m.sha256 == old.sha256 => return,
+            Ok(m) => {
+                let d = mcpguard::manifest::changes(old, &m);
+                (m, d)
+            }
+            Err(e) => (
+                Manifest { sha256: "unpinnable".into(), command: Value::Null, server: Value::Null, tools: vec![] },
+                vec![e],
+            ),
+        };
+        self.pin = Pin::Changed { expected: old.sha256.clone(), got, diff };
+        self.record_connect();
+    }
+
+    /// It said that its tools changed and not in time to what: what was
+    /// approved is not known to be what it serves (ADR-092).
+    pub fn relist_late(&mut self) {
+        self.relisted(Err("no whole tools/list in time while re-listing".into()));
+    }
+
+    /// The server sent a frame too large to read. Which one is not known: if
+    /// the broker waits for its tools, that counts as the answer. If the
+    /// agent waits for one call, it is told that this one failed: better than
+    /// to wait for ever. Should it have been something else, the real answer
+    /// is dropped when it comes.
+    pub fn on_too_large(&mut self) -> Option<Value> {
+        if self.relist.is_some() {
+            self.relisted(Err("a frame over the size limit while re-listing".into()));
+            return None;
+        }
+        let only = (self.pending.len() == 1).then(|| self.pending.drain().next()).flatten();
+        if only.is_some() {
+            self.progress.clear();
+        }
+        let id = only.and_then(|k| serde_json::from_str(&k).ok());
+        let extra = vec![("oversized", "server frame".into()), ("calls_waiting", self.pending.len().into())];
+        self.deny(id, Reason::McpMalformed, format!("mcp.server.frame {}", self.name), extra)
     }
 
     /// A page of a re-listing: fetch the next page, or compare the whole
@@ -94,42 +140,30 @@ impl Relay<'_> {
     /// re-read).
     fn on_relist(&mut self, id: &str, v: &Value) -> Option<Value> {
         let expected_prefix = format!("broker-relist-{}-", self.relists);
-        let (page, mut acc) = self.relist.take().filter(|_| id.starts_with(&expected_prefix))?;
+        // The answer to an earlier question, if it changed again since.
+        if !id.starts_with(&expected_prefix) {
+            return None;
+        }
+        let (page, mut acc) = self.relist.take()?;
         let res = v.get("result");
         let tools = res.and_then(|r| r.get("tools")).and_then(|t| t.as_array());
         let next = res.and_then(|r| r.get("nextCursor")).filter(|c| !c.is_null()).cloned();
-        let revoke = |this: &mut Self, got: Result<Manifest, String>| {
-            let Pin::Pinned(old) = &this.pin else { return };
-            let (got, diff) = match got {
-                Ok(m) if m.sha256 == old.sha256 => return,
-                Ok(m) => {
-                    let d = mcpguard::manifest::changes(old, &m);
-                    (m, d)
-                }
-                Err(e) => (
-                    Manifest { sha256: "unpinnable".into(), command: Value::Null, server: Value::Null, tools: vec![] },
-                    vec![e],
-                ),
-            };
-            this.pin = Pin::Changed { expected: old.sha256.clone(), got, diff };
-            this.record_connect();
-        };
         match (tools, next) {
-            (None, _) => revoke(self, Err("tools/list failed while re-listing".into())),
+            (None, _) => self.relisted(Err("tools/list failed while re-listing".into())),
             (Some(t), Some(c)) if page < 19 => {
                 acc.extend(t.iter().cloned());
                 self.relist = Some((page + 1, acc));
                 return Some(json!({"jsonrpc": "2.0", "id": format!("{expected_prefix}{}", page + 1),
                                    "method": "tools/list", "params": {"cursor": c}}));
             }
-            (Some(_), Some(_)) => revoke(self, Err("tools/list has more than 20 pages".into())),
+            (Some(_), Some(_)) => self.relisted(Err("tools/list has more than 20 pages".into())),
             (Some(t), None) => {
                 acc.extend(t.iter().cloned());
                 let got = match &self.pin {
                     Pin::Pinned(old) => old.with_tools(acc),
                     _ => return None,
                 };
-                revoke(self, got);
+                self.relisted(got);
             }
         }
         None

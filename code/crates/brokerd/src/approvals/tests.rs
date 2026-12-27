@@ -99,7 +99,7 @@ fn an_approval_is_not_granted_once_its_attempt_is_revoked() {
         None,
         "local:test",
         60,
-        crate::exec::now(),
+        crate::clock::now(),
     )
     .unwrap();
     let e = grant_json(&daemon, &serde_json::json!({"approval": a})).unwrap_err();
@@ -124,7 +124,7 @@ fn no_grant_is_recorded_after_a_revocation_that_completed() {
         *daemon.approvals.before_grant_row.lock().unwrap() = Some(Box::new(move || {
             let (d, s, done) = (d.clone(), s.clone(), done.clone());
             let t = std::thread::spawn(move || {
-                crate::revocation::rpc(&d, &serde_json::json!({"session_id": s})).unwrap();
+                crate::server::operator::revoke(&d, &serde_json::json!({"session_id": s})).unwrap();
                 done.send(()).unwrap();
             });
             // Every chance to complete before the row.

@@ -172,6 +172,8 @@ where
             break;
         }
         let room = unread.len() < AHEAD;
+        // While it is not known what the server's tools are, no call is read.
+        let relisting = relay.relist_until;
         let (to_server, mut from_server) = match server.as_mut() {
             Some((w, r, ..)) => (Some(w), Some(r)),
             None => (None, None),
@@ -179,7 +181,7 @@ where
         let sleep =
             tokio::time::sleep_until(drain_until.unwrap_or_else(|| tokio::time::Instant::now() + relay::drain()));
         tokio::select! {
-            line = agent_r.next(), if agent_open && room => match line {
+            line = agent_r.next(), if agent_open && room && relisting.is_none() => match line {
                 Ok(Some(Some(b))) => {
                     frames += 1;
                     let (reply, fwd) = relay.on_agent(&b);
@@ -220,10 +222,15 @@ where
                     if let Some(a) = to_agent && send(&mut agent_w, &a).await.is_err() { break; }
                     unread.extend(to_server.iter().flat_map(relay::line));
                 }
-                Ok(Some(None)) => {}
+                Ok(Some(None)) => {
+                    if let Some(a) = relay.on_too_large() && send(&mut agent_w, &a).await.is_err() { break; }
+                }
                 Ok(None) | Err(_) => break,
             },
             _ = sleep, if !agent_open => break,
+            _ = tokio::time::sleep_until(relisting.unwrap_or_else(tokio::time::Instant::now)), if relisting.is_some() => {
+                relay.relist_late();
+            }
         }
     }
     use tokio::io::AsyncWriteExt;

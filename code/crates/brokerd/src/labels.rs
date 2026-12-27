@@ -114,6 +114,7 @@ mod tests {
             shadow: None,
             mcp: None,
             approvals: Default::default(),
+            live: Default::default(),
         }
     }
 

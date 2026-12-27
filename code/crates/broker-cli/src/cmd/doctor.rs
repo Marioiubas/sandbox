@@ -108,7 +108,7 @@ fn doctor_inner() -> anyhow::Result<i32> {
 /// The records `broker exec` admission reads (ADR-061, ADR-068). Either one
 /// unreadable refuses every `broker exec`: fail closed, so say so.
 fn lifecycle_records(dirs: &brokerd::dirs::BrokerDirs) {
-    let now = brokerd::exec::now();
+    let now = brokerd::clock::now();
     let asked = ctl::call(dirs, "daemon.status", serde_json::Value::Null).ok().and_then(|r| r.result);
     println!("revocations: {}", revocations(asked.as_ref(), brokerd::revocation::status(dirs, now)));
     let fleet = asked.as_ref().and_then(|r| r.get("fleet").cloned()).unwrap_or_else(brokerd::fleet::show_json);

@@ -104,6 +104,7 @@ fn fx(
         shadow: None,
         mcp: None,
         approvals: Default::default(),
+        live: Default::default(),
     });
     Fx { ctx, rec, resolver }
 }
@@ -411,4 +412,48 @@ proptest::proptest! {
             }
         });
     }
+}
+
+/// ADR-092: a connection can outlast its session. It is granted nothing.
+#[tokio::test]
+async fn nothing_is_granted_once_the_session_is_over() {
+    let (port, accepts, _) = upstream().await;
+    let g = grant("up.example", port, &["127.0.0.1"], &["loopback"]);
+    let f = fx(vec![g], vec![("up.example", vec!["127.0.0.1"])], ChannelAuth::Implicit, None);
+    f.ctx.live.end();
+    let (o, _) = run(f.ctx.clone(), connect_req(b"up.example", port, ""), None).await;
+    assert_eq!(reason(&o), Some(Reason::SessionOver));
+    assert_eq!(accepts.load(Ordering::SeqCst), 0, "no connection was made for it");
+}
+
+/// The agent is dead and the server keeps its side open: the connection ends
+/// with the session, and what went through it is on record.
+#[tokio::test]
+async fn a_connection_a_server_keeps_open_ends_with_the_session() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        let mut b = vec![0; 4096];
+        while s.read(&mut b).await.is_ok_and(|n| n > 0) {}
+        std::future::pending::<()>().await;
+    });
+    let f = fx(vec![grant("allowed.test", port, &["127.0.0.1"], &["loopback"])], vec![], ChannelAuth::Implicit, None);
+    let hello = tls::sni_peek::synthetic_client_hello(Some(b"allowed.test"));
+    let (mut client, side) = tokio::io::duplex(4096);
+    let ctx = f.ctx.clone();
+    let task = tokio::spawn(async move { handle(&ctx, side).await });
+    client.write_all(&connect_req(b"allowed.test", port, "")).await.unwrap();
+    client.read_exact(&mut [0; 12]).await.unwrap();
+    client.write_all(&hello).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!task.is_finished(), "control: it waits for the server");
+    f.ctx.live.end();
+    let o = tokio::time::timeout(Duration::from_secs(5), task).await.expect("it ends").unwrap();
+    assert!(matches!(o, Outcome::Spliced { bytes_out, .. } if bytes_out == hello.len() as u64), "{o:?}");
+    let rows = f.rec.events.lock().unwrap();
+    assert_eq!(rows.last().unwrap().kind, EventKind::RequestOutcome);
+    server.abort();
 }

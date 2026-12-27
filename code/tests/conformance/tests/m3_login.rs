@@ -14,6 +14,7 @@ use conformance::*;
 use ring::signature::RsaKeyPair;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const CLIENT: &str = "broker-cli-test";
 const SUB: &str = "00u1abcTEST";
@@ -69,6 +70,8 @@ struct Idp {
     polls: u32,
     refreshes: Vec<String>,
     issued: Vec<String>,
+    /// How long it takes to answer a refresh, and who is told that one came.
+    slow: Option<(Duration, std::sync::mpsc::Sender<()>)>,
 }
 
 fn handler(k: Arc<RsaKeyPair>, idp: Arc<Mutex<Idp>>) -> Handler {
@@ -130,6 +133,10 @@ fn handler(k: Arc<RsaKeyPair>, idp: Arc<Mutex<Idp>>) -> Handler {
                         )
                     }
                     Some("refresh_token") => {
+                        if let Some((time, came)) = &st.slow {
+                            came.send(()).unwrap();
+                            std::thread::sleep(*time);
+                        }
                         let rt = f.get("refresh_token").cloned().unwrap_or_default();
                         let n = st.refreshes.len();
                         if rt != format!("rt-CANARY-{n}") {
@@ -230,4 +237,45 @@ fn a_required_login_refuses_sessions_without_one_and_a_denied_sign_in_signs_in_n
     assert!(l.stderr.contains("denied"), "{l:?}");
     assert!(f.h.broker(&["login", "--status"]).stdout.contains("not signed in"));
     assert_ne!(f.h.sh("true").code, 0, "still refused");
+}
+
+/// Two sessions that start together need one refresh token, which is good for
+/// one use. The one that comes second must not sign the user out.
+#[test]
+fn sessions_that_start_together_refresh_the_login_once_each_and_keep_it() {
+    let f = setup(false, false);
+    assert_eq!(f.h.broker(&["login"]).code, 0);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    f.idp.lock().unwrap().slow = Some((Duration::from_millis(700), tx));
+    let n = f.h.events().len();
+    std::thread::scope(|s| {
+        let both = [s.spawn(|| f.h.sh("true")), s.spawn(|| f.h.sh("true"))];
+        both.into_iter().for_each(|t| assert_eq!(t.join().unwrap().code, 0));
+    });
+    let evs = f.h.events();
+    let who: Vec<_> =
+        evs[n..].iter().filter(|e| e.kind == EventKind::SessionStart).map(|e| e.enduser.as_deref()).collect();
+    assert_eq!(who, [Some(SUB), Some(SUB)]);
+    let st = f.h.broker(&["login", "--status"]);
+    assert!(st.stdout.contains(&format!("signed in as {SUB}")), "{st:?}");
+}
+
+/// Who signs out while a session's refresh is on its way is signed out.
+#[test]
+fn a_session_does_not_start_under_a_login_that_was_signed_out_meanwhile() {
+    let f = setup(false, false);
+    assert_eq!(f.h.broker(&["login"]).code, 0);
+    let (tx, came) = std::sync::mpsc::channel();
+    f.idp.lock().unwrap().slow = Some((Duration::from_secs(3), tx));
+    let n = f.h.events().len();
+    std::thread::scope(|s| {
+        let run = s.spawn(|| f.h.sh("true"));
+        came.recv_timeout(Duration::from_secs(20)).expect("a refresh");
+        assert_eq!(f.h.broker(&["logout"]).stdout.trim(), "signed out");
+        assert!(!run.is_finished(), "this shows nothing: the refresh was over");
+        assert_eq!(run.join().unwrap().code, 0);
+    });
+    let start = f.h.events().into_iter().skip(n).find(|e| e.kind == EventKind::SessionStart).unwrap();
+    assert!(start.enduser.as_deref().unwrap_or("").starts_with("local:"), "{:?}", start.enduser);
+    assert!(f.h.broker(&["login", "--status"]).stdout.contains("not signed in"));
 }

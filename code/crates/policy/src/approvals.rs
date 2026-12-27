@@ -110,6 +110,7 @@ pub fn approval_key(host: &CanonicalHost, port: u16, a: &Action) -> String {
     let authority = if port == 443 { host.as_str().to_string() } else { format!("{host}:{port}") };
     match a {
         Action::Http { method, path } => format!("http {method} {authority}{path}"),
+        Action::Publish { method, path } => format!("pkg.publish {method} {authority}{path}"),
         Action::GitFetch { repo, .. } => format!("git.fetch {repo}"),
         Action::GitPushAdvertise { repo } => format!("git.advertise {repo}"),
         Action::GitPush { repo, refname, force, to, .. } => format!("git.push {repo} {refname} force={force} to={to}"),
@@ -119,13 +120,19 @@ pub fn approval_key(host: &CanonicalHost, port: u16, a: &Action) -> String {
     }
 }
 
-/// [`approval_key`] bound to the request's content: an HTTP action's key
-/// also names the digest of the body it would send, so approving one write
-/// never approves another body to the same path (ADR-057). Other actions
-/// carry their content in the action itself (a push's target commit).
+/// [`approval_key`] bound to the request's content: the key also names the
+/// digest of the body it would send and of its query, so approving one write
+/// never approves another to the same path (ADR-057). For a GitHub verb it
+/// names the request too: which pull request, which file (ADR-092). A push
+/// carries its content in the action itself (the target commit).
 pub fn bound_key(host: &CanonicalHost, port: u16, a: &Action, body: Option<&str>) -> String {
     match (a, body) {
-        (Action::Http { .. }, Some(d)) => format!("{} body={d}", approval_key(host, port, a)),
+        (Action::Http { .. } | Action::Publish { .. } | Action::S3 { .. }, Some(d)) => {
+            format!("{} body={d}", approval_key(host, port, a))
+        }
+        (Action::GitHub { method, path, .. }, Some(d)) => {
+            format!("{} {method} {path} body={d}", approval_key(host, port, a))
+        }
         _ => approval_key(host, port, a),
     }
 }

@@ -11,6 +11,9 @@ use std::io::Read;
 use std::time::Duration;
 
 const TOKEN: &str = "ghs_TEST-NOT-A-REAL-TOKEN-0000000000";
+/// The held write: the verb, the request and its body `{}` (ADR-092).
+const PR: &str = "+ github pr.create github.com/acme/public POST /repos/acme/public/pulls \
+                  body=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
 
 fn setup() -> (Harness, HttpsServer, tempfile::TempDir) {
     let ca_dir = tempfile::Builder::new().prefix("bkca.").tempdir_in("/tmp").unwrap();
@@ -76,7 +79,7 @@ fn a_held_write_is_approved_on_the_host_once_and_never_from_inside() {
     let req = wait_for_approval_request(&h);
     let id = req.detail.get("approval").and_then(|v| v.as_str()).unwrap().to_string();
     assert_eq!(req.detail.get("reason").and_then(|v| v.as_str()), Some("rule_of_two"));
-    assert_eq!(req.detail["authority_diff"], serde_json::json!(["+ github pr.create github.com/acme/public"]));
+    assert_eq!(req.detail["authority_diff"], serde_json::json!([PR]));
     // The deny row names the approval; the pending list shows its ground truth.
     // (The approval row is written just before the deny row: wait for both.)
     let deny = wait_for(Duration::from_secs(10), || {

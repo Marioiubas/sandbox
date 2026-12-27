@@ -166,7 +166,7 @@ fn a_list_past_its_time_refuses_starts_and_ends_nothing() {
     let runs = crate::revocation::watch(&dirs);
     let until = |serial, ws, at| {
         let mut l = list("acme", serial, ws);
-        l.file.valid_until = Some(crate::exec::now() + at);
+        l.file.valid_until = Some(crate::clock::now() + at);
         l
     };
     let of = |ws: &'static str| Target { exec: Some((ws, "wl", "a1")), ..Default::default() };
@@ -177,7 +177,7 @@ fn a_list_past_its_time_refuses_starts_and_ends_nothing() {
     let l = until(2, "b", 3);
     give(&d, l.clone()).unwrap();
     assert_eq!((report(&d).unwrap().serial, runs.fleet(&of("b"))), (2, true));
-    while crate::exec::now() < l.file.valid_until.unwrap() {
+    while crate::clock::now() < l.file.valid_until.unwrap() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(give(&d, l).unwrap_err().contains("valid until"));

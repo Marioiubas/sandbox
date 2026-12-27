@@ -86,6 +86,54 @@ pub struct PipelineCtx {
     pub mcp: Option<Arc<crate::mcp::McpCtx>>,
     /// Where a request denied for want of approval leaves a pending one.
     pub approvals: Arc<crate::approvals::Registry>,
+    /// Whether anything may still be granted to the session.
+    pub live: Live,
+}
+
+/// What a dead process had sent still goes out for this long.
+const LAST_BYTES: Duration = Duration::from_millis(500);
+
+/// Whether a session's connections may still be granted anything. One can
+/// outlast its process: a request that waited for a credential, say.
+#[derive(Clone, Default)]
+pub struct Live {
+    session: Option<Arc<crate::enforcer::Session>>,
+    ended: Arc<tokio::sync::watch::Sender<bool>>,
+    /// Connections to servers, which may outlive the request they were for.
+    upstream: Arc<std::sync::Mutex<tokio::task::JoinSet<()>>>,
+}
+
+impl Live {
+    pub fn of(session: Arc<crate::enforcer::Session>) -> Self {
+        Live { session: Some(session), ..Default::default() }
+    }
+
+    /// Its teardown began.
+    pub fn end(&self) {
+        self.ended.send_replace(true);
+    }
+
+    /// Return when its teardown began.
+    pub async fn ended(&self) {
+        let _ = self.ended.subscribe().wait_for(|e| *e).await;
+    }
+
+    /// Run a connection to a server for as long as the session lasts.
+    pub fn run(&self, conn: impl Future<Output = ()> + Send + 'static) {
+        let mut set = self.upstream.lock().unwrap_or_else(|p| p.into_inner());
+        while set.try_join_next().is_some() {}
+        set.spawn(conn);
+    }
+
+    /// Return once none of them does anything any more.
+    pub async fn stopped(&self) {
+        let mut set = std::mem::take(&mut *self.upstream.lock().unwrap_or_else(|p| p.into_inner()));
+        set.shutdown().await;
+    }
+
+    pub fn over(&self) -> bool {
+        *self.ended.borrow() || self.session.as_ref().is_some_and(|s| s.over().is_some())
+    }
 }
 
 /// What happened to one connection (returned for tests).
@@ -224,7 +272,15 @@ where
         if ingress::reply_ok(&mut client, raw.kind).await.is_err() {
             return Outcome::Terminated { request_id: rid, requests: 0 };
         }
-        return crate::mcp::serve(ctx.clone(), name, client, raw.kind).await;
+        // In a task of its own: a call that runs when the session ends by
+        // itself has its 20 s (ADR-080), and the server its teardown, which
+        // the end of this connection must not cut short.
+        let relay = tokio::spawn(crate::mcp::serve(ctx.clone(), name, client, raw.kind));
+        return tokio::select! {
+            Ok(r) = relay => r,
+            _ = ctx.live.ended() => Outcome::Terminated { request_id: rid, requests: 0 },
+            else => Outcome::Terminated { request_id: rid, requests: 0 },
+        };
     }
 
     // 3. Name and port admission. No network I/O has happened yet.
@@ -262,6 +318,10 @@ where
         return deny_noted(ctx, &mut client, kind, rid, reason, dest, adm.policy_ids.clone(), shadow_note(false)).await;
     }
 
+    if ctx.live.over() {
+        let dest = dest_for(kind, Some(&host), None, Some(raw.port), &addrs);
+        return deny(ctx, &mut client, kind, rid, Reason::SessionOver, dest, adm.policy_ids.clone()).await;
+    }
     mark("admitted_us");
     // 6. Write-ahead audit of the allow.
     let dest = dest_for(kind, Some(&host), None, Some(raw.port), &addrs);
@@ -383,7 +443,12 @@ where
 
     // 9b. Splice and record the outcome.
     ctx.stats.allowed.fetch_add(1, Ordering::Relaxed);
-    let stats = netguard::splice::splice(&mut client, &mut upstream, &buf).await.unwrap_or_default();
+    // Its peer is dead once the session is over; the server may never close.
+    let over = async {
+        ctx.live.ended().await;
+        tokio::time::sleep(LAST_BYTES).await;
+    };
+    let stats = netguard::splice::splice(&mut client, &mut upstream, &buf, over).await;
     ctx.stats.bytes_out.fetch_add(stats.bytes_out, Ordering::Relaxed);
     ctx.stats.bytes_in.fetch_add(stats.bytes_in, Ordering::Relaxed);
     let out = ctx

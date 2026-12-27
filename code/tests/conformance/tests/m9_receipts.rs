@@ -123,6 +123,21 @@ fn a_receipt_binds_its_challenge_and_its_chained_record() {
         ("exit code, re-digested", Box::new(|v| v["result"]["exit_code"] = 1.into()), true),
         ("challenge, re-digested", Box::new(move |v| v["challenge"] = "b2".repeat(16).into()), true),
         ("attempt, re-digested", Box::new(|v| v["result"]["attempt_id"] = "att-9".into()), true),
+        // What a reader acts on, beside a digest that is left as it was.
+        ("tier", Box::new(|v| v["result"]["effective_policy"]["isolation"] = "microvm".into()), true),
+        ("no policy", Box::new(|v| drop(v["result"].as_object_mut().unwrap().remove("effective_policy"))), true),
+        ("signal", Box::new(|v| v["result"]["signal"] = 9.into()), true),
+        (
+            "usage",
+            Box::new(|v| {
+                v["result"]["usage"] = json!({"memory_peak_bytes": 1, "oom_kills": 0, "pids_max_hits": 0,
+                                              "cpu_usec": 1, "cpu_throttled_periods": 0})
+            }),
+            true,
+        ),
+        ("copy", Box::new(|v| v["result"]["workspace_copy"] = json!({"files": 1, "bytes": 1, "withheld": 0})), true),
+        ("start", Box::new(|v| v["result"]["started_at"] = 1.into()), true),
+        ("end", Box::new(|v| v["result"]["ended_at"] = 1.into()), true),
         ("claims a signature", Box::new(|v| v["authentication"]["status"] = "signed".into()), true),
     ];
     for (what, edit, redigest) in cases {

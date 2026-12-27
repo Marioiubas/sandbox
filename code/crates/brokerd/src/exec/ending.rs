@@ -112,6 +112,7 @@ pub fn conclude(
             "state": res.state, "failure": res.failure, "outputs": res.outputs,
             "effective_policy": res.effective_policy_digest, "usage": res.usage,
             "executable": res.executable, "evidence_digest": res.evidence_digest, "workspace_copy": res.workspace_copy,
+            "started_at": res.started_at, "ended_at": res.ended_at,
         });
         (one_step, Some(("execution", row)))
     });
@@ -319,6 +320,7 @@ fn judge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     /// ADR-082: a deadline counts until the result is on record, for an
     /// attempt that would otherwise have succeeded.
@@ -336,7 +338,7 @@ mod tests {
             let began = (Instant::now() - Duration::from_secs(10), now() - 10);
             let no = || false;
             let looks = Looks { revoked: &no, superseded: &no, stopped: &no, lapsed: &no, fleet: &no };
-            let changed = end.look(&looks, past_deadline(&req, began, Instant::now()));
+            let changed = end.look(&looks, crate::clock::past_deadline(&req, began, Instant::now()));
             assert_eq!(changed, end.ended_by.is_some());
             end.ended_by
         };
@@ -359,7 +361,7 @@ mod tests {
         }))
         .unwrap();
         let began = (Instant::now(), now() - 1);
-        let after = |ms| past_deadline(&req, began, began.0 + Duration::from_millis(ms));
+        let after = |ms| crate::clock::past_deadline(&req, began, began.0 + Duration::from_millis(ms));
         assert_eq!((after(0), after(2999)), (None, None));
         assert_eq!((after(3000), after(9000)), (Some(State::TimedOut), Some(State::TimedOut)));
     }

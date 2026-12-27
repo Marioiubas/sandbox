@@ -5,7 +5,7 @@
 //! make them safe from each other against a kernel bug, and timing and the
 //! channels named in ADR-085 remain.
 
-use crate::exec::Refusal;
+use crate::refusal::Refusal;
 use execspec::{ExecutionRequest, FailureReason};
 use policy::PolicyFile;
 use policy::tenants::Tenant;

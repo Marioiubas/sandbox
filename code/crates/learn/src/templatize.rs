@@ -26,19 +26,36 @@ pub fn is_identifier(seg: &str) -> bool {
     b.len() >= 20 && digits >= 3 && alpha >= 3 && b.iter().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(c))
 }
 
-/// A canonical path with identifier segments replaced by `*`.
-pub fn template(path: &str) -> String {
+/// A canonical path with identifier segments replaced by `*`. `None` when no
+/// pattern can say it: a `*` that was requested would match anything, an
+/// escape has no place in a pattern, and a path can be too deep.
+pub fn template(path: &str) -> Option<String> {
+    if path.contains('*') {
+        return None;
+    }
     let rest = path.strip_prefix('/').unwrap_or(path);
     let segs: Vec<&str> = rest.split('/').map(|s| if is_identifier(s) { "*" } else { s }).collect();
-    format!("/{}", segs.join("/"))
+    let t = format!("/{}", segs.join("/"));
+    policy::glob::PathPattern::parse(&t)
+        .ok()
+        .filter(|p| p.segments().len() <= policy::cedar::entities::PATH_SEGMENTS)?;
+    Some(t)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[test]
+    fn what_no_pattern_can_say_has_no_template() {
+        let deep = "/a".repeat(policy::cedar::entities::PATH_SEGMENTS + 1);
+        for p in ["/**", "/a/*", "/a*/b", "/files/a%20b", "/a//b", deep.as_str()] {
+            assert_eq!(super::template(p), None, "{p}");
+        }
+        assert!(super::template(&"/a".repeat(policy::cedar::entities::PATH_SEGMENTS)).is_some());
+    }
 
     #[test]
     fn identifiers_collapse() {
+        let template = |p: &str| super::template(p).unwrap();
         assert_eq!(template("/repos/acme/web/pulls/1234"), "/repos/acme/web/pulls/*");
         assert_eq!(
             template("/repos/acme/web/commits/9fceb02d0ae598e95dc970b74767f19372d61af8"),

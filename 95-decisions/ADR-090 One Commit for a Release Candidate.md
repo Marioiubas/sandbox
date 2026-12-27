@@ -4,10 +4,10 @@ aliases: ["ADR-090", "Phase 23", "release candidate", "candidate freeze", "probe
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/evaluation, topic/fuzzing, topic/supply-chain, milestone/m4]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 summary: "Roadmap Phase 23, the part that is not the owner's or an outside party's. The release gates are judged at one commit, the candidate, and evidence counts there only if it ran on that commit or on code that is the same for what it shows. This matters now: at 6ff86e7 no fuzz target has 24 h, 30 of 38 have 2 h, and for 31 of the 34 targets of the campaign that is still running, the code has changed since it began. Every surface added since ADR-050 has a probe row that names its tests and its control, checked in CI. A nightly fuzz job that fails without a result is on record as unknown and holds the gate until a person explains it. No candidate is chosen here and nothing is declared ready."
 related: ["[[M4 Release-Gate Evidence Matrix]]", "[[M4 Harden and Ship]]", "[[Conformance Probe Matrix]]", "[[L1 Conformance Suite]]", "[[Risk Register]]", "[[External Security Review Package]]", "[[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]", "[[ADR-042 Release Packaging as Built]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[MOC Decisions]]"]
 sources: []
@@ -21,7 +21,7 @@ code: ["code/tests/conformance/probes.toml", "code/eval/release/probes.py", "cod
 
 ## Status
 
-Proposal (2026-12-26). It becomes `built` when its pull request is merged. AI agents wrote it. No person has reviewed it.
+Built (PR 38, merged 2026-12-26 as `80cfd08`). AI agents wrote it. No person has reviewed it.
 
 ## Context
 
@@ -96,3 +96,4 @@ Phase 23 is release qualification. Four of the five hard gates of [[M4 Harden an
   - `--log` called a row passed when only one of its tests had run. Now each has to, except those for another operating system.
 - 2026-12-26: rows judged with `--log`: macOS 26.5.2 19 of 20 (session limits exist on Linux only); Ubuntu 22.04 and 24.04 20 of 20, from the CI logs of `3904166`, whose product code is the same.
 - 2026-12-26: checked on macOS 26.5.2: 845 tests in 81 test binaries passed, 0 failed, 2 ignored; library tests with the microVM feature; three clippy builds and fmt clean; 17 tests of `hours.py` and 4 of `probes.py`. The Linux code was type-checked, not run here. No product code changed.
+- 2026-12-27: merged as PR 38 (`80cfd08`).

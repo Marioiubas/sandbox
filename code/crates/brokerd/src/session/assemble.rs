@@ -80,21 +80,21 @@ impl Daemon {
         // or the session would enforce an identity nobody admitted.
         if let Some(e) = &effective {
             if a.restrictions_digest != e.restrictions_digest {
-                return Err(crate::exec::Refusal::new(
+                return Err(crate::refusal::Refusal::new(
                     execspec::FailureReason::RestrictionsMismatch,
                     "the restriction overlay changed between admission and launch",
                 )
                 .into());
             }
             if a.governance_digest != e.governance_digest {
-                return Err(crate::exec::Refusal::new(
+                return Err(crate::refusal::Refusal::new(
                     execspec::FailureReason::EffectivePolicyMismatch,
                     "the managed governance changed between admission and launch",
                 )
                 .into());
             }
             if a.repository_policy != e.repository_policy {
-                return Err(crate::exec::Refusal::new(
+                return Err(crate::refusal::Refusal::new(
                     execspec::FailureReason::EffectivePolicyMismatch,
                     "the repository policy changed between admission and launch",
                 )

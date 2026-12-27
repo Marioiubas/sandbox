@@ -7,7 +7,6 @@ use audit::{AuditEvent, EventKind, Reason, Recorder, RequestId};
 use bytes::Bytes;
 use http::{HeaderValue, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::body::Incoming;
 use l7::filter::BoxError;
 use l7::git::PushInfo;
 use std::convert::Infallible;
@@ -43,7 +42,11 @@ pub(super) fn decode_body(headers: &http::HeaderMap, raw: &Bytes, max: usize) ->
     }
 }
 
-pub(super) async fn collect(body: Incoming, max: usize) -> Result<Bytes, Reason> {
+pub(super) async fn collect<B>(body: B, max: usize) -> Result<Bytes, Reason>
+where
+    B: http_body::Body<Data = Bytes>,
+    B::Error: Into<BoxError>,
+{
     match Limited::new(body, max).collect().await {
         Ok(c) => Ok(c.to_bytes()),
         Err(e) if e.downcast_ref::<http_body_util::LengthLimitError>().is_some() => Err(Reason::BodyTooLarge),

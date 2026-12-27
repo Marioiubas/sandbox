@@ -86,6 +86,12 @@ pub enum Action {
         /// GraphQL: the root field this verb came from (audit only).
         field: Option<String>,
     },
+    /// A write to a package registry (`pkg.publish`: an upload, or taking
+    /// one back); emitted beside the request's `Http` action.
+    Publish {
+        method: String,
+        path: String,
+    },
     /// An S3 operation class (`s3.get`, `s3.list`, `s3.put`, `s3.delete`)
     /// on a bucket and key (for listings, the requested prefix); emitted
     /// beside the request's `Http` action.
@@ -101,6 +107,9 @@ impl Action {
     pub fn to_json(&self) -> serde_json::Value {
         match self {
             Action::Http { method, path } => serde_json::json!({ "kind": "http", "method": method, "path": path }),
+            Action::Publish { method, path } => {
+                serde_json::json!({ "kind": "pkg.publish", "method": method, "path": path })
+            }
             Action::GitFetch { repo, pull_refs } => {
                 serde_json::json!({ "kind": "git.fetch", "repo": repo.to_string(), "pull_refs": pull_refs })
             }
@@ -135,6 +144,7 @@ impl Action {
         let repo = || s("repo").and_then(|r| RepoId::parse(&r));
         Some(match v.get("kind")?.as_str()? {
             "http" => Action::Http { method: s("method")?, path: s("path")? },
+            "pkg.publish" => Action::Publish { method: s("method")?, path: s("path")? },
             "git.fetch" => Action::GitFetch { repo: repo()?, pull_refs: false },
             "git.advertise" => Action::GitPushAdvertise { repo: repo()? },
             "github" => Action::GitHub {
@@ -170,6 +180,7 @@ impl Action {
     pub fn verb(&self) -> String {
         match self {
             Action::Http { method, path } => format!("http {method} {path}"),
+            Action::Publish { method, path } => format!("pkg.publish {method} {path}"),
             Action::GitFetch { repo, .. } => format!("git.fetch {repo}"),
             Action::GitPushAdvertise { repo } => format!("git.push-advertise {repo}"),
             Action::GitPush { repo, refname, force, update, .. } => {
@@ -346,6 +357,12 @@ impl L7Rules {
         match (a, self.protocol) {
             (Action::Http { method, path }, Protocol::Http | Protocol::Registry) => {
                 let m_ok = self.methods.as_ref().is_none_or(|ms| ms.contains(method));
+                let p_ok = self.paths.as_ref().is_none_or(|ps| ps.iter().any(|p| p.matches(path)));
+                if m_ok && p_ok { Ok(()) } else { Err(Reason::L7NoRuleMatched) }
+            }
+            // Only named write methods grant a publish (ADR-092).
+            (Action::Publish { method, path }, Protocol::Registry) => {
+                let m_ok = self.methods.as_ref().is_some_and(|ms| ms.contains(method));
                 let p_ok = self.paths.as_ref().is_none_or(|ps| ps.iter().any(|p| p.matches(path)));
                 if m_ok && p_ok { Ok(()) } else { Err(Reason::L7NoRuleMatched) }
             }

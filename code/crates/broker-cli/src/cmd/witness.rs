@@ -186,9 +186,9 @@ fn enrol(dir: &Path, host: &str, timeout: u64, command: &[String]) -> anyhow::Re
     if file_of(dir, host).symlink_metadata().is_ok() {
         anyhow::bail!("it is already; to start afresh, use another name");
     }
-    let asked = brokerd::exec::now();
+    let asked = brokerd::clock::now();
     let head = tree_head(command, Duration::from_secs(timeout))?;
-    let w = Witnessed::enrol(host, &head, asked, brokerd::exec::now()).map_err(invalid)?;
+    let w = Witnessed::enrol(host, &head, asked, brokerd::clock::now()).map_err(invalid)?;
     store(dir, &w)?;
     Ok(w)
 }
@@ -201,7 +201,7 @@ fn update(dir: &Path, host: &str, timeout: u64, command: &[String]) -> anyhow::R
     if w.contradiction().is_some() {
         return Ok(w);
     }
-    let (limit, asked) = (Duration::from_secs(timeout), brokerd::exec::now());
+    let (limit, asked) = (Duration::from_secs(timeout), brokerd::clock::now());
     let head = tree_head(command, limit)?;
     let mut look = w.look(&head);
     if let Look::Longer { from, to } = look {
@@ -209,7 +209,7 @@ fn update(dir: &Path, host: &str, timeout: u64, command: &[String]) -> anyhow::R
         let answer = ask(command, &["audit", "consistency", "--from", &from, "--to", &to], limit)?;
         look = w.extends(&head, &Consistency::parse(&answer).map_err(invalid)?).map_err(invalid)?;
     }
-    let at = brokerd::exec::now();
+    let at = brokerd::clock::now();
     if let Look::Contradicts(c) = look {
         w.contradicted(c, &head, asked, at).map_err(invalid)?;
         // Said in any case, also when it cannot be kept.
@@ -316,7 +316,7 @@ fn status(dir: &Path, max_age: Option<u64>, json: bool) -> i32 {
     for name in names {
         let w = load(dir, &name);
         let trouble = match &w {
-            Ok(w) => wrong(w, brokerd::exec::now(), max_age),
+            Ok(w) => wrong(w, brokerd::clock::now(), max_age),
             Err(e) => Some(format!("unusable: {e:#}")),
         };
         code = code.max(trouble.is_some() as i32);

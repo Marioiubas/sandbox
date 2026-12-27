@@ -154,7 +154,7 @@ fn a_host_that_was_not_seen_lately_is_a_problem() {
 fn a_clock_that_went_back_hides_no_contradiction() {
     let h = Host::new();
     h.shows(3, 99);
-    let ahead = brokerd::exec::now() + 9000;
+    let ahead = brokerd::clock::now() + 9000;
     let head = tree_head(&h.honest(), Duration::from_secs(20)).unwrap();
     std::fs::DirBuilder::new().mode(0o700).create(h.dir()).unwrap();
     store(&h.dir(), &Witnessed::enrol("h", &head, ahead, ahead).unwrap()).unwrap();

@@ -106,7 +106,7 @@ pub struct Watch {
 /// and this.
 pub fn watch(dirs: &BrokerDirs) -> Watch {
     // The time first, so that nothing seems to have been asked for before.
-    let began = (Instant::now(), crate::exec::now());
+    let began = (Instant::now(), crate::clock::now());
     Watch { from: log().enter(), state_dir: dirs.state_dir.clone(), began }
 }
 
@@ -177,7 +177,7 @@ mod tests {
     type Hook = std::thread::LocalKey<std::cell::Cell<Option<Box<dyn FnOnce()>>>>;
 
     fn until(at: i64) {
-        while crate::exec::now() < at {
+        while crate::clock::now() < at {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
@@ -198,7 +198,7 @@ mod tests {
         let rec = audit::SqliteRecorder::open(&dirs.audit_db()).unwrap();
         let _runs = watch(&dirs); // Nothing is kept while nobody watches.
         let (tx, rx) = std::sync::mpsc::channel();
-        let (d2, now) = (dirs.clone(), crate::exec::now());
+        let (d2, now) = (dirs.clone(), crate::clock::now());
         hook.set(Some(Box::new(move || {
             if late {
                 until(now + secs);
@@ -206,7 +206,7 @@ mod tests {
             let w = watch(&d2);
             let in_time = late || w.began.1 < now + secs;
             until(now + secs);
-            assert!(!is_revoked(&d2, &JOB, crate::exec::now()), "it has run out");
+            assert!(!is_revoked(&d2, &JOB, crate::clock::now()), "it has run out");
             tx.send(in_time.then_some(w)).unwrap();
         })));
         let scope = Scope::Workload { workspace_id: "ws".into(), workload_id: "job".into(), attempt_id: None };

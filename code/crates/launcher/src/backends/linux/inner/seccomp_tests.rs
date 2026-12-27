@@ -201,6 +201,8 @@ fn every_listed_syscall_is_refused() {
         sock(libc::AF_UNIX, libc::SOCK_STREAM),
         sock(libc::AF_UNIX, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC),
         sock(libc::AF_PACKET, libc::SOCK_RAW),
+        sock(libc::AF_VSOCK, libc::SOCK_STREAM),
+        sock(libc::AF_ALG, libc::SOCK_SEQPACKET),
         sock(libc::AF_INET, libc::SOCK_RAW),
         sock(libc::AF_INET6, libc::SOCK_RAW | libc::SOCK_NONBLOCK),
         (libc::SYS_ioctl, [0, libc::TIOCSTI, 0, 0, 0, 0]),
@@ -245,6 +247,8 @@ fn controls_keep_their_action() {
         (libc::SYS_seccomp, [filter_mode | (1 << 32), new_listener | (7 << 40), 0, 0, 0, 0]),
         (libc::SYS_socketpair, [libc::AF_UNIX as u64, libc::SOCK_DGRAM as u64, 0, 0, 0, 0]),
         (libc::SYS_socketpair, [libc::AF_UNIX as u64, (libc::SOCK_DGRAM | libc::SOCK_CLOEXEC) as u64, 0, 0, 0, 0]),
+        (libc::SYS_socketpair, [libc::AF_UNIX as u64, libc::SOCK_RAW as u64, 0, 0, 0, 0]),
+        (libc::SYS_socketpair, [libc::AF_UNIX as u64, (libc::SOCK_RAW | libc::SOCK_CLOEXEC) as u64, 0, 0, 0, 0]),
     ];
     for (nr, args) in refused {
         for set in [&s.old, &s.notify, &s.fallback] {

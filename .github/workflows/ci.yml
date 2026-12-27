@@ -45,6 +45,10 @@ jobs:
         run: |
           python3 -I eval/release/test_probes.py
           python3 -I eval/release/probes.py --check
+      - name: crates and modules keep to their layers (ADR-091)
+        run: |
+          python3 -I eval/architecture/test_layers.py
+          python3 -I eval/architecture/layers.py --check
 
   supply-chain:
     # Risk R14: RustSec advisories, licenses, sources and bans on every push.

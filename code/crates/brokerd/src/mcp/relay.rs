@@ -197,6 +197,8 @@ pub(super) struct Relay<'a> {
     /// Server notification methods already logged as dropped.
     pub dropped: HashSet<String>,
     pub relist: Option<(u32, Vec<Value>)>,
+    /// When the re-listing has to be done.
+    pub relist_until: Option<tokio::time::Instant>,
     pub relists: u32,
 }
 
@@ -222,6 +224,7 @@ impl<'a> Relay<'a> {
             progress: HashMap::new(),
             dropped: HashSet::new(),
             relist: None,
+            relist_until: None,
             relists: 0,
         }
     }
@@ -324,7 +327,12 @@ impl Relay<'_> {
             }
         };
         match v {
-            Some((m, v)) if m == "notifications/cancelled" && matches!(self.pin, Pin::Pinned(_)) => (None, Some(v)),
+            // Rebuilt from the call it names; its `reason` is text nobody
+            // decided on.
+            Some((m, v)) if m == "notifications/cancelled" && matches!(self.pin, Pin::Pinned(_)) => {
+                let id = v.pointer("/params/requestId").filter(|id| self.pending.contains(&id.to_string()));
+                (None, id.map(|id| json!({"jsonrpc": "2.0", "method": m, "params": {"requestId": id}})))
+            }
             _ => (None, None),
         }
     }
@@ -419,14 +427,18 @@ impl Relay<'_> {
                         self.ctx.raise_label(&rid, &self.dest, l, verb.clone());
                     }
                 }
+                // What was decided on, recorded and shown is what is sent:
+                // the frame's other fields are none of these (ADR-092).
                 let key = id.to_string();
+                let mut call = json!({"name": tool, "arguments": args});
                 if let Some(t) =
                     params.and_then(|p| p.pointer("/_meta/progressToken")).filter(|t| t.is_string() || t.is_number())
                 {
                     self.progress.insert(t.to_string(), key.clone());
+                    call["_meta"] = json!({ "progressToken": t });
                 }
                 self.pending.insert(key);
-                (None, Some(v))
+                (None, Some(json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": call})))
             }
         }
     }

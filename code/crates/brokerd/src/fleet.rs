@@ -14,8 +14,8 @@
 //! It ends nothing either: what runs is bound by the last list that was in
 //! force, or one half-written file would stop a whole fleet's work.
 
-use crate::exec::Refusal;
 use crate::governance::{dir, expected_owner, read_managed};
+use crate::refusal::Refusal;
 use crate::revocation::{Made, note, on_record, revoking};
 use crate::session::Daemon;
 use audit::{AuditEvent, EventKind, Recorder, SqliteRecorder};
@@ -204,7 +204,7 @@ fn put_in_force(d: &Daemon, now: &mut InForce, l: Option<List>) -> Result<Option
     let edition = Edition::of(&l);
     let new = known.is_new(&edition)?;
     // One that came too late is like none: it ends nothing.
-    current(l.file.valid_until, crate::exec::now())?;
+    current(l.file.valid_until, crate::clock::now())?;
     if let Some(same) = now.list.clone().filter(|k| k.digest == l.digest) {
         now.unrecorded = None;
         return Ok(Some(same));
@@ -334,7 +334,7 @@ pub fn start(
 /// is still valid. Not whether the host has had a newer one: its daemon knows.
 pub fn show_json() -> serde_json::Value {
     let path = dir().join(FILE);
-    let usable = |l: List| current(l.file.valid_until, crate::exec::now()).map(|()| l);
+    let usable = |l: List| current(l.file.valid_until, crate::clock::now()).map(|()| l);
     match read().and_then(|l| l.map(usable).transpose()) {
         Ok(None) => serde_json::json!({ "path": path, "present": false }),
         Ok(Some(l)) => describe(&path, &l),
@@ -373,7 +373,7 @@ pub fn capabilities(d: &Daemon) -> execspec::Capabilities {
 /// be used.
 fn report(d: &Daemon) -> Option<execspec::FleetRevocations> {
     let l = lock(&d.fleet.seen).list.clone()?;
-    current(l.file.valid_until, crate::exec::now()).ok()?;
+    current(l.file.valid_until, crate::clock::now()).ok()?;
     Some(execspec::FleetRevocations {
         issuer: l.file.issuer.clone(),
         serial: l.file.serial,

@@ -8,7 +8,10 @@
 //! policy must be the exact one the request was authorised against
 //! (`policy_digest`). Sandbox, proxy and credentials are every session's (I8).
 
+use crate::clock::now;
 use crate::dirs::BrokerDirs;
+use crate::host_policy::{host_policy, policy_bytes};
+use crate::refusal::Refusal;
 use execspec::{
     Capabilities, EffectivePolicy, ExecutionRequest, ExecutionResult, Failure, FailureReason, Isolation, LayerReport,
     Layers, LimitSupport, NO_RESTRICTIONS, OutputDigest, State, VERSION,
@@ -16,20 +19,9 @@ use execspec::{
 use launcher::shim::{Rlimit, RlimitResource};
 use policy::PolicyFile;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-
-/// Why a request was not run.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Refusal {
-    pub reason: FailureReason,
-    pub message: String,
-}
+use std::time::Instant;
 
 impl Refusal {
-    pub fn new(reason: FailureReason, message: impl Into<String>) -> Self {
-        Refusal { reason, message: message.into() }
-    }
-
     /// An attempt that is over before it started.
     pub fn of(c: crate::enforcer::Cause) -> Self {
         use crate::enforcer::Cause;
@@ -68,19 +60,6 @@ pub fn repository_layer(st: &crate::repo_policy::Status) -> Option<String> {
     }
 }
 
-pub fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
-
-/// The user policy's exact bytes (empty when there is none).
-pub fn policy_bytes(dirs: &BrokerDirs) -> std::io::Result<Vec<u8>> {
-    match std::fs::read(dirs.config_file()) {
-        Ok(b) => Ok(b),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e),
-    }
-}
-
 /// What this host can run, as `broker capabilities` reports it.
 pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -> Capabilities {
     let report = backend.probe().ok();
@@ -114,22 +93,6 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         governance_digest: None,
         fleet_revocations: None,
     }
-}
-
-/// Admit `req` to run in `cwd` (already canonical) at time `now`.
-/// The host policy's bytes and parsed form (an absent file is version 1
-/// with nothing granted).
-pub fn host_policy(dirs: &BrokerDirs) -> Result<(Vec<u8>, PolicyFile), Refusal> {
-    let bytes = policy_bytes(dirs).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
-    let policy = if bytes.is_empty() {
-        PolicyFile { version: 1, ..Default::default() }
-    } else {
-        let text =
-            std::str::from_utf8(&bytes).map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, e.to_string()))?;
-        policy::config::parse_policy_str(text)
-            .map_err(|e| Refusal::new(FailureReason::BrokerUnavailable, format!("broker.toml: {e:#}")))?
-    };
-    Ok((bytes, policy))
 }
 
 /// The contract tier a backend provides (ADR-062); `native` never.
@@ -457,26 +420,6 @@ pub fn rlimits(req: &ExecutionRequest) -> Vec<Rlimit> {
     .into_iter()
     .filter_map(|(resource, v)| v.map(|value| Rlimit { resource, value }))
     .collect()
-}
-
-/// When the session must end: the wall-clock limit or `not_after`,
-/// whichever comes first, as unix seconds, with the state it ends in.
-pub fn deadline(req: &ExecutionRequest, started: i64) -> (i64, State) {
-    match req.limits.wall_secs.map(|w| started.saturating_add(w as i64)) {
-        Some(w) if w < req.not_after => (w, State::TimedOut),
-        _ => (req.not_after, State::Expired),
-    }
-}
-
-/// The state its deadline ends it in, if that had passed `at` a moment: its
-/// time limit is measured from the moment it `began` and not by whole
-/// seconds, which would end it up to one too early.
-pub fn past_deadline(req: &ExecutionRequest, began: (Instant, i64), at: Instant) -> Option<State> {
-    let ran = at.saturating_duration_since(began.0);
-    if req.limits.wall_secs.is_some_and(|w| ran >= Duration::from_secs(w)) {
-        return Some(deadline(req, began.1).1);
-    }
-    (now() >= req.not_after).then_some(State::Expired)
 }
 
 mod ending;

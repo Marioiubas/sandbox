@@ -27,7 +27,7 @@ async fn nothing_launches_that_was_revoked_or_lost_its_lease_while_it_waited() {
         let old = lab.start("a1", Some(60)).await.unwrap();
         let mut newer = lab.request("a2");
         let lease = if revoked { 60 } else { 2 };
-        (newer["fence"], newer["lease_expires_at"]) = (json!(8), json!(crate::exec::now() + lease));
+        (newer["fence"], newer["lease_expires_at"]) = (json!(8), json!(crate::clock::now() + lease));
         let waits = {
             let teardown_waits = lab.server.daemon.sessions.lock().unwrap();
             let waits = lab.send_start(Some(newer));
@@ -103,7 +103,7 @@ async fn a_fence_is_not_claimed_inside_an_attempts_last_step() {
     newer.fence = Some(8);
     let last_step = crate::revocation::deciding();
     std::thread::scope(|s| {
-        let claim = s.spawn(|| crate::fence::claim(&lab.dirs, &newer, crate::exec::now()).unwrap());
+        let claim = s.spawn(|| crate::fence::claim(&lab.dirs, &newer, crate::clock::now()).unwrap());
         std::thread::sleep(Duration::from_millis(200));
         assert!(!claim.is_finished(), "claimed in the middle of it");
         drop(last_step);
@@ -128,7 +128,7 @@ async fn nobody_waits_for_the_file_of_a_fence() {
         // Tests that run beside this one share the gate.
         tx.send(passes.recv_timeout(Duration::from_secs(30)).is_ok()).unwrap();
     })));
-    assert!(crate::fence::claim(&lab.dirs, &newer, crate::exec::now()).unwrap());
+    assert!(crate::fence::claim(&lab.dirs, &newer, crate::clock::now()).unwrap());
     assert!(rx.try_recv().unwrap(), "the gate is held");
 }
 

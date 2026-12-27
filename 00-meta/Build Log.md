@@ -1149,3 +1149,15 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Wording:** docs, README and the help texts of the CLI searched for claims that go too far. None found.
 - **An AI review** found that one row cited a test showing the opposite, that eight rows claimed more of the record than their tests read, and that `hours.py` would have hidden a crash on carried-over code. All repaired ([[ADR-090 One Commit for a Release Candidate]] build log).
 - **PR 39 and PR 34 merged meanwhile** (`11383af`, a test only; `5cf2305`, Chronos's harness, no product code) and were merged into this branch. The hours that count are the same as at `6ff86e7`.
+
+## 2026-12-27 — Debugging and architecture ([[ADR-091 Modules Keep to Their Layers]], [[ADR-092 What the Debugging Review Found]])
+
+- **PR 38 merged** (`80cfd08`), so [[ADR-090 One Commit for a Release Candidate]] is `built`.
+- **Asked for by the owner:** look for faults in what is there, and check that the structure still holds.
+- **Four AI reviewers** read the code: credentials and audit, sessions, isolation, network and policy. Each claim was checked before anything changed; two were wrong. About twenty were real, in code that had tests.
+- **Repaired:** what a session leaves in the workspace and could hide; requests and uploads that went on when they should not; approvals that covered more than was shown; publishing without an approval; MCP servers that changed without saying to what; socket families; the login refresh; receipts; learned paths.
+- **Reviewed** by an AI agent that had not written it: 14 findings, all checked. The worst were that an approval held late still covered other writes, and that the renaming could change permissions outside the workspace. Twelve are repaired; two are limits.
+- **Structure:** the crates had no circle. In `brokerd` 18 modules used each other; now 12 do. Who may use whom is one file, checked in CI. Its first catch was a fault in this session's own change.
+- **Notes brought up to date:** [[Core Trait Contracts]] named two traits that were never built, [[Repository Layout]] two crates too few.
+- **Fuzzing hours:** 78 h counted before, 32 do now. No candidate is chosen, so no long run is lost.
+- **For the owner:** whether repositories in extra writable directories should be protected too ([[Open Questions and Unverified Claims]]).

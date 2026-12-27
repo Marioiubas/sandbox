@@ -25,6 +25,7 @@
 
 use crate::dirs::BrokerDirs;
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 /// The session's private temporary directory, as `Daemon::start_assembled`
 /// creates it.
@@ -80,12 +81,36 @@ pub fn placeholder_journal(dirs: &BrokerDirs) -> std::path::PathBuf {
     dirs.state_dir.join("placeholders.json")
 }
 
+/// How often a daemon says that it is alive, and how long after its last word
+/// what is made in a workspace may still be a session's: the file is not on
+/// disk at once, and its sessions do not end with it to the second.
+const ALIVE_EVERY: Duration = Duration::from_secs(5);
+const ALIVE_GRACE: Duration = Duration::from_secs(60);
+
+fn alive_file(dirs: &BrokerDirs) -> PathBuf {
+    dirs.state_dir.join("alive")
+}
+
+/// For as long as this daemon runs.
+pub async fn stay_alive(dirs: BrokerDirs) {
+    loop {
+        let _ = std::fs::write(alive_file(&dirs), b"");
+        tokio::time::sleep(ALIVE_EVERY).await;
+    }
+}
+
+/// When the last daemon's sessions were over, by its last word.
+fn over_since(dirs: &BrokerDirs) -> Option<SystemTime> {
+    Some(std::fs::metadata(alive_file(dirs)).ok()?.modified().ok()? + ALIVE_GRACE)
+}
+
 /// Stop and remove every session an earlier daemon left. Call it only once
 /// this daemon owns the control socket: then no other daemon supervises any
 /// session in the directory. Clean teardowns remove their directories, so
 /// every directory found here is a session whose daemon died.
 pub fn sweep_all(dirs: &BrokerDirs) -> Swept {
     let mut swept = Swept::default();
+    let over = over_since(dirs);
     // After the sessions below are stopped. Recovery still leaves any
     // placeholder a process has a mount on (ADR-070).
     let Ok(entries) = std::fs::read_dir(dirs.sessions_dir()) else {
@@ -99,6 +124,8 @@ pub fn sweep_all(dirs: &BrokerDirs) -> Swept {
         };
         swept.sessions += 1;
         swept.processes += killed;
+        // One that still ran was not over.
+        crate::workspace::recover(&e.path(), &name, over.filter(|_| killed == 0));
         let _ = std::fs::remove_dir_all(e.path());
         let _ = std::fs::remove_dir_all(session_tmp(&name));
     }
@@ -142,6 +169,23 @@ mod tests {
         // Not a session: left alone.
         assert!(d.sessions_dir().join("not-a-session").exists());
         assert_eq!(sweep_all(&d), Swept::default());
+    }
+
+    /// ADR-092: on Linux a session can make a repository, and the daemon may
+    /// die before it renames it.
+    #[test]
+    fn a_start_sweep_renames_the_repositories_a_dead_daemons_session_made() {
+        let (t, d) = dirs();
+        let (id, work) = (audit::SessionId::new(), t.path().canonicalize().unwrap().join("work"));
+        std::fs::create_dir_all(work.join("old/.git")).unwrap();
+        let dir = d.sessions_dir().join(id.as_str());
+        std::fs::create_dir(&dir).unwrap();
+        crate::workspace::remember(&dir, &launcher::fs_compile::Snapshot::take(&work)).unwrap();
+        std::fs::create_dir_all(work.join("new/.git/hooks")).unwrap();
+        assert_eq!(sweep_all(&d).sessions, 1);
+        assert!(work.join("old/.git").exists());
+        // macOS refuses the creation itself, so there it is the user's.
+        assert_eq!(work.join("new/.git").exists(), cfg!(target_os = "macos"));
     }
 
     #[test]

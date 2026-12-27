@@ -80,7 +80,7 @@ pub fn tree_head(audit: Option<PathBuf>) -> i32 {
             genesis: l.genesis.to_hex(),
             size: l.hashes.len() as u64,
             root: to_hex(&merkle::root(&leaf_hashes(&l))),
-            at: brokerd::exec::now(),
+            at: brokerd::clock::now(),
         })
     };
     report(run(), "no tree head", |h| print_json(&h))
@@ -156,7 +156,7 @@ pub fn verify_consistency(proof: PathBuf, file: PathBuf) -> i32 {
             anyhow::bail!("the witness holds another tree of size {} (the log forked)", h.size);
         }
         c.verify().map_err(invalid)?;
-        Ok(c.new_head(brokerd::exec::now()))
+        Ok(c.new_head(brokerd::clock::now()))
     };
     match run() {
         Ok(h) => {

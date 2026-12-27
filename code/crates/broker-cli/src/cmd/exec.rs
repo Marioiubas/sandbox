@@ -58,7 +58,7 @@ fn ids_of(bytes: &[u8]) -> RequestIds {
 }
 
 pub fn exec(request: PathBuf, result: Option<PathBuf>, receipt: Option<PathBuf>) -> i32 {
-    let now = brokerd::exec::now();
+    let now = brokerd::clock::now();
     let bytes = match std::fs::read(&request) {
         Ok(b) => b,
         Err(e) => {
@@ -143,7 +143,7 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
                 .and_then(|d| d.get("exec_reason"))
                 .and_then(|r| serde_json::from_value::<FailureReason>(r.clone()).ok())
                 .unwrap_or(FailureReason::LaunchRefused);
-            return Ok(ExecutionResult::refused(&ids, reason, err.message, brokerd::exec::now()));
+            return Ok(ExecutionResult::refused(&ids, reason, err.message, brokerd::clock::now()));
         }
         let session_id: Option<String> =
             resp.result.as_ref().and_then(|r| r.get("session_id")).and_then(|v| v.as_str()).map(str::to_string);
@@ -187,7 +187,7 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
 /// identity it would run under; nothing starts. Exit 0 when admitted, else
 /// the refusal code. The plan goes to `--result`, else stdout.
 pub fn plan(request: PathBuf, result: Option<PathBuf>) -> i32 {
-    let now = brokerd::exec::now();
+    let now = brokerd::clock::now();
     let bytes = match std::fs::read(&request) {
         Ok(b) => b,
         Err(e) => {

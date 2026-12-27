@@ -22,7 +22,7 @@ impl EgressPolicy {
         let port = adm.port;
         let dest_class = adm.addr_classes.first().cloned().unwrap_or_else(|| "public".into());
         match a.clone() {
-            Action::Http { method, path } => {
+            Action::Http { method, path } | Action::Publish { method, path } => {
                 let host = adm.host.as_str().to_string();
                 // Every grant that admitted the host marks it as the agent's
                 // model API (ADR-039).
@@ -35,7 +35,10 @@ impl EgressPolicy {
                         "body_bytes": 0, "dest_class": dest_class, "adapted": adapted, "model_api": model_api,
                     })
                 };
-                let name = cedar::compile::http_action(a.method().unwrap_or(""));
+                let name = match a {
+                    Action::Publish { .. } => "pkg.publish".into(),
+                    _ => cedar::compile::http_action(a.method().unwrap_or("")),
+                };
                 (name, ent::host_uid(&adm.host), ents, Box::new(ctx))
             }
             Action::GitFetch { repo, .. } | Action::GitPushAdvertise { repo } | Action::GitPush { repo, .. } => {
@@ -79,9 +82,9 @@ impl EgressPolicy {
         self.authorize_l7_approving(adm, actions, &[], None)
     }
 
-    /// As [`authorize_l7`](Self::authorize_l7) for a request whose body
-    /// digest is known: approvals of its HTTP actions are matched with the
-    /// body bound in (ADR-057).
+    /// As [`authorize_l7`](Self::authorize_l7) for a request whose content is
+    /// known: `body` is the digest of its body, and of its query if it has
+    /// one, and approvals are matched with it bound in (ADR-057, ADR-092).
     pub fn authorize_l7_body(&self, adm: &Admission, actions: &[Action], body: Option<&str>) -> L7Decision {
         self.authorize_l7_approving(adm, actions, &[], body)
     }
@@ -93,8 +96,8 @@ impl EgressPolicy {
         self.approvable_body(adm, actions, dec, None)
     }
 
-    /// As [`approvable`](Self::approvable), with the body digest bound into
-    /// HTTP actions' keys.
+    /// As [`approvable`](Self::approvable), with the content bound into the
+    /// keys.
     pub fn approvable_body(
         &self,
         adm: &Admission,

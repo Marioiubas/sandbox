@@ -200,51 +200,6 @@ pub fn placeholder_file(p: &Path) -> Option<&'static str> {
     }
 }
 
-/// Teardown (ADR-046): a `.git` below `root` that was not there at launch
-/// was made by the session; Linux cannot refuse its creation, so it is
-/// renamed aside (`.git.broker-quarantine-<tag>`), never deleted, before
-/// the user's git or a later session can read its config or hooks.
-/// Returns the paths quarantined.
-pub fn quarantine_new_nested_git(root: &Path, at_launch: &[PathBuf], tag: &str) -> Vec<PathBuf> {
-    let mut moved = Vec::new();
-    if !is_itself(root) {
-        return moved; // It leads elsewhere now: that is not the session's.
-    }
-    for g in nested_git(root).into_iter().filter(|g| !at_launch.contains(g)) {
-        let to = g.with_file_name(format!(".git.broker-quarantine-{tag}"));
-        if std::fs::symlink_metadata(&to).is_err() && std::fs::rename(&g, &to).is_ok() {
-            moved.push(g);
-        }
-    }
-    moved
-}
-
-/// Existing `.git` entries below `root` (not `root/.git` itself): nested
-/// repositories and submodule checkouts. Bounded walk, symlinks not followed.
-pub fn nested_git(root: &Path) -> Vec<PathBuf> {
-    const MAX_ENTRIES: usize = 200_000;
-    let (mut found, mut seen, mut stack) = (Vec::new(), 0usize, vec![root.to_path_buf()]);
-    while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
-            seen += 1;
-            if seen > MAX_ENTRIES {
-                return found;
-            }
-            let Ok(t) = e.file_type() else { continue };
-            let path = e.path();
-            if e.file_name() == ".git" {
-                if dir != root {
-                    found.push(path);
-                }
-            } else if t.is_dir() {
-                stack.push(path);
-            }
-        }
-    }
-    found
-}
-
 fn check_abs(p: &Path) -> Result<(), FsError> {
     if !p.is_absolute() {
         return Err(FsError::NotAbsolute(p.to_path_buf()));
@@ -340,7 +295,14 @@ pub fn compile(i: &FsInputs) -> Result<CompiledFsPolicy, FsError> {
         broker.insert(inst);
     }
 
-    let under_homes = |rel: &'static [&'static str]| homes.iter().flat_map(move |h| rel.iter().map(move |r| h.join(r)));
+    // Where a name leads is protected too: `~/.aws` may be a link into a
+    // directory of dotfiles, and the rules act on the resolved path (ADR-092).
+    let under_homes = |rel: &'static [&'static str]| {
+        homes.iter().flat_map(move |h| rel.iter().map(move |r| h.join(r))).flat_map(|p| {
+            let to = resolve(&p).ok().filter(|t| *t != p);
+            std::iter::once(p).chain(to)
+        })
+    };
     let mut deny_read: BTreeSet<PathBuf> = under_homes(DEFAULT_DENY_READ).collect();
     for d in &i.extra_deny_read {
         deny_read.insert(resolve(d)?);
@@ -494,7 +456,9 @@ pub fn text_prefix(p: &Path, prefix: &Path) -> bool {
 }
 
 mod hidden;
+mod nested;
 mod pinned;
+pub use nested::{Quarantined, Snapshot, nested_git};
 pub use pinned::is_itself;
 #[cfg(test)]
 mod tests;
