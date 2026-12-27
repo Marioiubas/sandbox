@@ -125,3 +125,4 @@ On Linux a session can make a repository below its root, and teardown renames it
   - **Two changes in a row** cost an honest MCP server its approval.
   - A binary package could not be approved once both labels were set; bytes of a cut-off connection were not on record; a row could be written after `session.stop`; signing in during a refresh gave a session no identity.
   - Two claims in the notes went further than the code. Two are limits now: multipart uploads, and frames that are too large.
+- 2026-12-27: checked on macOS 26.5.2: 881 tests in 82 test binaries, 0 failed, 2 ignored, and one test added after that run, with its file run again; the library tests with the microVM feature; three clippy builds and fmt clean. 26 repairs taken back one at a time in a copy: each time the test for it failed. One new test had passed without its repair and was replaced. The Linux code was linted here and runs in CI: the socket rules can only be tried there.
