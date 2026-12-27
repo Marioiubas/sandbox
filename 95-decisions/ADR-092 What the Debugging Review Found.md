@@ -4,7 +4,7 @@ aliases: ["ADR-092", "debugging review", "session_over"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, invariant/i5, invariant/i7, invariant/i9]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-27
 updated: 2026-12-27
@@ -21,7 +21,7 @@ code: ["code/crates/launcher/src/fs_compile/nested.rs", "code/crates/brokerd/src
 
 ## Status
 
-Proposal (2026-12-27). It becomes `built` when its pull request is merged. AI agents wrote and reviewed it. No person has.
+Built (PR 40, merged 2026-12-27 as `9f9b32b`). AI agents wrote and reviewed it. No person has.
 
 ## Context
 
@@ -90,7 +90,7 @@ On Linux a session can make a repository below its root, and teardown renames it
 
 ## Limits
 
-- **A directory in `[filesystem] write` has no protection for repositories in it,** on either system: the agent can change the hooks of one that is there, and make a new one. Protecting them would break `~/.cargo/git` and plugin folders. This is for the owner to decide ([[Open Questions and Unverified Claims]]).
+- **A directory in `[filesystem] write` has no protection for repositories in it,** on either system: the agent can change the hooks of one that is there, and make a new one. Protecting them would break `~/.cargo/git` and plugin folders. The owner decided on 2026-12-27 to leave it so.
 - **On Linux a repository the user makes below the root while a session runs** is renamed like the session's own. The message says how to put it back.
 - **An upload that looks different on each try cannot be approved.** Some clients choose a new multipart boundary each time (`twine` and `curl -F` do, by what is known of them; not tried here). Every try then asks again.
 - **An old directory turned into a repository** stays where the look before the launch had not got to, or where the file system keeps no birth dates. It is reported.
@@ -126,3 +126,4 @@ On Linux a session can make a repository below its root, and teardown renames it
   - A binary package could not be approved once both labels were set; bytes of a cut-off connection were not on record; a row could be written after `session.stop`; signing in during a refresh gave a session no identity.
   - Two claims in the notes went further than the code. Two are limits now: multipart uploads, and frames that are too large.
 - 2026-12-27: checked on macOS 26.5.2: 881 tests in 82 test binaries, 0 failed, 2 ignored, and one test added after that run, with its file run again; the library tests with the microVM feature; three clippy builds and fmt clean. 26 repairs taken back one at a time in a copy: each time the test for it failed. One new test had passed without its repair and was replaced. The Linux code was linted here and runs in CI: the socket rules can only be tried there.
+- 2026-12-27: merged as PR 40 (`9f9b32b`).

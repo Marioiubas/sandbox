@@ -1161,3 +1161,4 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Notes brought up to date:** [[Core Trait Contracts]] named two traits that were never built, [[Repository Layout]] two crates too few.
 - **Fuzzing hours:** 78 h counted before, 32 do now. No candidate is chosen, so no long run is lost.
 - **For the owner:** whether repositories in extra writable directories should be protected too ([[Open Questions and Unverified Claims]]).
+- **PR 40 merged** (`9f9b32b`), so both decisions are `built`. The owner leaves repositories in extra writable directories unprotected; the policy reference says so.
