@@ -41,6 +41,7 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsAcceptor;
 
 mod approval;
+mod forward;
 mod github;
 mod respond;
 mod s3;
@@ -265,11 +266,13 @@ impl Conn {
         let actions_json: Vec<serde_json::Value> = actions.iter().map(|a| a.to_json()).collect();
 
         // 4. Authorize: every action must be allowed.
+        let labels = self.ctx.policy.labels().snapshot();
         let mut dec = self.ctx.policy.authorize_l7(&self.adm, &actions);
-        let bound = match self.bind_body(&parts.headers, &actions, &mut dec, &mut body, &mut buffered).await {
-            Ok(b) => b,
-            Err(r) => return self.deny(&rid, r, vec![], &verbs, None, None),
-        };
+        let bound =
+            match self.bind_body(&parts.headers, path.query(), &actions, &mut dec, &mut body, &mut buffered).await {
+                Ok(b) => b,
+                Err(r) => return self.deny(&rid, r, vec![], &verbs, None, None),
+            };
         let shadow = self.shadow_note(&actions, dec.result.is_ok());
         if let Err(reason) = dec.result {
             let per: Vec<String> = dec
@@ -307,7 +310,7 @@ impl Conn {
         if !unknown.is_empty() {
             self.resolve_visibility(&unknown, issued.as_ref().map(|(i, _, spec, _)| (i.as_ref(), spec))).await;
             self.fill_visibility(&mut actions);
-            let again = self.ctx.policy.authorize_l7_body(&self.adm, &actions, bound.as_ref().map(|b| b.digest()));
+            let again = self.ctx.policy.authorize_l7_body(&self.adm, &actions, bound.as_ref().map(|b| b.content()));
             let cred = |d: &policy::L7Decision| d.binding.as_ref().map(|b| b.credential().id.clone());
             if let Err(reason) = again.result {
                 let json: Vec<serde_json::Value> = actions.iter().map(|a| a.to_json()).collect();
@@ -359,6 +362,10 @@ impl Conn {
         if let Some(p) = push.as_ref().and_then(|p| p.pack_note.clone()) {
             ev = ev.detail("pack", p);
         }
+        // The credential may have taken a while (ADR-092).
+        if self.ctx.live.over() {
+            return self.deny(&rid, Reason::SessionOver, dec.policy_ids, &verbs, None, push.as_ref());
+        }
         // Human approvals the decision relied on (ADR-037), claimed at once:
         // a single-use approval allows one request, not every request that
         // was decided before it was used up.
@@ -374,7 +381,7 @@ impl Conn {
         let logged_us = us(t0);
         self.ctx.stats.allowed.fetch_add(1, Ordering::Relaxed);
         let git_visibility = self.resolve_git_visibility(&actions, path.path()).await;
-        self.raise_labels(&rid, &actions, high_risk, credentialed, git_visibility);
+        let own = self.raise_labels(&rid, &actions, high_risk, credentialed, git_visibility);
 
         // 5b. Strip client credentials and hop-by-hop headers; attach ours.
         let query = creds::strip(&mut parts.headers, path.query());
@@ -401,7 +408,13 @@ impl Conn {
             parts.headers.insert(http::header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
         }
 
-        // Body: buffered (inspected or swapped) or streamed as received.
+        // Body: buffered (inspected or swapped) or streamed as received, for
+        // as long as the decision above holds.
+        let stopped = forward::Stopped::default();
+        let mut body = body.map(|b| {
+            let labels = own.into_iter().fold(labels, |t, l| t.with(l));
+            forward::Streamed::new(b, self.clone(), &rid, &actions, labels, stopped.clone())
+        });
         let swap = issued.as_ref().filter(|(_, _, _, swap)| *swap);
         let req_body: ReqBody = match (buffered, swap) {
             (b, Some((i, _, _, _))) => {
@@ -409,7 +422,7 @@ impl Conn {
                     Some(b) => b,
                     None => match collect(body.take().expect("body"), self.l7.max_body).await {
                         Ok(b) => b,
-                        Err(r) => return self.deny(&rid, r, vec![], &verbs, None, None),
+                        Err(r) => return self.not_sent(&rid, r, &verbs, &stopped),
                     },
                 };
                 let (swapped, _) = sentinels.swap_in_body(&raw, &i.credential_id, i.secret().expose());
@@ -421,13 +434,13 @@ impl Conn {
                 parts.headers.insert(http::header::CONTENT_LENGTH, HeaderValue::from(b.len()));
                 Full::new(b).map_err(|n: Infallible| match n {}).boxed_unsync()
             }
-            (None, None) => body.take().expect("body").map_err(|e| Box::new(e) as BoxError).boxed_unsync(),
+            (None, None) => body.take().expect("body").boxed_unsync(),
         };
 
         // 7. Forward over verified TLS.
         let resp = match self.send(Request::from_parts(parts, req_body)).await {
             Ok(r) => r,
-            Err(reason) => return self.deny(&rid, reason, vec![], &verbs, None, None),
+            Err(reason) => return self.not_sent(&rid, reason, &verbs, &stopped),
         };
 
         // 8. Response filter.
@@ -469,27 +482,5 @@ impl Conn {
         };
         let body = OutcomeBody { inner: filtered, bytes: 0, ev: Some(out), recorder: self.ctx.recorder.clone(), cut };
         Response::from_parts(rparts, body.boxed_unsync())
-    }
-
-    async fn send(&self, req: Request<ReqBody>) -> Result<Response<Incoming>, Reason> {
-        let mut up = self.upstream.lock().await;
-        if up.sender.as_ref().is_none_or(|s| s.is_closed()) {
-            let tcp = match up.first.take() {
-                Some(t) => t,
-                None => upstream::connect_addrs(&self.addrs, self.port).await.ok_or(Reason::UpstreamConnectFailed)?,
-            };
-            let tls = upstream::tls_connect(&self.l7.upstream_tls, &self.host, tcp).await?;
-            up.tls = Some(tls::session_ca::leg(tls.get_ref().1));
-            let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
-                .await
-                .map_err(|_| Reason::UpstreamConnectFailed)?;
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
-            up.sender = Some(sender);
-        }
-        let s = up.sender.as_mut().ok_or(Reason::UpstreamConnectFailed)?;
-        s.ready().await.map_err(|_| Reason::UpstreamConnectFailed)?;
-        s.send_request(req).await.map_err(|_| Reason::UpstreamConnectFailed)
     }
 }

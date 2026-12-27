@@ -88,16 +88,22 @@ fn rules() -> anyhow::Result<BTreeMap<i64, Vec<SeccompRule>>> {
     for s in denied_syscalls() {
         rules.insert(s, vec![]);
     }
-    // socket(): no new AF_UNIX (ctl.sock, docker.sock and every other host
-    // socket stay unreachable), no packet sockets, no raw sockets.
+    // socket(): IP, which the network namespace confines, and netlink, which
+    // libc asks for addresses. No other family: not AF_UNIX (ctl.sock,
+    // docker.sock and every other host socket stay unreachable), not
+    // AF_VSOCK, which no network namespace confines (ADR-092), not packet
+    // sockets. No raw sockets either.
     // socketpair(AF_UNIX) stays allowed: an anonymous pair cannot reach a
     // named socket, and Node's child_process needs it (ADR-018).
     let sock_type_mask = 0xf;
     rules.insert(
         libc::SYS_socket,
         vec![
-            SeccompRule::new(vec![eq(0, libc::AF_UNIX as u64)])?,
-            SeccompRule::new(vec![eq(0, libc::AF_PACKET as u64)])?,
+            SeccompRule::new(vec![
+                Cond::new(0, Len::Dword, Op::Ne, libc::AF_INET as u64)?,
+                Cond::new(0, Len::Dword, Op::Ne, libc::AF_INET6 as u64)?,
+                Cond::new(0, Len::Dword, Op::Ne, libc::AF_NETLINK as u64)?,
+            ])?,
             SeccompRule::new(vec![
                 eq(0, libc::AF_INET as u64),
                 Cond::new(1, Len::Dword, Op::MaskedEq(sock_type_mask), libc::SOCK_RAW as u64)?,
@@ -179,7 +185,8 @@ pub fn enosys_filters() -> anyhow::Result<Vec<BpfProgram>> {
 ///   while that listener is open.
 /// - `socketpair(AF_UNIX, SOCK_DGRAM)`: a datagram socket from a pair can
 ///   still `sendto()` any named socket the read-only root shows (journald's,
-///   syslog's). Stream pairs stay allowed (ADR-018).
+///   syslog's). `SOCK_RAW` makes the same socket. Stream pairs stay
+///   allowed (ADR-018).
 pub fn fixed_filter() -> anyhow::Result<BpfProgram> {
     let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
     rules.insert(
@@ -191,10 +198,13 @@ pub fn fixed_filter() -> anyhow::Result<BpfProgram> {
     );
     rules.insert(
         libc::SYS_socketpair,
-        vec![SeccompRule::new(vec![
-            eq(0, libc::AF_UNIX as u64),
-            Cond::new(1, Len::Dword, Op::MaskedEq(0xf), libc::SOCK_DGRAM as u64)?,
-        ])?],
+        [libc::SOCK_DGRAM, libc::SOCK_RAW]
+            .into_iter()
+            .map(|t| -> anyhow::Result<SeccompRule> {
+                let t = Cond::new(1, Len::Dword, Op::MaskedEq(0xf), t as u64)?;
+                Ok(SeccompRule::new(vec![eq(0, libc::AF_UNIX as u64), t])?)
+            })
+            .collect::<Result<_, _>>()?,
     );
     Ok(SeccompFilter::new(rules, SeccompAction::Allow, SeccompAction::Errno(libc::EPERM as u32), arch()?)?
         .try_into()?)

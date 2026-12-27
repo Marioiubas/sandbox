@@ -142,6 +142,13 @@ fn varint(data: &[u8], i: &mut usize) -> Result<usize, PackError> {
 }
 
 /// Apply a git delta to `base`.
+/// How large what a delta makes says it is.
+fn result_size(delta: &[u8]) -> Result<usize, PackError> {
+    let mut i = 0;
+    varint(delta, &mut i)?;
+    varint(delta, &mut i)
+}
+
 pub fn apply_delta(base: &[u8], delta: &[u8], limits: &Limits) -> Result<Vec<u8>, PackError> {
     let mut i = 0;
     let src = varint(delta, &mut i)?;
@@ -285,49 +292,49 @@ pub fn commit_graph(pack: &[u8], limits: &Limits) -> Result<CommitGraph, PackErr
         return Err(PackError::TrailingBytes);
     }
 
-    // Resolve: commits by offset and oid, then deltas whose base is known.
-    let mut by_off: HashMap<usize, Vec<u8>> = HashMap::new();
-    let mut by_oid: HashMap<Oid, usize> = HashMap::new();
+    resolve(raws, limits)
+}
+
+/// Commits, then the deltas whose base is one: each once, from its base on,
+/// however the pack orders them. What the deltas expand to counts against
+/// `max_kept` as well; what is over it stays unresolved (ADR-092).
+fn resolve(raws: Vec<(usize, Raw)>, limits: &Limits) -> Result<CommitGraph, PackError> {
     let mut graph = CommitGraph::default();
-    let mut pending = Vec::new();
+    let mut on_offset: HashMap<usize, Vec<(usize, Vec<u8>)>> = HashMap::new();
+    let mut on_oid: HashMap<Oid, Vec<(usize, Vec<u8>)>> = HashMap::new();
+    let mut known: Vec<(usize, Vec<u8>)> = Vec::new();
+    let (mut deltas, mut resolved, mut expanded) = (0, 0, 0usize);
     for (off, r) in raws {
         match r {
-            Raw::Commit(d) => {
-                let oid = commit_oid(&d);
-                graph.commits.insert(oid, commit_parents(&d)?);
-                by_oid.insert(oid, off);
-                by_off.insert(off, d);
+            Raw::Commit(d) => known.push((off, d)),
+            Raw::OfsDelta { base_offset, delta } => {
+                deltas += 1;
+                on_offset.entry(base_offset).or_default().push((off, delta));
             }
-            other => pending.push((off, other)),
-        }
-    }
-    loop {
-        let mut progress = false;
-        let mut rest = Vec::new();
-        for (off, r) in pending {
-            let base = match &r {
-                Raw::OfsDelta { base_offset, .. } => by_off.get(base_offset),
-                Raw::RefDelta { base, .. } => by_oid.get(base).and_then(|o| by_off.get(o)),
-                Raw::Commit(_) => None,
-            };
-            match (base, &r) {
-                (Some(b), Raw::OfsDelta { delta, .. } | Raw::RefDelta { delta, .. }) => {
-                    let d = apply_delta(b, delta, limits)?;
-                    let oid = commit_oid(&d);
-                    graph.commits.insert(oid, commit_parents(&d)?);
-                    by_oid.insert(oid, off);
-                    by_off.insert(off, d);
-                    progress = true;
-                }
-                _ => rest.push((off, r)),
+            Raw::RefDelta { base, delta } => {
+                deltas += 1;
+                on_oid.entry(base).or_default().push((off, delta));
             }
         }
-        pending = rest;
-        if !progress {
-            break;
+    }
+    while let Some((off, commit)) = known.pop() {
+        let oid = commit_oid(&commit);
+        graph.commits.insert(oid, commit_parents(&commit)?);
+        let here = on_offset.remove(&off).into_iter().chain(on_oid.remove(&oid));
+        for (off, delta) in here.flatten() {
+            let size = result_size(&delta)?;
+            if size > limits.max_object {
+                return Err(PackError::Limit("delta result too large"));
+            }
+            if expanded + size > limits.max_kept {
+                continue;
+            }
+            expanded += size;
+            resolved += 1;
+            known.push((off, apply_delta(&commit, &delta, limits)?));
         }
     }
-    graph.unresolved_deltas = pending.len();
+    graph.unresolved_deltas = deltas - resolved;
     Ok(graph)
 }
 

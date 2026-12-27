@@ -106,7 +106,10 @@ fn a_replaced_workspace_gives_no_output() {
     assert_eq!(r.failure.map(|f| f.reason), Some(FailureReason::OutputInvalid));
     assert!(r.state == State::Failed && r.outputs.is_empty());
     // Nor is anything renamed where it leads now.
+    let there = launcher::fs_compile::Snapshot::take(&other);
     std::fs::create_dir_all(other.join("sub/.git")).unwrap();
-    assert!(launcher::fs_compile::quarantine_new_nested_git(&ws, &[], "t").is_empty());
-    assert_eq!(launcher::fs_compile::quarantine_new_nested_git(&other, &[], "t").len(), 1);
+    let mut replaced = there.clone();
+    replaced.root = ws;
+    assert!(replaced.quarantine("t").moved.is_empty());
+    assert_eq!(there.quarantine("t").moved.len(), 1);
 }

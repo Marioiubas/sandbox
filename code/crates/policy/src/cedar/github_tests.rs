@@ -388,3 +388,47 @@ fn an_approval_names_the_exact_body_and_commit() {
     assert_ne!(one, crate::approvals::approval_key(&gh, 443, &push(&"2".repeat(40))));
     assert!(one.ends_with(&format!(" to={}", "1".repeat(40))));
 }
+
+/// ADR-092: an approval of a GitHub write names the request, its query and
+/// its body, and one of a publish its package's bytes.
+#[test]
+fn an_approval_of_a_named_write_covers_that_write_only() {
+    use crate::approvals::bound_key;
+    let h = canon_host(b"api.github.com").unwrap();
+    let merge = |path: &str| Action::GitHub {
+        verb: "pr.merge".into(),
+        repo: Some(RepoId::parse("github.com/acme/web").unwrap()),
+        visibility: crate::github::Visibility::Private,
+        bodies: false,
+        method: "PUT".into(),
+        path: path.into(),
+        node: None,
+        field: None,
+    };
+    let one = bound_key(&h, 443, &merge("/repos/acme/web/pulls/1/merge"), Some("sha256:a"));
+    assert_ne!(one, bound_key(&h, 443, &merge("/repos/acme/web/pulls/2/merge"), Some("sha256:a")), "another request");
+    assert_ne!(one, bound_key(&h, 443, &merge("/repos/acme/web/pulls/1/merge"), Some("sha256:b")), "another body");
+    let publish = Action::Publish { method: "PUT".into(), path: "/left-pad".into() };
+    assert_eq!(
+        bound_key(&h, 443, &publish, Some("sha256:a query=sha256:q")),
+        "pkg.publish PUT api.github.com/left-pad body=sha256:a query=sha256:q"
+    );
+}
+
+/// ADR-092: a write to a registry is a publish, held until it is approved,
+/// and never allowed by a grant that does not name the method.
+#[test]
+fn a_registry_write_is_a_publish_and_needs_approval() {
+    let grant = |methods: &str| {
+        policy(&format!("version = 1\n[[egress]]\nhost = \"registry.npmjs.org\"\nprotocol = \"registry\"\n{methods}"))
+    };
+    let put = |p: &EgressPolicy| {
+        let mut a = p.admit_host(&canon_host(b"registry.npmjs.org").unwrap(), 443).unwrap();
+        p.admit_addrs(&mut a, &["140.82.112.5".parse().unwrap()]).unwrap();
+        let (method, path) = ("PUT".to_string(), "/left-pad".to_string());
+        let http = Action::Http { method: method.clone(), path: path.clone() };
+        p.authorize_l7(&a, &[http, Action::Publish { method, path }]).result
+    };
+    assert_eq!(put(&grant("methods = [\"GET\", \"PUT\"]\n")), Err(Reason::NeedsApproval));
+    assert_eq!(put(&grant("")), Err(Reason::L7NoRuleMatched));
+}

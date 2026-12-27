@@ -19,17 +19,19 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod assemble;
+mod clients;
 mod launch;
 mod mcp_launch;
 #[cfg(test)]
 mod replaced_tests;
 mod running;
+pub(crate) mod workspace;
 
 pub use mcp_launch::{McpProcess, McpStartError, Serves};
 pub(crate) use running::Supervised;
 
 use assemble::{Assembled, SessionKind};
-use running::{Listener, accept_loop};
+use clients::{Clients, Listener};
 
 /// Every grant expires with its task (the `task-expiry` forbid).
 pub const TASK_LIFETIME_SECS: i64 = 24 * 3600;
@@ -49,7 +51,8 @@ pub struct Daemon {
     /// Sessions whose end somebody waits for, to put it on the record. The
     /// daemon ends after that, however long it takes (ADR-088).
     pub(crate) supervised: std::sync::atomic::AtomicUsize,
-    hash_cache: Mutex<HashMap<(PathBuf, u64, i64, u64), String>>,
+    /// The change time in it is one that nobody can set back.
+    hash_cache: Mutex<HashMap<ThisFile, String>>,
     /// Identity token issuers' key sets (M3 CI identity).
     pub jwks: crate::identity::JwksCache,
     /// `broker login` state (identity and refresh token, memory only).
@@ -130,7 +133,7 @@ pub struct Running {
     pub result: StartResult,
     pub pid: u32,
     child: Option<std::process::Child>,
-    accept: tokio::task::JoinHandle<()>,
+    clients: clients::Clients,
     session_dir: PathBuf,
     session_tmp: PathBuf,
     placeholders: Vec<PathBuf>,
@@ -141,9 +144,9 @@ pub struct Running {
     /// The session's kernel-denial collector (ADR-041 on macOS; ADR-043,
     /// seccomp, on Linux).
     collector: Option<crate::kernel_denials::Collector>,
-    /// The repository root and the nested `.git` entries it had at launch:
-    /// new ones are quarantined at teardown (ADR-046).
-    nested_git: (PathBuf, Vec<PathBuf>),
+    /// The repository root and the repositories below it at launch: new
+    /// ones are quarantined at teardown (ADR-046).
+    repositories: launcher::fs_compile::Snapshot,
     /// Held until teardown has killed the session (dropped with `Running`).
     _launch_thread: running::LaunchThread,
     /// `broker exec`: the effective-policy identity admitted (ADR-055).
@@ -165,18 +168,25 @@ pub struct Running {
     pub lease: Option<crate::lease::Held>,
 }
 
+/// A path, and the file there: inode, size and when it last changed.
+type ThisFile = (PathBuf, u64, u64, i64, i64);
+
+fn this_file(p: &Path, m: &std::fs::Metadata) -> ThisFile {
+    use std::os::unix::fs::MetadataExt;
+    (p.to_path_buf(), m.ino(), m.size(), m.ctime(), m.ctime_nsec())
+}
+
 impl Daemon {
     fn hash_binary(&self, p: &Path) -> Option<String> {
-        use std::os::unix::fs::MetadataExt;
-        let m = std::fs::metadata(p).ok()?;
-        let key = (p.to_path_buf(), m.ino(), m.mtime(), m.size());
+        let mut f = std::fs::File::open(p).ok()?;
+        let m = f.metadata().ok()?;
+        let key = this_file(p, &m);
         if let Some(h) = self.hash_cache.lock().ok()?.get(&key) {
             return Some(h.clone());
         }
-        if m.size() > 1 << 30 {
+        if m.len() > 1 << 30 {
             return None;
         }
-        let mut f = std::fs::File::open(p).ok()?;
         let mut h = Sha256::new();
         std::io::copy(&mut f, &mut h).ok()?;
         let hex = hex::encode(h.finalize());

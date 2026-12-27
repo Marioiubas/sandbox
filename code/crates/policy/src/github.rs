@@ -136,6 +136,17 @@ pub struct Trifecta {
     pub external_effect: bool,
 }
 
+impl Trifecta {
+    pub fn with(mut self, l: Label) -> Self {
+        *match l {
+            Label::UntrustedInput => &mut self.untrusted_input,
+            Label::SensitiveRead => &mut self.sensitive_read,
+            Label::ExternalEffect => &mut self.external_effect,
+        } = true;
+        self
+    }
+}
+
 /// The session's labels. There is deliberately no way to lower one.
 #[derive(Debug, Default)]
 pub struct Labels {

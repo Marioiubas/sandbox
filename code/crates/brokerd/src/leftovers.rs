@@ -99,6 +99,7 @@ pub fn sweep_all(dirs: &BrokerDirs) -> Swept {
         };
         swept.sessions += 1;
         swept.processes += killed;
+        crate::session::workspace::recover(&e.path(), &name);
         let _ = std::fs::remove_dir_all(e.path());
         let _ = std::fs::remove_dir_all(session_tmp(&name));
     }
@@ -142,6 +143,23 @@ mod tests {
         // Not a session: left alone.
         assert!(d.sessions_dir().join("not-a-session").exists());
         assert_eq!(sweep_all(&d), Swept::default());
+    }
+
+    /// ADR-092: on Linux a session can make a repository, and the daemon may
+    /// die before it renames it.
+    #[test]
+    fn a_start_sweep_renames_the_repositories_a_dead_daemons_session_made() {
+        let (t, d) = dirs();
+        let (id, work) = (audit::SessionId::new(), t.path().canonicalize().unwrap().join("work"));
+        std::fs::create_dir_all(work.join("old/.git")).unwrap();
+        let dir = d.sessions_dir().join(id.as_str());
+        std::fs::create_dir(&dir).unwrap();
+        crate::session::workspace::remember(&dir, &launcher::fs_compile::Snapshot::take(&work)).unwrap();
+        std::fs::create_dir_all(work.join("new/.git/hooks")).unwrap();
+        assert_eq!(sweep_all(&d).sessions, 1);
+        assert!(work.join("old/.git").exists());
+        // macOS refuses the creation itself, so there it is the user's.
+        assert_eq!(work.join("new/.git").exists(), cfg!(target_os = "macos"));
     }
 
     #[test]

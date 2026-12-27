@@ -42,6 +42,12 @@ struct Current {
     until: SystemTime,
 }
 
+impl Current {
+    fn holds(&self, refresh: &str) -> bool {
+        self.refresh.as_ref().is_some_and(|r| r.as_str() == refresh)
+    }
+}
+
 struct Pending {
     spec: LoginSpec,
     endpoints: Arc<Endpoints>,
@@ -55,9 +61,20 @@ struct Pending {
 pub struct Logins {
     current: Mutex<Option<Current>>,
     pending: Mutex<HashMap<String, Pending>>,
+    /// Held by whoever refreshes: a refresh token may be good for one use.
+    refreshing: tokio::sync::Mutex<()>,
 }
 
 impl Logins {
+    /// Forget the login that held this refresh token, and no newer one.
+    fn forget(&self, refresh: &str) {
+        if let Ok(mut c) = self.current.lock()
+            && c.as_ref().is_some_and(|c| c.holds(refresh))
+        {
+            *c = None;
+        }
+    }
+
     /// A login is held (the daemon stays up while it is).
     pub fn held(&self) -> bool {
         self.current.lock().map(|c| c.as_ref().is_some_and(|c| c.until > SystemTime::now())).unwrap_or(false)
@@ -217,6 +234,12 @@ pub fn logout(d: &Daemon) -> bool {
     d.logins.current.lock().map(|mut c| c.take().is_some()).unwrap_or(false)
 }
 
+/// What is held: an answer, or a login whose ID token has to be refreshed.
+enum Held {
+    Known(Option<Identity>),
+    Stale(Arc<Endpoints>, Zeroizing<String>),
+}
+
 /// The login identity for a new session: `None` when no login is configured
 /// or held (unless `required`, which refuses); refreshed when its ID token
 /// is about to expire. A login made for another issuer or client is ignored.
@@ -229,25 +252,34 @@ pub async fn session_identity(
     let none = |why: &str| {
         if spec.required { Err(format!("{why}; run `broker login` (required by policy)")) } else { Ok(None) }
     };
-    let (ep, refresh) = {
+    let held = || -> Result<Held, String> {
         let mut cur = d.logins.current.lock().map_err(|_| "login state poisoned")?;
         match cur.as_ref() {
             Some(c) if c.spec.issuer != spec.issuer || c.spec.client_id != spec.client_id => {
                 *cur = None;
-                return none("the login is for another identity provider");
+                return none("the login is for another identity provider").map(Held::Known);
             }
             Some(c) if c.until <= SystemTime::now() => {
                 *cur = None;
-                return none("the login has expired");
+                return none("the login has expired").map(Held::Known);
             }
-            Some(c) if c.id_exp - now() > REFRESH_MARGIN => return Ok(Some(c.identity.clone())),
-            Some(c) => (c.endpoints.clone(), c.refresh.clone()),
-            None => return none("no login is held"),
+            Some(c) if c.id_exp - now() > REFRESH_MARGIN => Ok(Held::Known(Some(c.identity.clone()))),
+            Some(Current { refresh: Some(r), endpoints, .. }) => Ok(Held::Stale(endpoints.clone(), r.clone())),
+            Some(_) => {
+                *cur = None;
+                none("the login's ID token expired and cannot be refreshed").map(Held::Known)
+            }
+            None => none("no login is held").map(Held::Known),
         }
     };
-    let Some(rt) = refresh else {
-        logout(d);
-        return none("the login's ID token expired and cannot be refreshed");
+    if let Held::Known(id) = held()? {
+        return Ok(id);
+    }
+    // One at a time. Who waited looks again: it may have been refreshed.
+    let _one = d.logins.refreshing.lock().await;
+    let (ep, rt) = match held()? {
+        Held::Known(id) => return Ok(id),
+        Held::Stale(ep, rt) => (ep, rt),
     };
     let body = Zeroizing::new(device::form(&[
         ("grant_type", "refresh_token"),
@@ -269,21 +301,23 @@ pub async fn session_identity(
     match refreshed {
         Ok((id, exp, new_rt)) => {
             let mut cur = d.logins.current.lock().map_err(|_| "login state poisoned")?;
-            if let Some(c) = cur.as_mut() {
-                if id.subject != c.identity.subject {
-                    *cur = None;
-                    return Err("the refreshed ID token names another subject; signed out".into());
-                }
-                c.identity = id.clone();
-                c.id_exp = exp;
-                if new_rt.is_some() {
-                    c.refresh = new_rt;
-                }
+            // Signed out, or signed in anew, while the answer was awaited.
+            let Some(c) = cur.as_mut().filter(|c| c.holds(&rt)) else {
+                return none("the login changed while it was refreshed");
+            };
+            if id.subject != c.identity.subject {
+                *cur = None;
+                return Err("the refreshed ID token names another subject; signed out".into());
+            }
+            c.identity = id.clone();
+            c.id_exp = exp;
+            if new_rt.is_some() {
+                c.refresh = new_rt;
             }
             Ok(Some(id))
         }
         Err(e) => {
-            logout(d);
+            d.logins.forget(&rt);
             none(&format!("the login could not be refreshed ({e})"))
         }
     }

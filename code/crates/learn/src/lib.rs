@@ -140,6 +140,9 @@ impl Suggestion {
         for (what, sessions) in &self.mined.insufficient {
             let _ = writeln!(r, "  not proposed, seen in {sessions} session(s) < {}: {what}", self.options.min_runs);
         }
+        for (what, n) in &self.mined.inexpressible {
+            let _ = writeln!(r, "  not proposed, no path pattern can say it: {what} x{n}");
+        }
         for (repo, perms) in &self.mined.github_permissions {
             let p: Vec<String> = perms.iter().map(|(k, v)| format!("{k}={v}")).collect();
             let _ = writeln!(r, "  GitHub token scope for {repo} from observed operations (G8): {}", p.join(", "));

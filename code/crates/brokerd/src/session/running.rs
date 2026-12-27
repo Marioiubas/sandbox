@@ -1,53 +1,11 @@
-//! The session's accept loop and the running session's lifecycle
-//! (signals, teardown and `session.stop`).
+//! The running session's lifecycle (signals, teardown and `session.stop`).
 
 use super::{Daemon, Running};
-use crate::pipeline::{self, PipelineCtx};
 use crate::proto::Exited;
 use crate::session_util::signal_target;
 use audit::{AuditEvent, EventKind, Recorder};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
-
-/// Repositories a session made that its row names; it may make very many, and
-/// a row too large to write would leave its end off the record.
-const NAMED: usize = 32;
-
-pub(super) enum Listener {
-    Unix(tokio::net::UnixListener),
-    Tcp(tokio::net::TcpListener),
-}
-
-pub(super) async fn accept_loop(l: Listener, ctx: Arc<PipelineCtx>) {
-    loop {
-        match &l {
-            Listener::Unix(u) => match u.accept().await {
-                Ok((s, _)) => {
-                    let c = ctx.clone();
-                    tokio::spawn(async move {
-                        pipeline::handle(&c, s).await;
-                    });
-                }
-                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
-            },
-            Listener::Tcp(t) => match t.accept().await {
-                Ok((s, peer)) => {
-                    // Loopback only; the sentinel authenticates the session.
-                    if !peer.ip().is_loopback() {
-                        continue;
-                    }
-                    let _ = s.set_nodelay(true);
-                    let c = ctx.clone();
-                    tokio::spawn(async move {
-                        pipeline::handle(&c, s).await;
-                    });
-                }
-                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
-            },
-        }
-    }
-}
 
 /// Counts a session as starting until dropped (also when its start is
 /// cancelled), so the daemon does not exit under it.
@@ -154,7 +112,7 @@ pub(super) fn kill(pid: u32, session_dir: &std::path::Path, cgroup: Option<&laun
 impl Running {
     /// The repository root or workspace the session was started for.
     pub fn root(&self) -> &std::path::Path {
-        &self.nested_git.0
+        &self.repositories.root
     }
 
     /// Forward a signal to the agent. Only a small set is accepted.
@@ -240,22 +198,13 @@ impl Running {
         exited: &Exited,
         how: impl FnOnce() -> (G, Option<(&'static str, serde_json::Value)>),
     ) -> (bool, G) {
-        self.accept.abort();
+        self.clients.close();
         // The group the sandbox leads, and on macOS every process that left
         // it (setsid) yet runs under this session's profile or descends
         // from a member: stopped first, then killed.
         self.kill_and_wait();
-        for p in &self.placeholders {
-            launcher::placeholders::release(p);
-        }
-        // A repository the session created below the root (Linux cannot
-        // refuse it): renamed aside before anyone's git reads it (ADR-046).
-        let id = self.id.as_str();
-        let tag = &id[id.len().saturating_sub(8)..];
-        let quarantined = launcher::fs_compile::quarantine_new_nested_git(&self.nested_git.0, &self.nested_git.1, tag);
-        for g in quarantined.iter().take(NAMED) {
-            eprintln!("brokerd: session {id} created a repository at {}: renamed aside (ADR-046)", g.display());
-        }
+        self.clients.wait();
+        let git = super::workspace::restore(self.id.as_str(), &self.placeholders, &self.repositories);
         let _ = std::fs::remove_dir_all(&self.session_dir);
         let _ = std::fs::remove_dir_all(&self.session_tmp);
         if let Ok(mut s) = daemon.sessions.lock() {
@@ -272,12 +221,7 @@ impl Running {
             .detail("exit_code", exited.code.map(i64::from))
             .detail("exit_signal", exited.signal.map(i64::from))
             .detail("stats", self.stats.snapshot());
-        let ev = if quarantined.is_empty() {
-            ev
-        } else {
-            let named: Vec<_> = quarantined.iter().take(NAMED).map(|p| p.display().to_string()).collect();
-            ev.detail("quarantined_git", named).detail("quarantined_git_total", quarantined.len())
-        };
+        let ev = super::workspace::note(ev, &git);
         let (held, d) = how();
         let ev = match d {
             Some((k, v)) => ev.detail(k, v),
@@ -306,6 +250,7 @@ impl Running {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     /// Review note (Linux `--die-with-parent` follows the forking thread):
     /// the thread that forked the sandbox outlives tokio's idle blocking
@@ -345,6 +290,7 @@ mod tests {
 mod review_tests {
     use super::*;
     use std::os::unix::process::CommandExt;
+    use std::time::Duration;
 
     struct NoBackend;
     impl launcher::SandboxBackend for NoBackend {
@@ -418,7 +364,7 @@ mod review_tests {
             result: Default::default(),
             pid: child.id(),
             child: Some(child),
-            accept: tokio::spawn(async {}),
+            clients: Default::default(),
             session_dir: root.join("session"),
             session_tmp: root.join("tmp"),
             placeholders: vec![],
@@ -426,7 +372,7 @@ mod review_tests {
             recorder: rec.clone(),
             attribution: AuditEvent::new(EventKind::SessionStart).session(&id),
             collector: None,
-            nested_git: (root.join("repo"), vec![]),
+            repositories: launcher::fs_compile::Snapshot::take(&root.join("repo")),
             _launch_thread: Default::default(),
             effective: None,
             executable: None,

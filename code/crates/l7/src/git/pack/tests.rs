@@ -222,3 +222,58 @@ fn review_force_detection_reads_parents_as_git_does() {
          but the broker classified it as {kind:?} (force = false)"
     );
 }
+
+fn varint_of(mut n: usize) -> Vec<u8> {
+    let mut out = vec![];
+    loop {
+        let b = (n & 0x7f) as u8;
+        n >>= 7;
+        out.push(if n == 0 { b } else { b | 0x80 });
+        if n == 0 {
+            return out;
+        }
+    }
+}
+
+fn entry(kind: u8, size: usize, base: &[u8], data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut n = size >> 4;
+    let mut out = vec![(kind << 4) | (size & 0xf) as u8 | if n > 0 { 0x80 } else { 0 }];
+    while n > 0 {
+        out.push((n & 0x7f) as u8 | if n >> 7 > 0 { 0x80 } else { 0 });
+        n >>= 7;
+    }
+    out.extend(base);
+    let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::fast());
+    z.write_all(data).unwrap();
+    out.extend(z.finish().unwrap());
+    out
+}
+
+/// A pack of one commit and `n` deltas that each copy it whole.
+fn copies(n: usize) -> Vec<u8> {
+    let commit = format!("tree {}\n\n{}", "0".repeat(40), "x".repeat(3000)).into_bytes();
+    let mut delta = [varint_of(commit.len()), varint_of(commit.len())].concat();
+    delta.extend([0xb0, (commit.len() & 0xff) as u8, (commit.len() >> 8) as u8]);
+    let base = commit_oid(&commit);
+    let mut p = [b"PACK".to_vec(), 2u32.to_be_bytes().to_vec(), (n as u32 + 1).to_be_bytes().to_vec()].concat();
+    p.extend(entry(1, commit.len(), &[], &commit));
+    for _ in 0..n {
+        p.extend(entry(7, delta.len(), &base, &delta));
+    }
+    let sum = <sha1::Sha1 as sha1::Digest>::digest(&p);
+    p.extend(sum);
+    p
+}
+
+/// ADR-092: a small delta can stand for a large object, and there may be a
+/// million of them. What they expand to counts against the limit, and one
+/// that is over it is unresolved, which no push gets past as a fast-forward.
+#[test]
+fn what_deltas_expand_to_is_limited() {
+    let g = commit_graph(&copies(10), &Limits::default()).unwrap();
+    assert_eq!((g.commits.len(), g.unresolved_deltas), (1, 0), "control: they are all the same commit");
+    let tight = Limits { max_kept: 4096, ..Limits::default() };
+    let g = commit_graph(&copies(10), &tight).unwrap();
+    assert_eq!((g.commits.len(), g.unresolved_deltas), (1, 9));
+}

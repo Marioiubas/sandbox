@@ -57,7 +57,8 @@ impl Daemon {
         let hidden = crate::tenants::hidden(user_policy, closed, server, &extra_write, shared_tmp)?;
         let platform_tmp = platform_tmp.filter(|_| !closed);
         let path_var = params.env.get("PATH").cloned();
-        let nested_git = (repo_root(cwd), launcher::fs_compile::nested_git(&repo_root(cwd)));
+        let repositories = launcher::fs_compile::Snapshot::take(&repo_root(cwd));
+        super::workspace::remember(session_dir, &repositories).map_err(|e| format!("{e:#}"))?;
         let fs = launcher::fs_compile::compile(&FsInputs {
             home: home.to_path_buf(),
             repo: repo_root(cwd),
@@ -80,7 +81,7 @@ impl Daemon {
             hidden,
         })?;
         // The directory that was admitted, not one it was replaced with.
-        if !launcher::fs_compile::is_itself(cwd) || !fs.writable.contains(&nested_git.0) {
+        if !launcher::fs_compile::is_itself(cwd) || !fs.writable.contains(&repositories.root) {
             return Err(format!("{} was replaced while the session started", cwd.display()).into());
         }
 
@@ -239,6 +240,7 @@ impl Daemon {
                 })
             }),
             approvals: self.approvals.clone(),
+            live: crate::pipeline::Live::of(guard.session()),
         });
         // Write-ahead (I9): the session is on record before the agent can run;
         // if the log cannot take it, the agent never starts (I2).
@@ -297,7 +299,7 @@ impl Daemon {
         }
 
         let policy = ctx.policy.clone();
-        let accept = tokio::spawn(accept_loop(listener, ctx));
+        let clients = Clients::serve(listener, ctx);
         let backend = self.backend.clone();
         let dir = session_dir.to_path_buf();
         // Stream the kernel's denial reports before the agent can cause any.
@@ -305,7 +307,6 @@ impl Daemon {
         // Its row may have waited for the log: is there still somebody to work
         // for (ADR-088)?
         if let Some(c) = guard.session().over() {
-            accept.abort();
             let r = crate::exec::Refusal::of(c);
             return Err(StartFailure { message: r.message, layers: probe_layers, exec_reason: Some(r.reason) });
         }
@@ -324,7 +325,6 @@ impl Daemon {
         let (mut handle, cgroup, guard) = match launched {
             Ok(h) => h,
             Err(e) => {
-                accept.abort();
                 let refused = e.downcast_ref::<launcher::LaunchError>();
                 let layers = match refused {
                     Some(le) if !le.layers.is_empty() => le.layers.clone(),
@@ -358,7 +358,9 @@ impl Daemon {
             guard.disarm();
             let _ = child.kill();
             let _ = child.wait();
-            accept.abort();
+            // It ran until now, and may have written.
+            launcher::reap::wait_session(session_dir);
+            super::workspace::restore(id.as_str(), &handle.placeholders, &repositories);
             return Err(StartFailure {
                 message: "audit log unavailable".into(),
                 layers: handle.verified,
@@ -383,7 +385,7 @@ impl Daemon {
             result,
             pid: handle.pid,
             child: Some(handle.child),
-            accept,
+            clients,
             session_dir: session_dir.to_path_buf(),
             session_tmp: session_tmp.to_path_buf(),
             placeholders: handle.placeholders,
@@ -391,7 +393,7 @@ impl Daemon {
             recorder: self.recorder.clone(),
             attribution,
             collector: Some(collector),
-            nested_git,
+            repositories,
             _launch_thread: launch_thread,
             effective: None,
             executable,

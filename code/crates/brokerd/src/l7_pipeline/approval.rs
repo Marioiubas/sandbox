@@ -15,15 +15,48 @@ use policy::{Action, L7Decision};
 /// since the user would approve bytes they cannot see (ADR-037, ADR-057).
 const SHOW_BODY: usize = 64 << 10;
 
-/// A held request's body, bound into its HTTP approval keys (ADR-057).
-pub(super) struct BoundBody {
-    digest: String,
-    shown: Option<String>,
+/// What a held request would send, bound into its approval's keys (ADR-057,
+/// ADR-092), and what the user is shown of it.
+pub(super) struct Bound {
+    content: String,
+    body: Option<String>,
+    query: Option<String>,
+    bytes: usize,
 }
 
-impl BoundBody {
-    pub(super) fn digest(&self) -> &str {
-        &self.digest
+impl Bound {
+    fn new(headers: &http::HeaderMap, query: Option<&str>, raw: &Bytes) -> Self {
+        let sha = |b: &[u8]| format!("sha256:{}", hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b)));
+        // As it is sent on: without credentials.
+        let query = query.and_then(creds::foreign::strip_query).filter(|q| !q.is_empty());
+        let mut content = sha(raw);
+        if let Some(q) = &query {
+            content.push_str(&format!(" query={}", sha(q.as_bytes())));
+        }
+        let body = (raw.len() <= SHOW_BODY)
+            .then(|| super::respond::decode_body(headers, raw, SHOW_BODY).ok())
+            .flatten()
+            .and_then(|d| String::from_utf8(d).ok());
+        Bound { content, body, query, bytes: raw.len() }
+    }
+
+    pub(super) fn content(&self) -> &str {
+        &self.content
+    }
+
+    /// `None` if the user would have to approve a plain HTTP write without
+    /// seeing it. An upload or a GitHub or S3 write has a name that says what
+    /// it does: there they are told that its content is not shown.
+    fn subject(&self, keys: &[String]) -> Option<serde_json::Value> {
+        let mut s = match &self.body {
+            Some(b) => serde_json::json!({ "http_body": b }),
+            None if keys.iter().any(|k| k.starts_with("http ")) => return None,
+            None => serde_json::json!({ "http_body_not_shown": { "bytes": self.bytes } }),
+        };
+        if let Some(q) = &self.query {
+            s["http_query"] = q.as_str().into();
+        }
+        Some(s)
     }
 }
 
@@ -36,14 +69,12 @@ impl Conn {
         rid: &RequestId,
         actions: &[Action],
         dec: &L7Decision,
-        body: Option<&BoundBody>,
+        body: Option<&Bound>,
     ) -> Option<(&'static str, serde_json::Value)> {
         let reason = dec.result.as_ref().err().copied()?;
-        let keys = self.ctx.policy.approvable_body(&self.adm, actions, dec, body.map(|b| b.digest.as_str()))?;
+        let keys = self.ctx.policy.approvable_body(&self.adm, actions, dec, body.map(Bound::content))?;
         let subject = match body {
-            Some(b) if keys.iter().any(|k| k.ends_with(&format!(" body={}", b.digest))) => {
-                Some(serde_json::json!({ "http_body": b.shown.as_ref()? }))
-            }
+            Some(b) if keys.iter().any(|k| k.contains(" body=")) => Some(b.subject(&keys)?),
             _ => None,
         };
         let id = self.ctx.approvals.request(
@@ -70,18 +101,19 @@ impl Conn {
         Some(("approval", id.into()))
     }
 
-    /// A request held only for want of an approval, with HTTP actions, is
-    /// decided again with its body read and its digest bound into their
-    /// keys: an approval names the exact body it lets through (ADR-057).
+    /// A request held only for want of an approval is decided again with its
+    /// body read and bound into the keys with its query: an approval names
+    /// exactly what it lets through (ADR-057). A push names its commit.
     /// Read bodies are left in `buffered` to be forwarded as read.
     pub(super) async fn bind_body(
         &self,
         headers: &http::HeaderMap,
+        query: Option<&str>,
         actions: &[Action],
         dec: &mut L7Decision,
         body: &mut Option<Incoming>,
         buffered: &mut Option<Bytes>,
-    ) -> Result<Option<BoundBody>, Reason> {
+    ) -> Result<Option<Bound>, Reason> {
         let held = dec.result.is_err_and(policy::approvals::is_approval_reason);
         if !held || !actions.iter().any(|a| matches!(a, Action::Http { .. })) {
             return Ok(None);
@@ -90,12 +122,8 @@ impl Conn {
             *buffered = Some(super::respond::collect(b, self.l7.max_body).await?);
         }
         let raw = buffered.clone().unwrap_or_default();
-        let digest = format!("sha256:{}", hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&raw)));
-        let shown = (raw.len() <= SHOW_BODY)
-            .then(|| super::respond::decode_body(headers, &raw, SHOW_BODY).ok())
-            .flatten()
-            .and_then(|d| String::from_utf8(d).ok());
-        *dec = self.ctx.policy.authorize_l7_body(&self.adm, actions, Some(&digest));
-        Ok(Some(BoundBody { digest, shown }))
+        let bound = Bound::new(headers, query, &raw);
+        *dec = self.ctx.policy.authorize_l7_body(&self.adm, actions, Some(bound.content()));
+        Ok(Some(bound))
     }
 }

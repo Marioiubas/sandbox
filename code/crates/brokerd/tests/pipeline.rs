@@ -104,6 +104,7 @@ fn fx(
         shadow: None,
         mcp: None,
         approvals: Default::default(),
+        live: Default::default(),
     });
     Fx { ctx, rec, resolver }
 }
@@ -411,4 +412,16 @@ proptest::proptest! {
             }
         });
     }
+}
+
+/// ADR-092: a connection can outlast its session. It is granted nothing.
+#[tokio::test]
+async fn nothing_is_granted_once_the_session_is_over() {
+    let (port, accepts, _) = upstream().await;
+    let g = grant("up.example", port, &["127.0.0.1"], &["loopback"]);
+    let f = fx(vec![g], vec![("up.example", vec!["127.0.0.1"])], ChannelAuth::Implicit, None);
+    f.ctx.live.end();
+    let (o, _) = run(f.ctx.clone(), connect_req(b"up.example", port, ""), None).await;
+    assert_eq!(reason(&o), Some(Reason::SessionOver));
+    assert_eq!(accepts.load(Ordering::SeqCst), 0, "no connection was made for it");
 }

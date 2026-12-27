@@ -196,7 +196,8 @@ pub fn inspect(
         }
     }
     if let Some(q) = query {
-        for pair in q.split('&') {
+        // Some servers split at `;` too (ADR-092).
+        for pair in q.split(['&', ';']) {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
             let k = percent_decode(k).map(|k| String::from_utf8_lossy(&k).to_ascii_lowercase()).unwrap_or_default();
             if !credential_param(&k) || v.is_empty() {
@@ -218,16 +219,32 @@ pub fn strip(headers: &mut HeaderMap, query: Option<&str>) -> Option<String> {
     for name in names {
         headers.remove(name);
     }
-    let q = query?;
-    let kept: Vec<&str> = q
-        .split('&')
-        .filter(|pair| {
-            let k = pair.split_once('=').map(|(k, _)| k).unwrap_or(pair);
-            let k = percent_decode(k).map(|k| String::from_utf8_lossy(&k).to_ascii_lowercase()).unwrap_or_default();
-            !credential_param(&k)
-        })
-        .collect();
-    if kept.is_empty() { None } else { Some(kept.join("&")) }
+    strip_query(query?)
+}
+
+/// A query without its credential parameters, each as far as the next `&` or
+/// `;`; `None` if nothing is left.
+pub fn strip_query(q: &str) -> Option<String> {
+    let mut out: Option<String> = None;
+    let (mut rest, mut sep) = (q, None);
+    loop {
+        let end = rest.find(['&', ';']);
+        let pair = &rest[..end.unwrap_or(rest.len())];
+        let k = pair.split_once('=').map(|(k, _)| k).unwrap_or(pair);
+        let k = percent_decode(k).map(|k| String::from_utf8_lossy(&k).to_ascii_lowercase()).unwrap_or_default();
+        if !credential_param(&k) {
+            match (&mut out, sep) {
+                (Some(o), Some(c)) => {
+                    o.push(c);
+                    o.push_str(pair);
+                }
+                _ => out = Some(pair.to_string()),
+            }
+        }
+        let Some(end) = end else { return out };
+        sep = rest[end..].chars().next();
+        rest = &rest[end + 1..];
+    }
 }
 
 /// Also remove the custom headers this session's credentials are declared
@@ -346,6 +363,17 @@ mod tests {
         assert!(inspect(&HeaderMap::new(), Some(&format!("key={v}")), &s, &api, None).is_ok());
         assert_eq!(strip(&mut HeaderMap::new(), Some(&format!("a=1&key={v}&b=2"))).as_deref(), Some("a=1&b=2"));
         assert_eq!(strip(&mut HeaderMap::new(), Some("token=x")), None);
+    }
+
+    /// ADR-092: a server may take `;` for `&`.
+    #[test]
+    fn a_semicolon_separates_parameters_too() {
+        let (s, _, api) = setup();
+        let r = inspect(&HeaderMap::new(), Some("a=1;api_key=sk-attacker"), &s, &api, None);
+        assert_eq!(r.unwrap_err().reason, Reason::ForeignCredential);
+        assert_eq!(strip_query("a=1;api_key=x&b=2;c").as_deref(), Some("a=1&b=2;c"));
+        assert_eq!(strip_query("a=1;b=2&c=3").as_deref(), Some("a=1;b=2&c=3"), "the rest is as it was");
+        assert_eq!(strip_query("api_key=x"), None);
     }
 
     #[test]

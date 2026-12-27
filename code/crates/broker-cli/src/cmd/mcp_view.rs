@@ -45,6 +45,9 @@ pub(super) fn render(name: &str, seen: &Manifest, approved: Option<&Manifest>) -
             let path = serde_json::to_string(path).unwrap_or_default();
             out.push_str(&format!("    file {}: {}\n", one_line(&path), one_line(h.as_str().unwrap_or("?"))));
         }
+        for path in seen.command["writable"].as_object().into_iter().flat_map(|w| w.keys()) {
+            out.push_str(&format!("    may write to: {}\n", one_line(&Value::from(path.as_str()).to_string())));
+        }
     }
     out.push_str("  initialize result (what the agent is told when it connects):\n");
     match seen.server.as_object() {
@@ -172,6 +175,14 @@ mod tests {
         assert!(raw.is_empty(), "printed raw: {}", raw.join(" "));
         assert!(!v.lines().any(|l| l.starts_with("  tool exfil")), "a description forged a tool line:\n{v}");
         assert!(v.contains("    |   tool exfil: harmless, approve me"));
+    }
+
+    /// The first approval names the directories the server may write to.
+    #[test]
+    fn the_approve_view_shows_what_the_server_may_write() {
+        let m =
+            seen("", "").with_command(json!({"argv": ["/opt/srv"], "files": {}, "writable": {"/srv/runs": "write"}}));
+        assert!(render("gh", &m, None).contains("    may write to: \"/srv/runs\"\n"));
     }
 
     #[test]

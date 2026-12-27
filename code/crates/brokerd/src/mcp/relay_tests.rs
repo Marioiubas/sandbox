@@ -65,6 +65,7 @@ fn fx_from(policy_toml: &str) -> Fx {
         shadow: None,
         mcp: None,
         approvals: Default::default(),
+        live: Default::default(),
     });
     Fx { ctx, cfg: p.mcp["gh"].clone(), rec }
 }
@@ -306,6 +307,7 @@ fn review_once_approval_lifts_one_call_even_across_concurrent_connections() {
         shadow: None,
         mcp: None,
         approvals: Default::default(),
+        live: Default::default(),
     });
     let f: &'static Shared = Box::leak(Box::new(Shared { ctx, cfg: p.mcp["gh"].clone(), rec }));
     let connection =
@@ -491,3 +493,6 @@ fn contradictory_tool_lists_are_refused() {
         assert!(policy::config::parse_policy_str(&p).is_err(), "{bad}");
     }
 }
+
+#[path = "frame_tests.rs"]
+mod frames;

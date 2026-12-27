@@ -178,6 +178,8 @@ pub enum Reason {
     /// A single-use approval the request relied on was used by another
     /// request first (ADR-037): approved once means allowed once.
     ApprovalUsed,
+    /// The session has ended, or nothing may go on for it (ADR-092).
+    SessionOver,
     /// The org ceiling forbids paste sites.
     CeilingPasteSite,
     /// The org ceiling forbids tunnel services.
@@ -281,6 +283,7 @@ impl Reason {
         Reason::McpUnpinned,
         Reason::NeedsApproval,
         Reason::ApprovalUsed,
+        Reason::SessionOver,
         Reason::CeilingPasteSite,
         Reason::CeilingTunnel,
         Reason::UpstreamConnectFailed,
@@ -370,6 +373,7 @@ impl Reason {
             Reason::McpUnpinned => "mcp_unpinned",
             Reason::NeedsApproval => "needs_approval",
             Reason::ApprovalUsed => "approval_used",
+            Reason::SessionOver => "session_over",
             Reason::CeilingPasteSite => "ceiling_paste_site",
             Reason::CeilingTunnel => "ceiling_tunnel",
             Reason::UpstreamConnectFailed => "upstream_connect_failed",
@@ -439,6 +443,7 @@ impl Reason {
             | McpUnpinned
             | NeedsApproval
             | ApprovalUsed
+            | SessionOver
             | CeilingPasteSite
             | CeilingTunnel => "policy",
             UpstreamConnectFailed | UpstreamTls => "upstream",

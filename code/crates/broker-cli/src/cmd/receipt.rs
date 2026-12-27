@@ -212,15 +212,29 @@ pub(super) fn compare(r: &Receipt, start: &audit::AuditEvent, stop: &audit::Audi
         ("outputs", "outputs"),
         ("executable", "executable"),
         ("effective_policy", "effective_policy_digest"),
+        ("usage", "usage"),
+        ("workspace_copy", "workspace_copy"),
     ] {
         let recorded = execution(stop, row_key).unwrap_or(Value::Null);
         if recorded != res.get(res_key).cloned().unwrap_or(Value::Null) {
             anyhow::bail!("the stop row records another {res_key}");
         }
     }
-    let code = |k: &str| stop.detail.get(k).cloned().unwrap_or(Value::Null);
-    if code("exit_code") != res.get("exit_code").cloned().unwrap_or(Value::Null) {
-        anyhow::bail!("the stop row records another exit_code");
+    for (row_key, res_key) in [("exit_code", "exit_code"), ("exit_signal", "signal")] {
+        let recorded = stop.detail.get(row_key).cloned().unwrap_or(Value::Null);
+        if recorded != res.get(res_key).cloned().unwrap_or(Value::Null) {
+            anyhow::bail!("the stop row records another {res_key}");
+        }
+    }
+    // The row has the policy's digest, and the reader reads the policy.
+    if r.result.effective_policy.as_ref().map(execspec::EffectivePolicy::digest) != r.result.effective_policy_digest {
+        anyhow::bail!("effective_policy is not the one that effective_policy_digest names");
+    }
+    // Rows from before ADR-092 do not say when it ran.
+    for k in ["started_at", "ended_at"] {
+        if let Some(at) = execution(stop, k).filter(|at| Some(at) != res.get(k)) {
+            anyhow::bail!("the stop row records another {k}: {at}");
+        }
     }
     if execution(start, "challenge").as_ref().and_then(Value::as_str) != r.challenge.as_deref() {
         anyhow::bail!("the start row records another challenge");

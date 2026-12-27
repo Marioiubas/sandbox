@@ -19,6 +19,7 @@ fn probes() -> Vec<(i64, [u64; 6])> {
     let mut v = vec![
         sock(libc::AF_UNIX, libc::SOCK_STREAM),
         sock(libc::AF_PACKET, libc::SOCK_RAW),
+        sock(libc::AF_VSOCK, libc::SOCK_STREAM),
         sock(libc::AF_INET, libc::SOCK_RAW),
         sock(libc::AF_INET6, libc::SOCK_RAW),
         (libc::SYS_ioctl, [u32::MAX as u64, libc::TIOCSTI, 0, 0, 0, 0]),

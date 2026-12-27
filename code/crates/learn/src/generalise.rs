@@ -99,6 +99,9 @@ pub struct Mined {
     pub blocked: BTreeMap<(String, Reason), usize>,
     /// Candidates below the support threshold: description → sessions.
     pub insufficient: BTreeMap<String, usize>,
+    /// Requests no path pattern can say, with counts: a person writes a
+    /// rule for them, or none.
+    pub inexpressible: BTreeMap<String, usize>,
     /// G8: GitHub permissions derived per repository from observed operations.
     pub github_permissions: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -140,14 +143,21 @@ pub fn mine(c: &Corpus, o: &Options) -> Mined {
             What::L7(acts) => {
                 for a in acts {
                     match a {
-                        Action::Http { method, path } => http
-                            .entry((ob.host.clone(), ob.port, method.clone(), template(path)))
-                            .or_default()
-                            .add(ob, format!("{method} https://{}{path}", ob.host)),
+                        Action::Http { method, path } => {
+                            let what = format!("{method} https://{}{path}", ob.host);
+                            match template(path) {
+                                Some(t) => {
+                                    http.entry((ob.host.clone(), ob.port, method.clone(), t)).or_default().add(ob, what)
+                                }
+                                None => *m.inexpressible.entry(what).or_default() += 1,
+                            }
+                        }
                         Action::GitFetch { repo, .. } => {
                             fetch.entry((ob.host.clone(), ob.port, repo.to_string())).or_default().add(ob, a.verb())
                         }
                         Action::GitPushAdvertise { .. } => {} // implied by the push itself
+                        // The request beside it is what a rule would allow.
+                        Action::Publish { .. } => {}
                         // GitHub verb proposals arrive with the OpenAPI mapping (G1, ADR-028).
                         Action::GitHub { .. } => {}
                         // S3 grants name a credential and prefixes the learner

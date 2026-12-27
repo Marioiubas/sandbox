@@ -67,7 +67,15 @@ fn render_raw(p: &Value, show_args: Option<usize>) -> String {
             out.push_str(&format!("    {line}\n"));
         }
     }
-    // An HTTP write's key names its body's digest; this is the body.
+    // Its key names the digest of its query and body; these are they.
+    if let Some(q) = p["subject"].get("http_query").and_then(Value::as_str) {
+        out.push_str(&format!("  with this query: {q}\n"));
+    }
+    if let Some(n) = p["subject"]["http_body_not_shown"]["bytes"].as_u64() {
+        out.push_str(&format!(
+            "  with a request body of {n} bytes that is binary or too large to show: only its digest is above\n"
+        ));
+    }
     if let Some(body) = p["subject"].get("http_body").and_then(Value::as_str) {
         out.push_str("  with this request body (as the agent sent it):\n");
         let mut shown = 0;

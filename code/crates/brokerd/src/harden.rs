@@ -13,6 +13,7 @@ pub const SAFE_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// and (Linux) make the process non-dumpable. Call before any thread starts.
 pub fn process() -> std::io::Result<()> {
     environment()?;
+    descriptors();
     limits()
 }
 
@@ -22,6 +23,21 @@ pub fn environment() -> std::io::Result<()> {
     // binary), before any other thread exists to read the environment.
     unsafe { std::env::set_var("PATH", SAFE_PATH) };
     std::env::set_current_dir("/")
+}
+
+/// As many descriptors as the hard limit allows, within reason: a shell's
+/// soft limit (256 on macOS) is for one program, and this one serves every
+/// session. It works with fewer, so a refusal is no error (ADR-092).
+pub fn descriptors() {
+    const ENOUGH: libc::rlim_t = if cfg!(target_os = "macos") { 10_240 } else { 16_384 };
+    let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: plain syscalls with a valid pointer to a local.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) == 0 && r.rlim_cur < ENOUGH.min(r.rlim_max) {
+            r.rlim_cur = ENOUGH.min(r.rlim_max);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &r);
+        }
+    }
 }
 
 /// No core dumps; on Linux, not dumpable.
@@ -41,6 +57,21 @@ pub fn limits() -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_daemon_has_descriptors_for_more_than_one_session() {
+        let get = || {
+            let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+            // SAFETY: valid pointer to a local.
+            assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) }, 0);
+            r
+        };
+        let low = libc::rlimit { rlim_cur: 256, rlim_max: get().rlim_max };
+        // SAFETY: valid pointer to a local.
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &low) }, 0);
+        super::descriptors();
+        assert!(get().rlim_cur >= low.rlim_max.min(4096), "{}", get().rlim_cur);
+    }
+
     #[test]
     fn no_core_dumps_and_not_dumpable() {
         super::limits().unwrap();

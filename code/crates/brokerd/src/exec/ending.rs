@@ -112,6 +112,7 @@ pub fn conclude(
             "state": res.state, "failure": res.failure, "outputs": res.outputs,
             "effective_policy": res.effective_policy_digest, "usage": res.usage,
             "executable": res.executable, "evidence_digest": res.evidence_digest, "workspace_copy": res.workspace_copy,
+            "started_at": res.started_at, "ended_at": res.ended_at,
         });
         (one_step, Some(("execution", row)))
     });

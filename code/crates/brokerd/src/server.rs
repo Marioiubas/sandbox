@@ -74,7 +74,11 @@ impl Server {
         loop {
             tokio::select! {
                 acc = listener.accept() => {
-                    let Ok((stream, _)) = acc else { continue };
+                    let Ok((stream, _)) = acc else {
+                        // Out of descriptors, say: not at once again.
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    };
                     match stream.peer_cred() {
                         Ok(c) if c.uid() == my_uid => {}
                         other => {

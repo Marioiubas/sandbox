@@ -286,7 +286,7 @@ impl Conn {
     }
 
     /// Raise the labels an allowed request implies, before it is forwarded,
-    /// and record each label that this request raised.
+    /// and record each label that this request raised. Returns them all.
     pub(super) fn raise_labels(
         &self,
         rid: &RequestId,
@@ -294,7 +294,7 @@ impl Conn {
         high_risk_credential: bool,
         credentialed: bool,
         git_visibility: Option<Visibility>,
-    ) {
+    ) -> Vec<Label> {
         let mut raise: Vec<(Label, String)> = Vec::new();
         // On GitHub and S3 hosts the verb or operation says what a request
         // does (a GraphQL query is a POST that writes nothing).
@@ -342,9 +342,13 @@ impl Conn {
         }
         // In a pinned MCP server's session these are the agent session's
         // labels (ADR-038); the row goes on that session.
-        for (l, cause) in raise {
-            self.ctx.raise_label(rid, &self.dest, l, cause);
-        }
+        raise
+            .into_iter()
+            .map(|(l, cause)| {
+                self.ctx.raise_label(rid, &self.dest, l, cause);
+                l
+            })
+            .collect()
     }
 
     /// The labels as they stood for this decision.

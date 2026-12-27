@@ -86,6 +86,36 @@ pub struct PipelineCtx {
     pub mcp: Option<Arc<crate::mcp::McpCtx>>,
     /// Where a request denied for want of approval leaves a pending one.
     pub approvals: Arc<crate::approvals::Registry>,
+    /// Whether anything may still be granted to the session.
+    pub live: Live,
+}
+
+/// Whether a session's connections may still be granted anything. One can
+/// outlast its process: a request that waited for a credential, say.
+#[derive(Clone, Default)]
+pub struct Live {
+    session: Option<Arc<crate::enforcer::Session>>,
+    ended: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+impl Live {
+    pub fn of(session: Arc<crate::enforcer::Session>) -> Self {
+        Live { session: Some(session), ..Default::default() }
+    }
+
+    /// Its teardown began.
+    pub fn end(&self) {
+        self.ended.send_replace(true);
+    }
+
+    /// Return when its teardown began.
+    pub async fn ended(&self) {
+        let _ = self.ended.subscribe().wait_for(|e| *e).await;
+    }
+
+    pub fn over(&self) -> bool {
+        *self.ended.borrow() || self.session.as_ref().is_some_and(|s| s.over().is_some())
+    }
 }
 
 /// What happened to one connection (returned for tests).
@@ -224,7 +254,15 @@ where
         if ingress::reply_ok(&mut client, raw.kind).await.is_err() {
             return Outcome::Terminated { request_id: rid, requests: 0 };
         }
-        return crate::mcp::serve(ctx.clone(), name, client, raw.kind).await;
+        // In a task of its own: a call that runs when the session ends by
+        // itself has its 20 s (ADR-080), and the server its teardown, which
+        // the end of this connection must not cut short.
+        let relay = tokio::spawn(crate::mcp::serve(ctx.clone(), name, client, raw.kind));
+        return tokio::select! {
+            Ok(r) = relay => r,
+            _ = ctx.live.ended() => Outcome::Terminated { request_id: rid, requests: 0 },
+            else => Outcome::Terminated { request_id: rid, requests: 0 },
+        };
     }
 
     // 3. Name and port admission. No network I/O has happened yet.
@@ -262,6 +300,10 @@ where
         return deny_noted(ctx, &mut client, kind, rid, reason, dest, adm.policy_ids.clone(), shadow_note(false)).await;
     }
 
+    if ctx.live.over() {
+        let dest = dest_for(kind, Some(&host), None, Some(raw.port), &addrs);
+        return deny(ctx, &mut client, kind, rid, Reason::SessionOver, dest, adm.policy_ids.clone()).await;
+    }
     mark("admitted_us");
     // 6. Write-ahead audit of the allow.
     let dest = dest_for(kind, Some(&host), None, Some(raw.port), &addrs);

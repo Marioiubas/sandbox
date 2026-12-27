@@ -310,16 +310,38 @@ fn review_a_symlinked_protected_name_protects_its_target() {
 fn new_nested_repositories_are_quarantined_at_teardown() {
     let f = fixture();
     std::fs::create_dir_all(f.repo.join("old/.git")).unwrap();
-    let at_launch = nested_git(&f.repo);
-    assert_eq!(at_launch, vec![f.repo.join("old/.git")]);
+    let at_launch = Snapshot::take(&f.repo);
+    assert_eq!(at_launch.found, vec![f.repo.join("old/.git")]);
     std::fs::create_dir_all(f.repo.join("sub/deep/.git/hooks")).unwrap();
     std::fs::create_dir_all(f.repo.join("lib")).unwrap();
     std::fs::write(f.repo.join("lib/.git"), "gitdir: x\n").unwrap();
-    let mut moved = quarantine_new_nested_git(&f.repo, &at_launch, "abcd1234");
+    let q = at_launch.quarantine("abcd1234");
+    assert_eq!(q.left, vec![]);
+    let mut moved = q.moved;
     moved.sort();
     assert_eq!(moved, vec![f.repo.join("lib/.git"), f.repo.join("sub/deep/.git")]);
     assert!(f.repo.join("sub/deep/.git.broker-quarantine-abcd1234/hooks").is_dir(), "moved, not deleted");
     assert!(f.repo.join("lib/.git.broker-quarantine-abcd1234").is_file());
     assert!(f.repo.join("old/.git").is_dir(), "a repository that was there at launch is left alone");
     assert!(f.repo.join(".git").exists(), "the root's own .git is never touched");
+}
+
+/// ADR-092: `~/.aws` and the like may be links into a directory of dotfiles.
+/// The rules act on resolved paths, so where they lead is protected too.
+#[test]
+fn a_linked_home_entry_protects_its_target() {
+    let f = fixture();
+    let dots = f.home.join("dotfiles");
+    std::fs::create_dir_all(dots.join("aws")).unwrap();
+    std::fs::create_dir_all(dots.join("config/gh")).unwrap();
+    std::fs::write(dots.join("zshrc"), "").unwrap();
+    for (to, name) in [("aws", ".aws"), ("config", ".config"), ("zshrc", ".zshrc")] {
+        std::os::unix::fs::symlink(dots.join(to), f.home.join(name)).unwrap();
+    }
+    let c = compile(&FsInputs { extra_write: vec![dots.clone()], ..inputs(&f) }).unwrap();
+    for p in ["aws", "config/gh"] {
+        assert!(c.deny_read.contains(&dots.join(p)), "{p} is readable: {:?}", c.deny_read);
+    }
+    assert!(!c.is_writable(&dots.join("zshrc")), "the shell's start file is writable");
+    assert!(c.is_writable(&dots.join("notes")), "control: the rest of that directory is");
 }
