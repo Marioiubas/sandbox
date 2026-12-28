@@ -4,7 +4,7 @@ aliases: ["ADR-091", "module layers", "layers.toml"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/build]
-status: proposal
+status: built
 confidence: medium
 created: 2026-12-27
 updated: 2026-12-27
@@ -21,7 +21,7 @@ code: ["code/eval/architecture/layers.toml", "code/eval/architecture/layers.py",
 
 ## Status
 
-Proposal (2026-12-27). It becomes `built` when its pull request is merged. AI agents wrote and reviewed it. No person has.
+Built (PR 40, merged 2026-12-27 as `9f9b32b`). AI agents wrote and reviewed it. No person has.
 
 ## Context
 
@@ -81,3 +81,4 @@ None. No behaviour changed.
 ## Build log
 
 - 2026-12-27: created. `layers.py` with 7 tests of its own, a CI step, four moves in `code/crates/brokerd/src`.
+- 2026-12-27: merged as PR 40 (`9f9b32b`).

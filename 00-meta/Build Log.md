@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-26
+updated: 2026-12-28
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -1161,3 +1161,12 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Notes brought up to date:** [[Core Trait Contracts]] named two traits that were never built, [[Repository Layout]] two crates too few.
 - **Fuzzing hours:** 78 h counted before, 32 do now. No candidate is chosen, so no long run is lost.
 - **For the owner:** whether repositories in extra writable directories should be protected too ([[Open Questions and Unverified Claims]]).
+- **PR 40 merged** (`9f9b32b`), so both decisions are `built`. The owner leaves repositories in extra writable directories unprotected; the policy reference says so.
+
+## 2026-12-28 — The 34-target fuzzing campaign is done ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]])
+
+- **Result:** 24 h on each of 34 targets, 816 h in all, no crash. It ran `4c664d4`, the code of 2026-12-23.
+- **On today's code** (`9f9b32b`) 126 h count, with the night of 2026-12-27. `device_flow`, `jwt` and `mcp_frame` have their 24 h; the other 35 are short, 27 of them at zero after PR 40.
+- **CPU:** 674 of the 816 h. The Mac was busy with builds and tests beside it.
+- **It stopped twice,** on 2026-12-24 and 2026-12-27, with the disk nearly full; the second time this session's test copies had filled it. It went on where it was.
+- **Not done:** a campaign at a release candidate. The owner has not chosen one.
