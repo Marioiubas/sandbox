@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/evaluation, topic/fuzzing, milestone/m
 status: built
 confidence: medium
 created: 2026-12-21
-updated: 2026-12-26
+updated: 2026-12-28
 summary: "Roadmap Phase 17 (the part that needs no owner compute). The nightly per-target fuzzing total never resets, so it counts hours run on older code toward today's code, which M4 E1 forbids without a coverage rationale. hours.py ties every nightly run to its commit and counts a target's hours only on its current fingerprint: the target source plus every crate and package it reaches in the fuzz lockfile. Backfilled from 65 retained nightly runs (1769 records): of about 3,470 hours, 74 fall on the fingerprints of origin/main f489c66; no target reaches 24 h there without a person's rationale. Chronos lease counterexamples are mapped to Sandbox regression tests where the host can enforce them."
 related: ["[[M4 Release-Gate Evidence Matrix]]", "[[M4 Harden and Ship]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-072 Deny Precedence Across Policy Layers]]", "[[MOC Decisions]]"]
 sources: []
@@ -24,7 +24,7 @@ code: ["code/eval/campaigns/hours.py", "code/eval/campaigns/test_hours.py", "cod
 Built (2026-12-23; merged in PR 20, `73073e4`). Proposed 2026-12-21. Phase 17 of the roadmap: continuous adversarial assurance.
 - **Built here:** the parts that need no new compute.
 - **Not done:**
-  - long campaigns for the other 27 targets. Eight targets had theirs on the owner's Mac (2026-12-22 to 2026-12-23);
+  - long campaigns on a commit that stays. Every target but `fleet_revocations` and `witness_log` had 24 h on the code of its time (2026-12-22 to 2026-12-28);
   - CodeProof regression evidence, which is CodeProof's to produce;
   - any decision about whether hours count. That belongs to the [[M4 Release-Gate Evidence Matrix]] and its owners.
 
@@ -111,3 +111,4 @@ None. This changes evidence accounting, not enforcement.
 - 2026-12-23: merged (PR 20, `73073e4`) after CI passed on Linux and macOS. `hours.py report --at origin/main` counts 24.0 h for eight targets and none for the other 27. Status `built`.
 - 2026-12-23: fix, two crates were missing from the fingerprints. `hours.py` knew only the crates that the root `[workspace.dependencies]` names, so it recorded `brokerd` and `microvm` by version and not by source. A change in `brokerd` left the fingerprints of `fetch_url`, `jsonrpc` and `kernel_report` as they were, and one in `microvm` that of `vm_wire`: their hours would have counted for code they had not run. Every directory of `crates/` is now read, and a local package the script cannot find matches only the same `code/` tree. Two tests, both failing on the old script. At `b5bd38c` the verdict of every target is the same with either script, so no hours recorded as counted were wrong. The other 32 fingerprints are unchanged.
 - 2026-12-26: a run whose log GitHub no longer gives as a whole is read job by job, and a job that failed without a result is recorded with exit `unknown`; on current code it holds the gate until a person explains it ([[ADR-090 One Commit for a Release Candidate]]). A report takes about 25 s instead of 200: git is asked each question once.
+- 2026-12-28: second local campaign imported: 34 targets, 24 h each at `4c664d4`, no crash. At `9f9b32b` three of them still count ([[M4 Release-Gate Evidence Matrix]]).

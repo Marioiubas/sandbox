@@ -7,7 +7,7 @@ tags: [sandbox/build, eval, topic/evaluation, topic/supply-chain, milestone/m4]
 status: built
 confidence: medium
 created: 2026-12-20
-updated: 2026-12-26
+updated: 2026-12-28
 summary: "The current evidence for each M4 release gate (E1-E9). As of 2026-12-26, at 6ff86e7, M4 is NOT met and nothing is ready to release. E6 and E7 have not started. E2 has a probe row for every surface but lacks category 12. E9 lacks notarisation and a published release. E1 is short on every target: 78 hours count in all, because most phases changed code the targets reach. Latency is met on Linux and was not measured again on macOS."
 related: ["[[M4 Harden and Ship]]", "[[L1 Conformance Suite]]", "[[Conformance Probe Matrix]]", "[[L4 Product Metrics]]", "[[L3 Real-Work Utility]]", "[[L2 Injection Benchmarks]]", "[[SandboxEscapeBench]]", "[[Red-Team Plan]]", "[[ADR-042 Release Packaging as Built]]", "[[ADR-050 Execution Contract for Schedulers]]", "[[ADR-052 External Restriction Overlay]]", "[[ADR-055 Effective-Policy Identity in the Execution Contract]]", "[[Build Log]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[External Security Review Package]]", "[[ADR-090 One Commit for a Release Candidate]]", "[[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]"]
 sources: []
@@ -17,13 +17,13 @@ sources: []
 
 > What each M4 gate has as evidence today, what is missing, and who has to act. This is an evidence record, not a release verdict: no gate here is self-certified as passed, and a release decision is not made in this repository.
 
-Snapshot of **2026-12-26**, at Sandbox `main` `6ff86e7` (Phases 0 to 22 merged). Gates and thresholds are from [[M4 Harden and Ship]]. The hard gates are E1, E2, E6, E7 and E9. No release candidate has been chosen; [[ADR-090 One Commit for a Release Candidate]] says how evidence is judged once there is one.
+Snapshot of **2026-12-26**, at Sandbox `main` `6ff86e7` (Phases 0 to 22 merged); E1 of **2026-12-28**, at `9f9b32b`. Gates and thresholds are from [[M4 Harden and Ship]]. The hard gates are E1, E2, E6, E7 and E9. No release candidate has been chosen; [[ADR-090 One Commit for a Release Candidate]] says how evidence is judged once there is one.
 
 ## Summary
 
 | Gate | Hard | State | Blocking gap | Who acts |
 |---|---|---|---|---|
-| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short on all 38 targets** | 78 h count in all: 6 h on three targets, 2 h on thirty, none on five. The code has to stop changing first | owner chooses the candidate; then five days on the Mac or 12 nights |
+| E1 fuzzing ≥24 h per target, 0 unresolved crashes | yes | **short on 35 of 38 targets** | 126 h count in all: 32 h on three targets, 2 to 4 h on eight, none on 27. The code has to stop changing first | owner chooses the candidate; then five days on the Mac or 12 nights |
 | E2 L1 release gate | yes | **partial** | category 12 (boundary escape) not run. Every surface now has a probe row; for 16 of 20 not every reason is read from the record | build; category 12 as E6 |
 | E3 latency | no | met on Linux at `3904166`; macOS last measured 2026-09-25 | macOS at the candidate; added wall-clock per task needs L3 | build; the rest follows E4 |
 | E4 L3 utility | no | **not started** | needs real-agent runs and model API budget | owner (paid resources) |
@@ -35,17 +35,17 @@ Snapshot of **2026-12-26**, at Sandbox `main` `6ff86e7` (Phases 0 to 22 merged).
 
 ## E1: fuzzing
 
-**Now (2026-12-26, `hours.py report --at 6ff86e7`, both ledgers).** No target has 24 h. No crash is open on current code.
+**Now (2026-12-28, `hours.py report --at 9f9b32b`, both ledgers).** Three of 38 targets have 24 h on today's code. No crash is open.
 
-| Counted at `6ff86e7` | Targets |
+| Counted at `9f9b32b` | Targets |
 |---|---|
-| 6 h | `device_flow`, `jwt`, `mcp_frame` |
-| 2 h | the other 30 |
-| 0 h | `fetch_url`, `jsonrpc`, `kernel_report`, `shim_spec`, `vm_wire` (the code changed on 2026-12-26, after the last night) |
+| 32 h | `device_flow`, `jwt`, `mcp_frame` |
+| 4 h | `accelerators`, `audit_proofs`, `capability`, `data_policy`, `exec_request`, `receipt`, `witness_log` |
+| 2 h | `vm_wire` |
+| 0 h | the other 27: PR 40 changed `audit`, `policy`, `netguard`, `l7`, `creds`, `launcher` or `brokerd` under them |
 
-- **More than 4,100 h were run in all.** Most of them ran on code of October. What changed since is listed per target by the tool; `audit`, `policy`, `execspec` and the serde packages are the usual causes.
-- **The running campaign will not close this gate.** It runs 34 targets on `4c664d4` (since 2026-12-23). Since then `audit`, `policy`, `execspec`, `launcher`, `brokerd` or `microvm` changed under 31 of them. Those hours will be attributed to `4c664d4`, and only there. `mcp_frame`, `jwt` and `device_flow` are unchanged, so they can still reach 24 h on today's code. It goes on because it can still find a defect that is there today.
-- **What closes it:** a commit that stays, and then 24 h on each of the 38 targets. That is about five days on this Mac at 8 a time, or 12 nights of the nightly job.
+- **The campaign on the other 34 targets is done: 24 h each, no crash** (below). It ran `4c664d4`, so for 31 of them it says nothing about today's code that the rules here would count.
+- **What closes this gate:** a commit that stays, and then 24 h on each target that is short. That is about five days on this Mac at 8 a time, or 12 nights of the nightly job.
 - **Failed nights.** Five jobs since September failed and left no result, and the tool passed over them. `fetch` now names them and puts them in the ledger; `report` lists those on current code. Three were lost runners by GitHub's account (`app_token` 2026-10-29, `sentinel` 2026-12-08, `sni` 2026-12-23), one was cancelled (`git_route` 2026-10-27), and one is the `canon` crash repaired in September. None ran on current code, so none holds the gate.
 
 ### Earlier states of E1
@@ -92,7 +92,10 @@ What follows is the history up to 2026-12-23. The totals in the first table are 
 - **E1 stays short.** The other targets were not in this campaign and still lack attributable hours or a rationale.
 - **2026-12-26: `governance` and `restrictions` lost them too,** when `audit` and `policy` changed (Phases 19 and 20).
 
-**Campaign in progress (started 2026-12-23): 24 h on each of the other 34 targets.** Bundle `f251c045b8ca`, built from `4c664d4`, whose tree `main` has at `73c0caf`; 8 at a time on the owner's Mac. Nothing from it is counted until its records are imported into the ledger. A merge that changes code these targets reach makes the hours stale.
+**Local campaign (2026-12-23 to 2026-12-28): 24 h on each of the other 34 targets, no finding.** Bundle `f251c045b8ca`, built from `4c664d4`, whose tree `main` has at `73c0caf`; 8 at a time on the owner's Mac. Its 1,632 half-hour slices are in `eval/campaigns/ledger/local-soak.jsonl`: 816 h, none of them crashed or thrown out.
+- **At the commit it ran on, all 36 targets of that time have 24 h.** On today's code it counts for `device_flow`, `jwt` and `mcp_frame` only.
+- **CPU hours are lower: 674 of 816.** The Mac did other work beside it. 10 targets had less than 18 h of CPU; the lowest are `foreign` 13.5; `exec_request` 13.8; `graphql` 14.5; `device_flow` 14.6; `fetch_url` 15.0; `filter` 15.0; `git_route` 15.0; `github_route` 15.0. A campaign for a release should have the Mac mostly to itself.
+- **It stopped once on 2026-12-27** when the disk had less than 6 GB free, and was resumed. No finished slice was lost.
 
 **The 2026-12-23 `graphql` finding** was a defect in the fuzz target's oracle, not in the product.
 - Its check said that only a repository read may name a node. Every write names one (ADR-035), so the target aborted on any valid mutation. A smoke test hit it at once, on a corpus input from 2026-09-25.
@@ -204,3 +207,4 @@ The code they describe is built and tested with fakes, as each note's build log 
 - 2026-12-21: Phase 17 — per-commit attribution of nightly hours ([[ADR-073 Fuzzing Hours Attributed to the Code They Exercised]]): 74 h on current fingerprints; the 24 h rows need per-target rationales. `restrictions` gains the `allows_host` oracle (ADR-072); its hours restart.
 - 2026-12-22: local 24 h campaign started (`soak.py`, 8 newest parsers). It found the `exec_request` float drift after 27 minutes; fixed, and the campaign restarted from the fixed commit.
 - 2026-12-26: Phase 23 — new snapshot at `6ff86e7`. E1 counted again with this week's nights: 78 h, no target at 24 h. E2: rows for 20 surfaces, checked in CI. E3: Linux numbers after ADR-054. E9: SPDX corrected to CycloneDX. `hours.py` shows jobs that failed without a result ([[ADR-090 One Commit for a Release Candidate]]).
+- 2026-12-28: the campaign on 34 targets finished with no crash and is in the ledger, with the night of 2026-12-27. E1 counted again at `9f9b32b`: 126 h, three targets at 24 h.
