@@ -1168,5 +1168,5 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Result:** 24 h on each of 34 targets, 816 h in all, no crash. It ran `4c664d4`, the code of 2026-12-23.
 - **On today's code** (`9f9b32b`) 126 h count, with the night of 2026-12-27. `device_flow`, `jwt` and `mcp_frame` have their 24 h; the other 35 are short, 27 of them at zero after PR 40.
 - **CPU:** 674 of the 816 h. The Mac was busy with builds and tests beside it.
-- **It stopped once,** on 2026-12-27: this session's test copies had filled the disk. They were removed and it went on where it was.
+- **It stopped twice,** on 2026-12-24 and 2026-12-27, with the disk nearly full; the second time this session's test copies had filled it. It went on where it was.
 - **Not done:** a campaign at a release candidate. The owner has not chosen one.

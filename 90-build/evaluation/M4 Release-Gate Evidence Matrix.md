@@ -95,7 +95,7 @@ What follows is the history up to 2026-12-23. The totals in the first table are 
 **Local campaign (2026-12-23 to 2026-12-28): 24 h on each of the other 34 targets, no finding.** Bundle `f251c045b8ca`, built from `4c664d4`, whose tree `main` has at `73c0caf`; 8 at a time on the owner's Mac. Its 1,632 half-hour slices are in `eval/campaigns/ledger/local-soak.jsonl`: 816 h, none of them crashed or thrown out.
 - **At the commit it ran on, all 36 targets of that time have 24 h.** On today's code it counts for `device_flow`, `jwt` and `mcp_frame` only.
 - **CPU hours are lower: 674 of 816.** The Mac did other work beside it. 10 targets had less than 18 h of CPU; the lowest are `foreign` 13.5; `exec_request` 13.8; `graphql` 14.5; `device_flow` 14.6; `fetch_url` 15.0; `filter` 15.0; `git_route` 15.0; `github_route` 15.0. A campaign for a release should have the Mac mostly to itself.
-- **It stopped once on 2026-12-27** when the disk had less than 6 GB free, and was resumed. No finished slice was lost.
+- **It stopped twice,** on 2026-12-24 and 2026-12-27, when the disk had less than 6 GB free, and was resumed each time. No finished slice was lost.
 
 **The 2026-12-23 `graphql` finding** was a defect in the fuzz target's oracle, not in the product.
 - Its check said that only a repository read may name a node. Every write names one (ADR-035), so the target aborted on any valid mutation. A smoke test hit it at once, on a corpus input from 2026-09-25.
