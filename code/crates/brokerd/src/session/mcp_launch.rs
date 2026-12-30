@@ -138,6 +138,13 @@ impl Daemon {
             .await
             .map_err(|e| McpStartError::Failed(format!("command check: {e}").into()))?
             .map_err(McpStartError::Refused)?;
+        // Its approvals are bound to what those of the session it serves are,
+        // and to the governance it enforces itself (ADR-093); set before it
+        // runs, as for any session.
+        if let Some(b) = self.approvals.binding(serves.labels.session.as_str()) {
+            let governance_digest = assembled.governance_digest.clone();
+            self.approvals.bind(id.as_str(), crate::approvals::Binding { governance_digest, ..b });
+        }
         let running = self
             .start_assembled(
                 id,
@@ -150,6 +157,7 @@ impl Daemon {
                 terms,
             )
             .await
+            .inspect_err(|_| self.approvals.unregister(id.as_str()))
             .map_err(McpStartError::Failed)?;
         std::mem::forget(cleanup);
         Ok(McpProcess { running, stdin: in_w, stdout: out_r, workdir: dir, command })

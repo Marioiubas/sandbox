@@ -15,17 +15,62 @@ use policy::{Action, L7Decision};
 /// since the user would approve bytes they cannot see (ADR-037, ADR-057).
 const SHOW_BODY: usize = 64 << 10;
 
+/// Headers that say who asks and in what form they want the answer, or that
+/// number the attempt. A client may change them when it asks again; they are
+/// neither bound nor shown. Every other one may decide what the write does:
+/// for whose account, to which destination.
+const NEUTRAL: &[&str] = &[
+    "accept",
+    "accept-encoding",
+    "accept-language",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "content-length",
+    "date",
+    "host",
+    "idempotency-key",
+    "traceparent",
+    "tracestate",
+    "user-agent",
+    "x-request-id",
+];
+
+/// The headers it is sent on with, but for the neutral ones and those that
+/// carry a credential, one line each. The time an S3 client signed at goes
+/// with its signature: the broker signs anew.
+fn bound_headers(headers: &http::HeaderMap, sentinels: &creds::Sentinels, s3: bool) -> Vec<String> {
+    let mut h = headers.clone();
+    if s3 {
+        h.remove("x-amz-date");
+    }
+    creds::strip(&mut h, None);
+    creds::foreign::strip_declared(&mut h, sentinels);
+    l7::head::strip_hop_by_hop(&mut h);
+    h.remove(http::header::EXPECT);
+    let line = |(k, v): (&http::HeaderName, &http::HeaderValue)| format!("{k}: {}", v.as_bytes().escape_ascii());
+    let mut lines: Vec<String> = h.iter().filter(|(k, _)| !NEUTRAL.contains(&k.as_str())).map(line).collect();
+    lines.sort_by(|a, b| a.split(':').next().cmp(&b.split(':').next()));
+    lines
+}
+
 /// What a held request would send, bound into its approval's keys (ADR-057,
 /// ADR-092), and what the user is shown of it.
 pub(super) struct Bound {
     content: String,
     body: Option<String>,
     query: Option<String>,
+    headers: Vec<String>,
     bytes: usize,
 }
 
 impl Bound {
-    fn new(headers: &http::HeaderMap, query: Option<&str>, raw: &Bytes) -> Self {
+    fn new(
+        headers: &http::HeaderMap,
+        sentinels: &creds::Sentinels,
+        query: Option<&str>,
+        raw: &Bytes,
+        s3: bool,
+    ) -> Self {
         let sha = |b: &[u8]| format!("sha256:{}", hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b)));
         // As it is sent on: without credentials.
         let query = query.and_then(creds::foreign::strip_query).filter(|q| !q.is_empty());
@@ -34,10 +79,14 @@ impl Bound {
             content.push_str(&format!(" query={}", sha(q.as_bytes())));
         }
         let body = (raw.len() <= SHOW_BODY)
-            .then(|| super::respond::decode_body(headers, raw, SHOW_BODY).ok())
+            .then(|| super::Held::default().decode(headers, raw, SHOW_BODY).ok())
             .flatten()
-            .and_then(|d| String::from_utf8(d).ok());
-        Bound { content, body, query, bytes: raw.len() }
+            .and_then(|d| String::from_utf8(d.to_vec()).ok());
+        let headers = bound_headers(headers, sentinels, s3);
+        if !headers.is_empty() {
+            content.push_str(&format!(" headers={}", sha(headers.join("\n").as_bytes())));
+        }
+        Bound { content, body, query, headers, bytes: raw.len() }
     }
 
     pub(super) fn content(&self) -> &str {
@@ -56,6 +105,9 @@ impl Bound {
         };
         if let Some(q) = &self.query {
             s["http_query"] = q.as_str().into();
+        }
+        if !self.headers.is_empty() {
+            s["http_headers"] = self.headers.clone().into();
         }
         Some(s)
     }
@@ -112,7 +164,7 @@ impl Conn {
     }
 
     /// A request held only for want of an approval is decided again with its
-    /// body read and bound into the keys with its query: an approval names
+    /// body read and bound into the keys with its query and headers: an approval names
     /// exactly what it lets through (ADR-057). A push names its commit.
     /// Read bodies are left in `buffered` to be forwarded as read.
     pub(super) async fn bind_body(
@@ -129,11 +181,43 @@ impl Conn {
             return Ok(None);
         }
         if let Some(b) = body.take() {
-            *buffered = Some(super::respond::collect(b, self.l7.max_body).await?);
+            *buffered = Some(self.l7.held.collect(b, self.l7.max_body).await?);
         }
         let raw = buffered.clone().unwrap_or_default();
-        let bound = Bound::new(headers, query, &raw);
+        let s3 = actions.iter().any(|a| matches!(a, Action::S3 { .. }));
+        let bound = Bound::new(headers, &self.l7.creds.sentinels, query, &raw, s3);
         *dec = self.ctx.policy.authorize_l7_body(&self.adm, actions, Some(bound.content()));
         Ok(Some(bound))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A client that asks again signs again and counts its attempts: the
+    /// approval has to fit all the same (ADR-093). What decides about the
+    /// write is bound.
+    #[test]
+    fn a_repeated_s3_write_is_the_same_write() {
+        let write = |date: &str, attempt: &str, acl: &str| {
+            let mut h = http::HeaderMap::new();
+            for (k, v) in [
+                ("x-amz-date", date),
+                ("amz-sdk-invocation-id", date),
+                ("amz-sdk-request", attempt),
+                ("authorization", date),
+                ("x-amz-acl", acl),
+            ] {
+                h.insert(http::HeaderName::from_bytes(k.as_bytes()).unwrap(), v.parse().unwrap());
+            }
+            let b = |s3| Bound::new(&h, &creds::Sentinels::issue(&[]), None, &Bytes::from_static(b"x"), s3).content;
+            (b(true), b(false))
+        };
+        let (first, plain) = write("20261230T100000Z", "attempt=1", "private");
+        let (again, other) = write("20261230T100001Z", "attempt=2", "private");
+        assert_eq!(first, again);
+        assert_ne!(plain, other, "elsewhere nobody signs it anew");
+        assert_ne!(first, write("20261230T100000Z", "attempt=1", "public-read").0);
     }
 }

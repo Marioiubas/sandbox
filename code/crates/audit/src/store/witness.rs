@@ -31,6 +31,19 @@ pub struct Checked {
     pub rows: BTreeMap<i64, (ChainHash, serde_json::Value)>,
 }
 
+/// What the first row of the log follows.
+pub(super) fn genesis(conn: &Connection) -> Result<ChainHash, VerifyError> {
+    let (version, genesis): (i64, Vec<u8>) = conn
+        .query_row("SELECT format_version, genesis FROM meta", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(|e| VerifyError::Db(e.to_string()))?
+        .ok_or(VerifyError::MissingMeta)?;
+    if version != FORMAT_VERSION {
+        return Err(VerifyError::UnsupportedVersion(version));
+    }
+    Ok(ChainHash(genesis.try_into().map_err(|_| VerifyError::MissingMeta)?))
+}
+
 /// Verify the whole chain at `path`, require every `witnessed` position to
 /// still hold the hash witnessed there, and return the rows at `want`.
 pub fn verify_witnessed(path: &Path, witnessed: &[Cursor], want: &[i64]) -> Result<Checked, VerifyError> {
@@ -38,15 +51,7 @@ pub fn verify_witnessed(path: &Path, witnessed: &[Cursor], want: &[i64]) -> Resu
     let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db)?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(db)?;
     conn.execute_batch("BEGIN").map_err(db)?;
-    let (version, genesis): (i64, Vec<u8>) = conn
-        .query_row("SELECT format_version, genesis FROM meta", [], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()
-        .map_err(db)?
-        .ok_or(VerifyError::MissingMeta)?;
-    if version != FORMAT_VERSION {
-        return Err(VerifyError::UnsupportedVersion(version));
-    }
-    let genesis = ChainHash(genesis.try_into().map_err(|_| VerifyError::MissingMeta)?);
+    let genesis = genesis(&conn)?;
     let mut seen: BTreeMap<i64, ChainHash> = BTreeMap::new();
     let mut rows = BTreeMap::new();
     let head = walk(&conn, None, |seq, h, body| {

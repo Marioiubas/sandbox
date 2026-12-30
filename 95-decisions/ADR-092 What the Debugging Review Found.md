@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, invariant/i5, invariant/i7, invariant/i9]
 status: built
 confidence: medium
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-30
 summary: "Four AI reviewers looked for faults in the whole code; every finding was checked against the code before anything changed. About twenty were real. The main ones: a session could keep a repository it made from being renamed aside; a connection could be granted something after its session was over; an upload went on although the session might no longer write; an approval of a GitHub write did not say which pull request; publishing a package never asked for approval; a pinned MCP server could change its tools without telling. All are repaired, each with a test. The first version of these repairs had faults of its own, which a second review found. The limits that stay are named."
 related: ["[[ADR-091 Modules Keep to Their Layers]]", "[[ADR-037 Step-Up Approvals as Built]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[ADR-030 MCP Guard as Built]]", "[[ADR-064 Execution Receipts and Witnessed Audit Checkpoints]]", "[[ADR-018 seccomp Filter Shape for M0]]", "[[ADR-034 Device Login as Built]]", "[[ADR-080 What Is Left of an Attempt That Is Over]]", "[[I5 Config Outside Writable Mounts]]", "[[I7 Reject Foreign Credentials]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[Open Questions and Unverified Claims]]", "[[MOC Decisions]]"]
 sources: []
@@ -127,3 +127,4 @@ On Linux a session can make a repository below its root, and teardown renames it
   - Two claims in the notes went further than the code. Two are limits now: multipart uploads, and frames that are too large.
 - 2026-12-27: checked on macOS 26.5.2: 881 tests in 82 test binaries, 0 failed, 2 ignored, and one test added after that run, with its file run again; the library tests with the microVM feature; three clippy builds and fmt clean. 26 repairs taken back one at a time in a copy: each time the test for it failed. One new test had passed without its repair and was replaced. The Linux code was linted here and runs in CI: the socket rules can only be tried there.
 - 2026-12-27: merged as PR 40 (`9f9b32b`).
+- 2026-12-30: **corrected.** "A new one can only be the user's" on macOS was wrong: a session can move one in, and the user's git then ran its program. Renaming is back on macOS ([[ADR-093 What the Second Debugging Round Found]]).

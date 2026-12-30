@@ -1,10 +1,10 @@
-# Policy reference (M1)
+# Policy reference
 
 User policy lives in `~/.config/broker/broker.toml` (or
 `$BROKER_HOME/config/broker.toml`). It is read by `brokerd`, outside every
 sandbox, and merged with the built-in profile of the agent you run.
-Repository files (`.broker/`) are **not** loaded yet; they arrive in M2,
-only after content-hash approval, and can only narrow policy.
+A repository's own files (`.broker/`) are loaded only after you approve
+their exact content, and can only narrow policy.
 
 Everything fails closed: an empty or missing list grants nothing, unknown keys
 are errors (the session is refused), and a host that matches no grant is
@@ -33,6 +33,15 @@ write = ["~/scratch"]          # extra writable roots (never $HOME itself);
 deny_read = ["~/secrets"]      # added to the built-in secret list; inside the
                                # workspace it cannot be written or moved either
 ```
+
+**Repositories a session leaves in your project.** A git repository's
+configuration can name programs, and your own git would run them outside the
+sandbox. So a repository that appears below the project while a session runs
+is renamed when it ends: `.git`, or `HEAD` of a bare one, becomes
+`….broker-quarantine-*`. Nothing is deleted, `broker run` tells you where, and
+if you made it yourself you rename it back. If one could not be renamed, you
+are told so: look at it before you run git there. Until the session ends it is
+live, so do not run git in new directories of the project meanwhile.
 
 ## Host patterns
 
@@ -273,7 +282,8 @@ which requests set the labels, from the broker's own records. The agent
 then retries. An agent cannot approve its own requests.
 
 An approval covers the request that was shown and no other: its method,
-path, query and body. With `--for-session` the same request may be repeated.
+path, query, body and headers (but for the login and headers that only
+describe the client or number the attempt). With `--for-session` the same request may be repeated.
 A client that sends other bytes on each try (some choose a new multipart
 boundary) asks again every time.
 A write to a package registry (`protocol = "registry"` with a write method

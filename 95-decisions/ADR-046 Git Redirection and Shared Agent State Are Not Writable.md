@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/sandbox, invariant/i5, milestone/m4]
 status: built
 confidence: medium
 created: 2026-10-06
-updated: 2026-12-27
+updated: 2026-12-30
 summary: "A session can no longer write anything that makes the user's git or another agent session run its code: `.git/commondir`, `config.worktree`, `.git/modules`, `.git/worktrees` and every nested `.git` below the repository are protected (Linux: read-only placeholders that git reads as harmless; nested repositories created during a session are renamed aside at teardown); protected names that are symlinks protect their targets; Claude Code's shared shell snapshots are add-only (macOS) or private per session (Linux), and its project state is scoped to the session's project."
 related: ["[[I5 Config Outside Writable Mounts]]", "[[ADR-019 Mandatory Deny-Write List Additions]]", "[[ADR-016 macOS M0 Compatibility Exceptions]]", "[[Sandbox Launcher]]", "[[Filesystem Control and Rollback]]", "[[Claude Code and sandbox-runtime]]", "[[MOC Decisions]]", "[[ADR-069 Shared Placeholders for Concurrent Sessions]]"]
 sources: ["https://git-scm.com/docs/gitrepository-layout", "https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsmonitor"]
@@ -51,7 +51,7 @@ built (2026-10-06, M4). Found by an adversarial review of the configuration-trus
 ## Consequences
 
 - Inside a session: `git submodule update`, `git worktree add` and `git init` below the repository root fail; the sandboxed Claude Code's Bash tool runs without the user's aliases and shell functions on macOS.
-- **Residual (Linux):** a nested repository created during a session exists until teardown, so a concurrent unsandboxed git process in the superproject (an IDE's background `git status`) could read it during the session. macOS refuses its creation.
+- **Residual (Linux):** a nested repository created during a session exists until teardown, so a concurrent unsandboxed git process in the superproject (an IDE's background `git status`) could read it during the session. macOS refuses its creation, but not that it is moved in with a directory, so the same holds there (ADR-093).
 - **Residual:** a session can still write its own project's Claude Code memory (`~/.claude/projects/<this project>/memory`), which a later unsandboxed session of the same project would load; this is the agent's own state, not another project's.
 
 ## Invariants affected
@@ -72,3 +72,4 @@ Strengthens I5. Weakens none.
 - 2026-12-21: [[ADR-069 Shared Placeholders for Concurrent Sessions]]: Linux placeholders for missing protected names are shared and reference-counted across the daemon's sessions. A session's teardown no longer removes a placeholder another session in the workspace relies on, and a second session no longer binds the first session's `.git` placeholder writable. Test `m13_fencing::concurrent_sessions_in_one_workspace_share_placeholders` (Linux).
 - 2026-12-24: the `session.stop` row names at most 32 quarantined repositories and gives their number as `quarantined_git_total` ([[ADR-076 The Audit Record Decides What Is Revoked]], second review).
 - 2026-12-27: a session could keep its repository from being renamed, and the renaming was skipped after a late failed start and after a dead daemon. On macOS nothing is renamed any more ([[ADR-092 What the Debugging Review Found]]).
+- 2026-12-30: new repositories are renamed aside on macOS again: the pattern refuses to make one, but not to move or clone a directory that holds one. `.git` counts in any case ([[ADR-093 What the Second Debugging Round Found]]).

@@ -104,7 +104,8 @@ fn governance_holds_forbids_and_rules_every_approval() {
     assert_eq!(req.detail["reason"], "needs_approval");
     // Exactly this request: its path and its body, `{}` (ADR-092).
     let one = "+ github pr.create github.com/acme/web POST /repos/acme/web/pulls \
-               body=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+               body=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a \
+               headers=sha256:dadb54f2a084eda295a694c02703b1a7f9242e6265c6bb87614855fb89859f02";
     assert_eq!(req.detail["authority_diff"], json!([one]));
 
     // Governance decides how it may be granted.

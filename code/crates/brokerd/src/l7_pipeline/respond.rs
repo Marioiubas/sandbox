@@ -1,57 +1,20 @@
 //! Local answers of the L7 path: the deny row and response (git-native
-//! for pushes), the withheld-response answer, request body collection and
-//! decoding, and the response body that appends the outcome row.
+//! for pushes), the withheld-response answer, and the response body that appends the
+//! outcome row.
 
 use super::{Conn, RespBody};
 use audit::{AuditEvent, EventKind, Reason, Recorder, RequestId};
 use bytes::Bytes;
 use http::{HeaderValue, Response, StatusCode};
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::{BodyExt, Full};
 use l7::filter::BoxError;
 use l7::git::PushInfo;
 use std::convert::Infallible;
-use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) fn full(b: impl Into<Bytes>) -> RespBody {
     Full::new(b.into()).map_err(|n: Infallible| match n {}).boxed_unsync()
-}
-
-/// Serve one terminated tunnel. `peeked` holds the ClientHello bytes.
-/// Decode a request body for inspection (identity or gzip only).
-pub(super) fn decode_body(headers: &http::HeaderMap, raw: &Bytes, max: usize) -> Result<Vec<u8>, Reason> {
-    match l7::filter::coding(headers) {
-        Some(l7::filter::Coding::Identity) => Ok(raw.to_vec()),
-        Some(l7::filter::Coding::Gzip) => {
-            // Exactly one gzip member: a decoder that stops at the first
-            // member would read less than a server that inflates them all
-            // (a push's second member could carry unchecked ref updates).
-            let mut out = Vec::new();
-            let mut dec = flate2::bufread::GzDecoder::new(&raw[..]);
-            (&mut dec).take(max as u64 + 1).read_to_end(&mut out).map_err(|_| Reason::MalformedRequest)?;
-            if out.len() > max {
-                return Err(Reason::BodyTooLarge);
-            }
-            if !dec.into_inner().is_empty() {
-                return Err(Reason::MalformedRequest);
-            }
-            Ok(out)
-        }
-        _ => Err(Reason::UnsupportedEncoding),
-    }
-}
-
-pub(super) async fn collect<B>(body: B, max: usize) -> Result<Bytes, Reason>
-where
-    B: http_body::Body<Data = Bytes>,
-    B::Error: Into<BoxError>,
-{
-    match Limited::new(body, max).collect().await {
-        Ok(c) => Ok(c.to_bytes()),
-        Err(e) if e.downcast_ref::<http_body_util::LengthLimitError>().is_some() => Err(Reason::BodyTooLarge),
-        Err(_) => Err(Reason::MalformedRequest),
-    }
 }
 
 impl Conn {
@@ -257,15 +220,30 @@ mod decode_tests {
         let mut h = http::HeaderMap::new();
         h.insert(http::header::CONTENT_ENCODING, "gzip".parse().unwrap());
         let one = gz(b"0032want 0000000000000000000000000000000000000000\n0000");
-        assert_eq!(decode_body(&h, &Bytes::from(one.clone()), 1 << 20).unwrap().len(), 54);
+        assert_eq!(
+            crate::l7_pipeline::Held::default().decode(&h, &Bytes::from(one.clone()), 1 << 20).unwrap().len(),
+            54
+        );
         // A second member (or any trailing bytes) is refused, not ignored.
         let mut two = one.clone();
         two.extend(gz(b"more commands"));
-        assert_eq!(decode_body(&h, &Bytes::from(two), 1 << 20), Err(Reason::MalformedRequest));
+        assert_eq!(
+            crate::l7_pipeline::Held::default().decode(&h, &Bytes::from(two), 1 << 20),
+            Err(Reason::MalformedRequest)
+        );
         let mut trailing = one;
         trailing.push(0);
-        assert_eq!(decode_body(&h, &Bytes::from(trailing), 1 << 20), Err(Reason::MalformedRequest));
-        assert_eq!(decode_body(&h, &Bytes::from_static(b"not gzip"), 1 << 20), Err(Reason::MalformedRequest));
-        assert_eq!(decode_body(&h, &Bytes::from(gz(&[b'a'; 2048])), 1024), Err(Reason::BodyTooLarge));
+        assert_eq!(
+            crate::l7_pipeline::Held::default().decode(&h, &Bytes::from(trailing), 1 << 20),
+            Err(Reason::MalformedRequest)
+        );
+        assert_eq!(
+            crate::l7_pipeline::Held::default().decode(&h, &Bytes::from_static(b"not gzip"), 1 << 20),
+            Err(Reason::MalformedRequest)
+        );
+        assert_eq!(
+            crate::l7_pipeline::Held::default().decode(&h, &Bytes::from(gz(&[b'a'; 2048])), 1024),
+            Err(Reason::BodyTooLarge)
+        );
     }
 }

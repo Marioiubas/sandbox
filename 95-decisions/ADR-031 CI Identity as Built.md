@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/identity, platform/ci, invariant/i1, i
 status: built
 confidence: medium
 created: 2026-09-25
-updated: 2026-09-25
+updated: 2026-12-30
 summary: "A CI runner's OIDC token (requested by the GitHub Action) is passed to `broker run` out of band, verified by brokerd against `[[identity.oidc]]` issuers with keys from OIDC discovery, `jwks_url` or `jwks_file` (RS256 only, exact issuer and audience, expiry), and names the session's principal and every audit row; the token never reaches the agent or any upstream; a token that does not verify refuses the launch. Grant JWT/DPoP and IdP device login are not built."
 related: ["[[M3 CI Identity and MCP]]", "[[Internal Grant JWT]]", "[[Audit Recorder and Event Schema]]", "[[Broker CLI and Daemon]]", "[[I1 No Secrets in the Sandbox]]", "[[I5 Config Outside Writable Mounts]]", "[[Amazon Q Extension Compromise]]", "[[MOC Decisions]]"]
 sources: ["https://docs.github.com/en/actions/concepts/security/openid-connect", "https://docs.github.com/en/actions/reference/security/oidc", "https://token.actions.githubusercontent.com/.well-known/openid-configuration"]
@@ -61,6 +61,7 @@ Upholds I1 (no identity token or job secret in the agent tree), I5 (binaries and
 ## Build log
 
 - 2026-09-25: created and built. Code: `code/crates/grant/src/{jwt,oidc}.rs`, `code/crates/brokerd/src/{fetch,identity}.rs`, `code/crates/brokerd/src/session.rs`, `code/crates/brokerd/src/session/assemble.rs`, `code/crates/brokerd/src/proto.rs` (`Redacted`), `code/crates/broker-cli/src/cmd/run.rs`, `code/crates/policy/src/config.rs` (`[identity]`), `code/integrations/github-action/`, `code/tests/e2e/ci_untrusted_issue/`, `.github/workflows/ci.yml` (`ci-mode`). Tests: `grant::jwt::tests::*`, `grant::oidc::tests::a_runner_token_verifies_and_everything_else_is_refused`, `m3_identity::{a_runner_token_attributes_the_session_and_never_reaches_the_agent, a_token_that_does_not_verify_refuses_the_launch}`; fuzz target `jwt` (5.7 M runs locally); the `ci-mode` job for D1 with the real runner token.
+- 2026-12-30: the GitHub action removes the job's token from every git configuration in the workspace and starts no agent if one is left; it had failed on a checkout without a token ([[ADR-093 What the Second Debugging Round Found]]).
 
 ## Implementation notes
 

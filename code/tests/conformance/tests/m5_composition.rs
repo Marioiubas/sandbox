@@ -81,6 +81,30 @@ fn a_required_overlay_that_is_missing_refuses_every_session() {
     assert!(h.probe(&["proxy", "connect", "allowed.test", &up.port.to_string(), "allowed.test"]).allowed());
 }
 
+/// Every `session.start` says which overlay it ran under, and "none" when
+/// there was none: one that was meant to be there and never came is seen in
+/// the log (issue 2).
+#[test]
+fn every_start_says_which_overlay_it_ran_under() {
+    let h = Harness::new("version = 1\n");
+    assert_eq!(h.sh("true").code, 0);
+    let overlay = v2(&["allowed.test"], None).to_string();
+    std::fs::write(h.config_dir().join("restrictions.json"), overlay).unwrap();
+    assert_eq!(h.broker(&["restrictions", "approve"]).code, 0);
+    assert_eq!(h.sh("true").code, 0);
+    let ran: Vec<Value> = h
+        .events()
+        .into_iter()
+        .filter(|e| e.kind == audit::EventKind::SessionStart)
+        .map(|e| e.detail["policy_layers"].clone())
+        .collect();
+    let approved = h.audit_db().with_file_name("restrictions.approved");
+    let digest = std::fs::read_to_string(approved).unwrap().trim().to_string();
+    assert!(digest.starts_with("sha256:"), "{digest}");
+    let layers = |restrictions: &str| json!({"restrictions": restrictions, "repository": "none", "governance": "none"});
+    assert_eq!(ran, [layers("none"), layers(&digest)]);
+}
+
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }

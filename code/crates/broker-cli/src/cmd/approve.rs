@@ -71,6 +71,10 @@ fn render_raw(p: &Value, show_args: Option<usize>) -> String {
     if let Some(q) = p["subject"].get("http_query").and_then(Value::as_str) {
         out.push_str(&format!("  with this query: {q}\n"));
     }
+    if let Some(h) = p["subject"].get("http_headers").and_then(Value::as_array) {
+        out.push_str("  with these headers:\n");
+        h.iter().filter_map(Value::as_str).for_each(|h| out.push_str(&format!("    {h}\n")));
+    }
     if let Some(n) = p["subject"]["http_body_not_shown"]["bytes"].as_u64() {
         out.push_str(&format!(
             "  with a request body of {n} bytes that is binary or too large to show: only its digest is above\n"

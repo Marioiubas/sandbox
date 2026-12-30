@@ -3878,7 +3878,7 @@
     "title": "MOC Decisions",
     "type": "moc",
     "section": "decisions",
-    "summary": "The architecture decision records (ADR-001 to ADR-092) with the alternatives each rejected, and how to add a new one.",
+    "summary": "The architecture decision records (ADR-001 to ADR-093) with the alternatives each rejected, and how to add a new one.",
     "links_to": [
       "ADR-001 Value Lives in the Broker",
       "ADR-002 OS Process Sandbox by Default with VM Hard Tier",
@@ -3911,7 +3911,8 @@
       "ADR-088 In Force from the Row On",
       "ADR-089 Accelerators Stay Out of Reach",
       "ADR-091 Modules Keep to Their Layers",
-      "ADR-092 What the Debugging Review Found"
+      "ADR-092 What the Debugging Review Found",
+      "ADR-093 What the Second Debugging Round Found"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -6052,6 +6053,39 @@
       "ADR-092",
       "debugging review",
       "session_over"
+    ],
+    "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-093 What the Second Debugging Round Found.md",
+    "title": "ADR-093 What the Second Debugging Round Found",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Three AI reviewers read the code again before a release candidate is chosen, and CI's unsteady tests were traced to their causes. Seventeen findings were real, and a fourth reviewer of the repairs found fourteen more, two of them ways around the most important one. The worst was the first round's own doing: on macOS a session could move a repository into the project, and the user's next git command ran its program outside the sandbox. Others: a push could ask for push options without the broker seeing it; one session's requests could take the memory of the daemon; headers and query parameters had spellings that a check did not know; an approval did not cover the headers; what an MCP server asks for could never be approved; `broker policy check` could miss a removed restriction. All are repaired, each with a test. The limits that stay are named.",
+    "links_to": [
+      "ADR-092 What the Debugging Review Found",
+      "ADR-046 Git Redirection and Shared Agent State Are Not Writable",
+      "ADR-048 No Repositories in the Shared Temp Dir",
+      "ADR-057 Delegated Capabilities and Bound Approvals",
+      "ADR-037 Step-Up Approvals as Built",
+      "ADR-024 Formal Gates as Built",
+      "ADR-021 L7 Path Choices for M1",
+      "ADR-031 CI Identity as Built",
+      "ADR-073 Fuzzing Hours Attributed to the Code They Exercised",
+      "ADR-088 In Force from the Row On",
+      "I3 Probabilistic Components Only Narrow",
+      "I5 Config Outside Writable Mounts",
+      "I6 Single Canonicaliser",
+      "I7 Reject Foreign Credentials",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "Open Questions and Unverified Claims",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-093",
+      "second debugging round",
+      "policy_layers"
     ],
     "sources": []
   }

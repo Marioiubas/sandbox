@@ -69,3 +69,34 @@ fn policy_check_proves_flags_widenings_and_blocks_hard_failures() {
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("never-errors            FAILED"), "{text}");
 }
+
+/// ADR-093: the old policy is read with its own settings, not the new one's.
+/// What the new one no longer sets is a widening; an issuer it no longer
+/// names does not make the old one unreadable.
+#[test]
+fn a_baseline_is_read_with_its_own_settings() {
+    if !solver() {
+        return;
+    }
+    let h = Harness::new(OLD);
+    let file = |name: &str, text: &str| {
+        let p = h.home.path().join(name);
+        std::fs::write(&p, text).unwrap();
+        p.to_str().unwrap().to_string()
+    };
+    let (post, app) = (
+        "version = 1\n[[egress]]\nhost = \"up.example\"\nid = \"up\"\nmethods = [\"POST\"]\n",
+        "[issuers.github_app.x]\napp_id = \"1\"\ninstallation_id = \"2\"\nprivate_key = \"file:k\"\n",
+    );
+    let plain = file("plain.toml", post);
+    let strict = file("strict.toml", &format!("{post}[trifecta]\ndeny_public_sinks_after_untrusted_input = true\n"));
+    let (code, text) = check(&h, &["--policy", &plain, "--baseline", &strict], &[]);
+    assert_eq!(code, 2, "the restriction is gone: {text}");
+    let (code, text) = check(&h, &["--policy", &strict, "--baseline", &plain], &[]);
+    assert_eq!(code, 0, "{text}");
+    let grant = "[[egress]]\nhost = \"api.github.com\"\nid = \"gh\"\nprotocol = \"github\"\nverbs = [\"repo.read\"]\n\
+                 repos = [\"github.com/acme/web\"]\ncredential = { kind = \"github_app\", ref = \"x\", env = \"GH_TOKEN\" }\n";
+    let with_app = file("app.toml", &format!("{post}{grant}{app}"));
+    let (code, text) = check(&h, &["--policy", &plain, "--baseline", &with_app], &[]);
+    assert_eq!(code, 0, "{text}");
+}

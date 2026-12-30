@@ -115,7 +115,15 @@ pub fn read_verified(
     conn.execute_batch("BEGIN").map_err(db)?;
     let start = match known {
         Some(hash) => Some(Cursor { seq: after, hash }),
-        None if after == 0 => None,
+        // Before the first row there is what it follows.
+        None if after == 0 => {
+            if let Some(e) = expect
+                && e != super::witness::genesis(&conn)?
+            {
+                return Err(VerifyError::CursorMismatch(0));
+            }
+            None
+        }
         None => {
             // Verify the prefix, stopping at `after`.
             let mut at = None;

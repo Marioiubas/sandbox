@@ -59,14 +59,20 @@ pub fn quote(p: &Path) -> Option<String> {
     Some(format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")))
 }
 
-/// A path as the start of an SBPL regex: only characters a temp dir path
-/// uses, with `.` escaped; anything else is refused (the launch fails).
+/// A path as the start of an SBPL regex, each character for itself. One that
+/// the literal cannot hold is refused (the launch fails).
 fn regex_prefix(p: &Path) -> Option<String> {
-    let s = p.to_str()?;
-    if !s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'.')) {
-        return None;
+    let mut out = String::from("^");
+    for c in p.to_str()?.chars() {
+        match c {
+            '"' | '\\' => return None,
+            c if c.is_control() => return None,
+            '.' | '^' => out.extend(['\\', c]),
+            c if !c.is_ascii() || c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-') => out.push(c),
+            c => out.extend(['[', c, ']']),
+        }
     }
-    Some(format!("^{}", s.replace('.', "\\.")))
+    Some(out)
 }
 
 fn path_rules(kind: &str, paths: &[PathBuf]) -> Result<String, String> {
@@ -257,6 +263,19 @@ mod tests {
         }
     }
 
+    /// ADR-093: a project may be anywhere. Each character stands for itself.
+    #[test]
+    fn a_pattern_begins_with_the_path_as_it_is() {
+        let re = |p: &str| regex_prefix(Path::new(p));
+        assert_eq!(re("/T/broker-1.x_y").as_deref(), Some(r"^/T/broker-1\.x_y"));
+        assert_eq!(re("/U/My Projects (2)/c++").as_deref(), Some("^/U/My[ ]Projects[ ][(]2[)]/c[+][+]"));
+        assert_eq!(re("/U/a^b[c]d|e*").as_deref(), Some(r"^/U/a\^b[[]c[]]d[|]e[*]"));
+        assert_eq!(re("/U/caf\u{e9}").as_deref(), Some("^/U/caf\u{e9}"));
+        for no in ["/U/a\"b", "/U/a\\b", "/U/a\nb"] {
+            assert_eq!(re(no), None, "{no:?}");
+        }
+    }
+
     /// ADR-085: a tenant's directory is closed, the workspace in it is
     /// open, and a secret inside the workspace is closed again.
     #[test]
@@ -342,16 +361,14 @@ mod tests {
         let mandatory = p.find("; mandatory deny-write").unwrap();
         let writable = p.find("; writable roots").unwrap();
         assert!(writable < deny && deny < own && own < mandatory, "{p}");
-        // A dot is escaped; anything a temp dir does not use is refused.
+        // A dot is escaped; what the literal cannot hold is refused.
         f.shared_scratch = vec!["/private/var/f.x/T/broker-".into()];
         assert!(
             generate(&SbplInputs { fs: &f, broker_port: 1, tty: None, tag: None, marker: None })
                 .unwrap()
                 .contains(r#"^/private/var/f\.x/T/broker-"#)
         );
-        f.shared_scratch = vec!["/private/var/f x/T/broker-".into()];
-        assert!(generate(&SbplInputs { fs: &f, broker_port: 1, tty: None, tag: None, marker: None }).is_err());
-        f.shared_scratch = vec!["/private/var/(x)/T/broker-".into()];
+        f.shared_scratch = vec!["/private/var/f\"x/T/broker-".into()];
         assert!(generate(&SbplInputs { fs: &f, broker_port: 1, tty: None, tag: None, marker: None }).is_err());
     }
 

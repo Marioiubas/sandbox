@@ -27,6 +27,19 @@ fn a_taken_name_does_not_keep_a_repository_in_place() {
     assert!(root.join("sub/.git.broker-quarantine-t/full").is_dir(), "what had the name is left alone");
 }
 
+/// ADR-093: `.GIT` is a repository to git where the file system does not
+/// tell the cases apart. One that was there before stays.
+#[test]
+fn a_repository_is_one_in_any_case() {
+    let (_d, root) = tree();
+    create_dir_all(root.join("mine/.GIT")).unwrap();
+    let s = Snapshot::take(&root);
+    create_dir_all(root.join("sub/.Git/hooks")).unwrap();
+    let q = s.quarantine("t", None);
+    assert_eq!((q.moved.len(), q.left), (1, vec![]));
+    assert!(!root.join("sub/.Git").exists() && root.join("mine/.GIT").is_dir());
+}
+
 #[test]
 fn closed_directories_do_not_hide_a_repository() {
     let (_d, root) = tree();
@@ -158,4 +171,102 @@ fn a_snapshot_survives_the_daemon() {
     let s: Snapshot = serde_json::from_slice(&serde_json::to_vec(&Snapshot::take(&root)).unwrap()).unwrap();
     create_dir_all(root.join("new/.git")).unwrap();
     assert_eq!(s.quarantine("t", None).moved, vec![root.join("new/.git")]);
+}
+
+/// A repository need have no `.git` (ADR-093): git takes a directory laid
+/// out like one for one, wherever it is, or says it is elsewhere.
+#[test]
+fn a_directory_laid_out_like_a_repository_is_one() {
+    let (_d, root) = tree();
+    let bare = |at: &str, parts: &[&str]| {
+        create_dir_all(root.join(at)).unwrap();
+        write(root.join(at).join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        parts.iter().for_each(|p| create_dir_all(root.join(at).join(p)).unwrap());
+    };
+    bare("mine.git", &["objects", "refs"]);
+    let s = Snapshot::take(&root);
+    assert_eq!(s.found, vec![root.join("mine.git/HEAD")]);
+    bare("", &["objects", "refs"]);
+    bare("a/vendor", &["objects", "refs"]);
+    bare("b", &[]);
+    write(root.join("b/commondir"), "../elsewhere").unwrap();
+    bare("notes", &["objects"]);
+    let mut q = s.quarantine("t", None);
+    q.moved.sort();
+    assert_eq!((q.moved, q.left), (vec![root.join("HEAD"), root.join("a/vendor/HEAD"), root.join("b/HEAD")], vec![]));
+    assert!(root.join("a/vendor/HEAD.broker-quarantine-t").is_file(), "never deleted");
+    assert!(root.join("mine.git/HEAD").is_file() && root.join("notes/HEAD").is_file());
+    // What was set aside is not looked into, and is not found again.
+    bare("c/.git", &["objects", "refs"]);
+    assert_eq!(s.quarantine("t", None).moved, vec![root.join("c/.git")]);
+    assert!(root.join("c/.git.broker-quarantine-t/HEAD").is_file());
+}
+
+/// Its owner can lock an entry on macOS, and a session is that (ADR-093).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_locked_directory_does_not_keep_a_repository_in_place() {
+    let run = |cmd: &str, args: &[&str], p: &Path| {
+        let o = std::process::Command::new(cmd).args(args).arg(p).output().unwrap();
+        assert!(o.status.success(), "{cmd} {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let all = "everyone deny list,search,add_file,add_subdirectory,delete_child,delete,readattr,writeattr,\
+               readextattr,writeextattr,readsecurity,writesecurity,chown";
+    for (what, on, args, put_back) in [
+        ("immutable", "", vec!["chflags", "uchg"], true),
+        ("append-only", "", vec!["chflags", "uappnd"], true),
+        ("nothing may go", "", vec!["chmod", "+a", "everyone deny delete_child,add_file,add_subdirectory"], true),
+        ("not to be listed", "", vec!["chmod", "+a", "everyone deny list"], true),
+        ("not to be entered", "", vec!["chmod", "+a", "everyone deny search"], true),
+        ("a list that hides itself", "", vec!["chmod", "+a", all], false),
+        ("the entry itself", ".git", vec!["chflags", "uchg"], true),
+        ("the entry's own list", ".git", vec!["chmod", "+a", "everyone deny delete"], true),
+    ] {
+        let (_d, root) = tree();
+        let s = Snapshot::take(&root);
+        let dir = root.join("vendor");
+        create_dir_all(dir.join(".git/hooks")).unwrap();
+        run(args[0], &args[1..], &dir.join(on));
+        let q = s.quarantine("t", None);
+        let at = if on.is_empty() { dir.clone() } else { dir.join(".git.broker-quarantine-t") };
+        let shown = run("/bin/ls", &["-lOde"], &at);
+        run("chflags", &["nouchg,nouappnd"], &at);
+        run("chmod", &["-N"], &at);
+        assert_eq!((q.moved, q.left), (vec![dir.join(".git")], vec![]), "{what}");
+        assert!(!dir.join(".git").exists() && dir.join(".git.broker-quarantine-t").exists(), "{what}");
+        let locked = ["uchg", "uappnd", " deny "].iter().any(|l| shown.contains(l));
+        assert_eq!(locked, put_back, "{what}: as it was: {shown}");
+    }
+}
+
+/// A session can give what it made any date of birth on macOS (ADR-093).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_date_that_was_set_does_not_make_it_the_users() {
+    let (_d, root) = tree();
+    let s = Snapshot::take(&root);
+    let g = root.join("vendor/.git");
+    create_dir_all(&g).unwrap();
+    let born = |secs: i64| {
+        let mut l = libc::attrlist {
+            bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+            reserved: 0,
+            commonattr: libc::ATTR_CMN_CRTIME,
+            volattr: 0,
+            dirattr: 0,
+            fileattr: 0,
+            forkattr: 0,
+        };
+        let mut t = libc::timespec { tv_sec: secs, tv_nsec: 0 };
+        let p = std::ffi::CString::new(g.as_os_str().as_bytes()).unwrap();
+        // SAFETY: both are only read, and as long as said.
+        let r = unsafe {
+            libc::setattrlist(p.as_ptr(), (&raw mut l).cast(), (&raw mut t).cast(), size_of::<libc::timespec>(), 0)
+        };
+        assert_eq!(r, 0, "{}", std::io::Error::last_os_error());
+    };
+    born(1_900_000_000);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(s.quarantine("t", Some(SystemTime::now())).moved, vec![g]);
 }

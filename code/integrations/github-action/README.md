@@ -28,9 +28,10 @@ issuer = "https://token.actions.githubusercontent.com"
 audience = "broker"
 ```
 
-The action removes the token `actions/checkout` persists in `.git/config`
-before the agent starts, requests the runner's OIDC token for the audience,
-and passes it to `broker run`. The daemon verifies the token against
+The action removes the token or SSH key that `actions/checkout` leaves for
+later steps, from every repository in the workspace, before the agent starts;
+if a login is still there, the step fails. It then requests the runner's
+OIDC token for the audience, and passes it to `broker run`. The daemon verifies the token against
 GitHub's published keys and records the claims; the token is never given
 to the agent or forwarded anywhere. A token that does not verify stops the
 job. The broker can bound what an injected agent does with the authority it

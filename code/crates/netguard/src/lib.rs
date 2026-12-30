@@ -4,6 +4,7 @@
 //!   `CanonicalPath` can only be built here.
 //! - [`resolver`]: broker-owned DNS; the only caller of the system resolver.
 //! - [`ingress`]: CONNECT and SOCKS5 handshakes on the per-session channel.
+//! - [`names`]: header and parameter names as servers read them (I6).
 //! - [`splice`]: the L4 relay.
 //!
 //! Enforcement never depends on proxy environment variables: the sandbox has
@@ -11,6 +12,7 @@
 
 pub mod canon;
 pub mod ingress;
+pub mod names;
 pub mod resolver;
 pub mod splice;
 

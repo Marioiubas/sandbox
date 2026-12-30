@@ -13,10 +13,12 @@ const BUSY: &str = "while [ ! -e over ] && [ -e ../ws ]; do sleep 0.1; done";
 const UNTIL_GO: &str = "while [ ! -e go ]; do sleep 0.02; done";
 
 /// Says which process it started, and may lock the audit log right then.
+/// It starts nothing before `not_before`, by the wall clock.
 #[derive(Default)]
 struct Watched {
     pids: Mutex<Vec<u32>>,
     locks: Option<(PathBuf, Duration)>,
+    not_before: Mutex<f64>,
 }
 
 /// Nobody else writes to the log at `db` until `held` has passed.
@@ -45,6 +47,8 @@ impl launcher::SandboxBackend for Watched {
         Ok(Default::default())
     }
     fn launch(&self, spec: launcher::SandboxSpec) -> anyhow::Result<launcher::SandboxHandle> {
+        let wait = *self.not_before.lock().unwrap() - wall();
+        std::thread::sleep(Duration::from_secs_f64(wait.max(0.0)));
         let h = Unconfined.launch(spec)?;
         self.pids.lock().unwrap().push(h.pid);
         if let Some((db, held)) = &self.locks {
@@ -338,15 +342,18 @@ async fn a_lease_ends_on_time_while_operators_wait_for_the_log() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lease_ends_on_time_while_the_attempts_own_row_waits_for_the_log() {
     // The log is locked for 4.5 s from the launch, and only a lease that ends
-    // in that time shows anything: how long a start takes is not known.
-    for secs in 3..=20 {
+    // in that time shows anything. How long a start takes is not known, and
+    // differs from one to the next: the launch waits for the right moment.
+    for secs in [5, 10, 20, 40] {
         let t = Timed::new(Some(Duration::from_millis(4500)));
         let at = crate::clock::now() + secs;
+        *t.backend.not_before.lock().unwrap() = at as f64 - 2.5;
         let started = t.try_start("a1", BUSY, leased(at));
         let left = at as f64 - wall();
         if let Ok((_c, pid)) = started
-            && (0.5..3.5).contains(&left)
+            && left >= 0.5
         {
+            assert!(left < 3.5, "the log would be free by then: {left:.2} s");
             on_time("the lease", at as f64, pid);
             std::thread::sleep(Duration::from_secs(3)); // the log is free again
             return;

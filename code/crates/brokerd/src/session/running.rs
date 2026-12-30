@@ -181,10 +181,13 @@ impl Running {
         self.end(daemon, exited, None);
     }
 
-    /// The same, with `why` the broker ended it on its row.
-    pub fn end(mut self, daemon: &Daemon, exited: &Exited, why: Option<&'static str>) {
+    /// The same, with `why` the broker ended it on its row. Returns what the
+    /// user has to know of what it left in the workspace.
+    pub fn end(mut self, daemon: &Daemon, exited: &Exited, why: Option<&'static str>) -> Vec<String> {
         self.finish(daemon, exited, || ((), why.map(|w| ("ended", w.into()))));
+        let notes = std::mem::take(&mut self.notes);
         self.let_go();
+        notes
     }
 
     /// Kill everything left in the session, remove its directories, and
@@ -222,6 +225,7 @@ impl Running {
             .detail("exit_signal", exited.signal.map(i64::from))
             .detail("stats", self.stats.snapshot());
         let ev = crate::workspace::note(ev, &git);
+        self.notes = crate::workspace::said(&git, 5);
         let (held, d) = how();
         let ev = match d {
             Some((k, v)) => ev.detail(k, v),
@@ -373,6 +377,7 @@ mod review_tests {
             attribution: AuditEvent::new(EventKind::SessionStart).session(&id),
             collector: None,
             repositories: launcher::fs_compile::Snapshot::take(&root.join("repo")),
+            notes: vec![],
             _launch_thread: Default::default(),
             effective: None,
             executable: None,

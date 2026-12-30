@@ -13,7 +13,7 @@ use crate::sentinel::{SentinelCheck, Sentinels};
 use audit::Reason;
 use base64::Engine;
 use http::HeaderMap;
-use netguard::CanonicalHost;
+use netguard::{CanonicalHost, names};
 
 /// Request headers that carry credentials (lower case).
 pub const CREDENTIAL_HEADERS: &[&str] = &[
@@ -50,27 +50,17 @@ pub const CREDENTIAL_PARAMS: &[&str] = &[
     "signature",
 ];
 
-/// A header name as servers commonly read it: lower case, `_` as `-`
-/// (CGI and WSGI servers fold `-` into `_`, so `x_api_key` reaches them as
-/// the `x-api-key` header).
-pub fn norm_header(name: &str) -> String {
-    name.to_ascii_lowercase().replace('_', "-")
-}
-
-/// A decoded, lower-case query parameter name as PHP reads it: `.`, space
-/// and `[` become `_` (so `api.key` reaches PHP as `api_key`).
-fn norm_param(k: &str) -> String {
-    k.chars().map(|c| if matches!(c, '.' | ' ' | '[') { '_' } else { c }).collect()
-}
-
-fn credential_param(k: &str) -> bool {
-    CREDENTIAL_PARAMS.contains(&k) || CREDENTIAL_PARAMS.contains(&norm_param(k).as_str())
+/// Whether a server may read the parameter spelled `raw` as one that carries
+/// a credential.
+fn credential_param(raw: &str) -> bool {
+    let n = names::param(raw);
+    CREDENTIAL_PARAMS.iter().any(|c| n.is(c))
 }
 
 /// The credential header a name stands for, if any: a listed one or one a
 /// credential of this session is declared with.
 fn credential_header(name: &str, declared: &[String]) -> Option<String> {
-    let n = norm_header(name);
+    let n = names::header(name);
     (CREDENTIAL_HEADERS.contains(&n.as_str()) || declared.contains(&n)).then_some(n)
 }
 
@@ -199,10 +189,10 @@ pub fn inspect(
         // Some servers split at `;` too (ADR-092).
         for pair in q.split(['&', ';']) {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            let k = percent_decode(k).map(|k| String::from_utf8_lossy(&k).to_ascii_lowercase()).unwrap_or_default();
-            if !credential_param(&k) || v.is_empty() {
+            if !credential_param(k) || v.is_empty() {
                 continue;
             }
+            let k = names::param(k).plain;
             let v = percent_decode(v)
                 .ok_or_else(|| Rejected { reason: Reason::ForeignCredential, location: format!("?{k}") })?;
             verdict(&v, &format!("?{k}"), sentinels, dest, &mut uses)?;
@@ -231,8 +221,7 @@ pub fn strip_query(q: &str) -> Option<String> {
         let end = rest.find(['&', ';']);
         let pair = &rest[..end.unwrap_or(rest.len())];
         let k = pair.split_once('=').map(|(k, _)| k).unwrap_or(pair);
-        let k = percent_decode(k).map(|k| String::from_utf8_lossy(&k).to_ascii_lowercase()).unwrap_or_default();
-        if !credential_param(&k) {
+        if !credential_param(k) {
             match (&mut out, sep) {
                 (Some(o), Some(c)) => {
                     o.push(c);
@@ -253,7 +242,7 @@ pub fn strip_query(q: &str) -> Option<String> {
 pub fn strip_declared(headers: &mut HeaderMap, sentinels: &Sentinels) {
     for name in sentinels.declared_headers() {
         let names: Vec<http::HeaderName> =
-            headers.keys().filter(|n| norm_header(n.as_str()) == name).cloned().collect();
+            headers.keys().filter(|n| names::header(n.as_str()) == name).cloned().collect();
         for n in names {
             headers.remove(n);
         }
@@ -363,6 +352,30 @@ mod tests {
         assert!(inspect(&HeaderMap::new(), Some(&format!("key={v}")), &s, &api, None).is_ok());
         assert_eq!(strip(&mut HeaderMap::new(), Some(&format!("a=1&key={v}&b=2"))).as_deref(), Some("a=1&b=2"));
         assert_eq!(strip(&mut HeaderMap::new(), Some("token=x")), None);
+    }
+
+    /// ADR-093: every spelling that some server reads as the parameter.
+    #[test]
+    fn no_spelling_of_a_parameter_carries_a_credential_past() {
+        let (s, _, api) = setup();
+        for q in [
+            "api_key%00%zz=x",
+            "api_key%00y=x",
+            "%20api_key=x",
+            "+api_key=x",
+            "api.key=x",
+            "api%20key=x",
+            "api_key[]=x",
+            "[api_key]=x",
+            "%5Baccess.token%5D=x",
+        ] {
+            let r = inspect(&HeaderMap::new(), Some(q), &s, &api, None);
+            assert_eq!(r.map(|_| ()).map_err(|e| e.reason), Err(Reason::ForeignCredential), "{q}");
+            assert_eq!(strip_query(q), None, "{q}");
+        }
+        for q in ["q=api_key", "monkey=x", "keyboard=x"] {
+            assert!(inspect(&HeaderMap::new(), Some(q), &s, &api, None).is_ok(), "{q}");
+        }
     }
 
     /// ADR-092: a server may take `;` for `&`.

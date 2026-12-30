@@ -35,12 +35,9 @@ runs:
       run: |
         set -euo pipefail
         command -v broker >/dev/null || { echo "::error::broker is not on PATH"; exit 1; }
-        # actions/checkout persists the job token in .git/config, which the
-        # agent could read; the broker brokers git credentials itself.
-        if git rev-parse --git-dir >/dev/null 2>&1; then
-          git config --local --name-only --get-regexp '^http\..*\.extraheader$' 2>/dev/null |
-            while read -r k; do git config --local --unset-all "$k"; done
-        fi
+        dirs=("$PWD")
+        if [ -n "${GITHUB_WORKSPACE:-}" ]; then dirs+=("$GITHUB_WORKSPACE"); fi
+        "$GITHUB_ACTION_PATH/clean.sh" "${dirs[@]}"
         tok=""
         if [ "$BROKER_ACTION_IDENTITY" = "true" ]; then
           if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then

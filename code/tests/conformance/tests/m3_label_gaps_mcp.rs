@@ -367,3 +367,36 @@ fn an_mcp_write_can_be_approved_once_on_the_host() {
     f.h.assert_attributed();
     f.h.verify_audit().unwrap();
 }
+
+/// ADR-093: what the server's session asks for can be approved, too. Before,
+/// `broker approve` said that the policy had changed, whoever asked.
+#[test]
+fn a_write_of_the_server_itself_can_be_approved() {
+    let f = setup_with("[]");
+    f.approve();
+    let dir = f.h.repo.path();
+    std::fs::write(dir.join("a.jsonl"), frames(&["read_issue", "post_comment"])).unwrap();
+    let again = frames(&["read_issue", "post_comment"]).lines().last().unwrap().replace("\"id\":11", "\"id\":12");
+    std::fs::write(dir.join("b.jsonl"), format!("{again}\n")).unwrap();
+    let wait = |cond: &str| format!("i=0; while ! {cond} && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; ");
+    let script = format!(
+        "{}( cat a.jsonl; {}cat b.jsonl; {}) | {} mcp connect gh > replies.jsonl; cat replies.jsonl",
+        f.curl("GET", "/repos/acme/public/issues"),
+        wait("[ -f approved ]"),
+        wait("grep -q '\"id\":12' replies.jsonl"),
+        f.h.bins.broker.display(),
+    );
+    let child = f.h.spawn_sh(&script);
+    let asked = conformance::m1::wait_for(std::time::Duration::from_secs(60), || {
+        f.h.events().into_iter().find(|e| e.kind == EventKind::ApprovalRequested)
+    })
+    .expect("the server's comment is held");
+    let id = asked.detail["approval"].as_str().unwrap();
+    let r = f.h.broker(&["approve", id, "--yes"]);
+    std::fs::write(dir.join("approved"), b"").unwrap();
+    assert_eq!(r.code, 0, "{r:?}");
+    let out = child.wait_with_output().unwrap();
+    let comments = f.api.seen().iter().filter(|s| s.method == "POST" && s.path.ends_with("/comments")).count();
+    assert_eq!(comments, 1, "once, after the approval: {}", String::from_utf8_lossy(&out.stdout));
+    f.h.verify_audit().unwrap();
+}

@@ -3,13 +3,14 @@
 //! symlink, so a name swapped for a link meanwhile leads nowhere: neither a
 //! permission nor a name outside the tree is ever changed.
 
+use super::locks::{self, Entry, Locks};
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io::{Error, Result};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::ptr::NonNull;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 const DIR_FLAGS: i32 = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
 /// Open an entry of any kind for its dates only.
@@ -23,6 +24,8 @@ pub(super) struct Dir {
     list: NonNull<libc::DIR>,
     /// The mode it had, to be put back.
     mode: Option<libc::mode_t>,
+    /// The flags and the access list it had, likewise.
+    locks: Option<Locks>,
 }
 
 fn c(name: &OsStr) -> Result<CString> {
@@ -68,16 +71,19 @@ impl Dir {
     /// Whoever made it so that its owner cannot read it does not keep us out.
     fn open(at: RawFd, name: &OsStr) -> Result<Self> {
         let n = c(name)?;
-        let mut had = None;
+        let (mut had, mut locks) = (None, None);
         let fd = match open_at(at, &n, DIR_FLAGS) {
             Err(e) if e.raw_os_error() == Some(libc::EACCES) => {
+                locks = locks::undo(Entry::In(at, &n));
                 let st = stat_at(at, &n)?;
                 let wider = (st.st_mode & 0o7777) | 0o700;
-                if st.st_mode & libc::S_IFMT != libc::S_IFDIR || wider == st.st_mode & 0o7777 {
+                if st.st_mode & libc::S_IFMT != libc::S_IFDIR || (wider == st.st_mode & 0o7777 && locks.is_none()) {
                     return Err(e);
                 }
-                // SAFETY: a NUL-terminated name.
-                cvt(unsafe { libc::fchmodat(at, n.as_ptr(), wider, libc::AT_SYMLINK_NOFOLLOW) })?;
+                if wider != st.st_mode & 0o7777 {
+                    // SAFETY: a NUL-terminated name.
+                    cvt(unsafe { libc::fchmodat(at, n.as_ptr(), wider, libc::AT_SYMLINK_NOFOLLOW) })?;
+                }
                 had = Some(st);
                 open_at(at, &n, DIR_FLAGS)?
             }
@@ -85,13 +91,14 @@ impl Dir {
         };
         let st = stat_fd(fd.as_raw_fd())?;
         // The one that was opened up, and not another put in its place.
-        let mode = had.filter(|h| (h.st_dev, h.st_ino) == (st.st_dev, st.st_ino)).map(|h| h.st_mode & 0o7777);
+        let same = had.filter(|h| (h.st_dev, h.st_ino) == (st.st_dev, st.st_ino));
+        let (mode, locks) = (same.map(|h| h.st_mode & 0o7777), locks.filter(|_| same.is_some()));
         // SAFETY: the stream takes the descriptor over if it succeeds.
         let list = NonNull::new(unsafe { libc::fdopendir(fd.as_raw_fd()) }).ok_or_else(Error::last_os_error)?;
         let _ = fd.into_raw_fd();
-        let mut d = Dir { name: name.to_owned(), list, mode };
+        let mut d = Dir { name: name.to_owned(), list, mode, locks };
         // One may be able to list it and yet not to enter what is in it.
-        if st.st_mode & 0o100 == 0 {
+        if stat_at(d.fd(), c".").is_err() {
             d.open_up();
         }
         Ok(d)
@@ -109,11 +116,14 @@ impl Dir {
     /// Let its owner change it, until it is dropped. False if that would
     /// change nothing or may not be done.
     pub(super) fn open_up(&mut self) -> bool {
-        let Ok(st) = stat_fd(self.fd()) else { return false };
+        let undone = locks::undo(Entry::Open(self.fd()));
+        let locked = undone.is_some();
+        self.locks = self.locks.take().or(undone);
+        let Ok(st) = stat_fd(self.fd()) else { return locked };
         let mode = st.st_mode & 0o7777;
         // SAFETY: our own descriptor.
         if mode & 0o700 == 0o700 || unsafe { libc::fchmod(self.fd(), mode | 0o700) } < 0 {
-            return false;
+            return locked;
         }
         self.mode.get_or_insert(mode);
         true
@@ -149,16 +159,33 @@ impl Dir {
         !c(name).and_then(|n| stat_at(self.fd(), &n)).is_err_and(|e| e.raw_os_error() == Some(libc::ENOENT))
     }
 
-    /// When `name` was made, where the file system knows.
-    pub(super) fn born(&self, name: &OsStr) -> Option<SystemTime> {
+    /// When `name` was made, where the file system knows, and when it was
+    /// last changed. Its owner can set the first to any time on macOS; the
+    /// second is the kernel's own.
+    pub(super) fn dates(&self, name: &OsStr) -> Option<(SystemTime, SystemTime)> {
+        use std::os::unix::fs::MetadataExt;
         let fd = open_at(self.fd(), &c(name).ok()?, LOOK_FLAGS).ok()?;
-        std::fs::File::from(fd).metadata().ok()?.created().ok()
+        let m = std::fs::File::from(fd).metadata().ok()?;
+        let since = Duration::new(m.ctime().try_into().ok()?, m.ctime_nsec().try_into().ok()?);
+        Some((m.created().ok()?, SystemTime::UNIX_EPOCH + since))
     }
 
-    pub(super) fn rename(&self, from: &OsStr, to: &OsStr) -> Result<()> {
+    /// Give `from` another name here, whatever its owner put in the way.
+    pub(super) fn rename(&mut self, from: &OsStr, to: &OsStr) -> Result<()> {
         let (a, b) = (c(from)?, c(to)?);
         // SAFETY: two NUL-terminated names in the same directory.
-        cvt(unsafe { libc::renameat(self.fd(), a.as_ptr(), self.fd(), b.as_ptr()) }).map(|_| ())
+        let go = |d: &Self| cvt(unsafe { libc::renameat(d.fd(), a.as_ptr(), d.fd(), b.as_ptr()) }).map(|_| ());
+        let Err(e) = go(self) else { return Ok(()) };
+        let opened = self.open_up();
+        let its = locks::undo(Entry::In(self.fd(), &a));
+        if !opened && its.is_none() {
+            return Err(e);
+        }
+        let r = go(self);
+        if let Some(l) = its {
+            l.put_back(Entry::In(self.fd(), if r.is_ok() { &b } else { &a }));
+        }
+        r
     }
 }
 
@@ -168,6 +195,9 @@ impl Drop for Dir {
         unsafe {
             if let Some(m) = self.mode {
                 libc::fchmod(self.fd(), m);
+            }
+            if let Some(l) = &self.locks {
+                l.put_back(Entry::Open(self.fd()));
             }
             libc::closedir(self.list.as_ptr());
         }

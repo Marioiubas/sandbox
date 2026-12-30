@@ -137,11 +137,25 @@ class Repo:
                 out[m.group(1)] = line.strip()
         return out
 
+    def compiled_in(self, rev, code):
+        """The files outside `code` (a crate's src/ or a target) that it
+        includes in what is built: the default policies, the built-in
+        profiles, an example a target begins with."""
+        r = git("grep", "-E", r'include_(str|bytes)!\("', rev, "--", code, cwd=self.code, check=False)
+        out = set()
+        for line in r.stdout.splitlines():
+            src, _, text = line[len(rev) + 1:].partition(":")
+            for name in re.findall(r'include_(?:str|bytes)!\("([^"]+)"', text):
+                p = os.path.normpath(os.path.join(os.path.dirname(src), name))
+                if not p.startswith(f"{code}/"):
+                    out.add(p)
+        return sorted(out)
+
     def fingerprint(self, target, rev):
         """None if the target does not exist at `rev`. Parts: the target's
-        source, the fuzz crate's dependency lines, and every package the
+        source and the files it includes, the fuzz crate's dependency lines, and every package the
         target can reach in tests/fuzz/Cargo.lock: a workspace crate by its
-        src/ tree and Cargo.toml, any other by name, version, source and
+        src/ tree, Cargo.toml and the files it includes from elsewhere, any other by name, version, source and
         checksum. A crate named but absent from the lock is recorded as such."""
         key = (target, rev)
         if key in self._fp:
@@ -156,6 +170,8 @@ class Repo:
         by_ident = {n.replace("-", "_"): n for n in lock}
         todo = {"libfuzzer-sys"} | {by_ident[m] for m in re.findall(r"\b([a-z_][a-z0-9_]*)::", src) if m in by_ident}
         seen, parts = set(), [f"target {self.oid(rev, f'tests/fuzz/fuzz_targets/{target}.rs')}"]
+        parts += [f"target {p} {self.oid(rev, p)}"
+                  for p in self.compiled_in(rev, f"tests/fuzz/fuzz_targets/{target}.rs")]
         while todo:
             ref = todo.pop()
             if ref in seen:
@@ -171,6 +187,7 @@ class Repo:
             parts += [f"{where} {lines[name]}" for where, lines in chosen.items() if name in lines]
             if "source" not in pkg and name in crates:
                 parts.append(f"{name} {self.oid(rev, crates[name] + '/src')} {self.oid(rev, crates[name] + '/Cargo.toml')}")
+                parts += [f"{name} {p} {self.oid(rev, p)}" for p in self.compiled_in(rev, f"{crates[name]}/src")]
             elif "source" not in pkg:
                 # Local code this script cannot find: only the same code/ matches.
                 parts.append(f"unresolved {name} at {self.oid(rev, '')}")
@@ -266,7 +283,7 @@ def fetch(args):
     print(f"{added} records added, {len(have)} in {args.ledger}")
 
 
-def task_records(fetched, bundle):
+def task_records(fetched, bundle, aside=False):
     """(ledger records, records of other binaries) from a campaign's tasks."""
     manifest, digest = campaign.load_bundle(bundle)
     if manifest["dirty"]:
@@ -277,7 +294,7 @@ def task_records(fetched, bundle):
         if r.get("bundle") != digest or t not in manifest["targets"] or r.get("binary_sha256") != manifest["targets"][t]:
             foreign += 1
             continue
-        bad = r.get("exit") != 0 or r.get("crashes", 0) > 0
+        bad = campaign.finding(r, aside)
         out.append({"run": f"{digest[:12]}-{r['task']}", "sha": manifest["commit"],
                     "date": time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(path))),
                     "target": t, "seconds": int(r["seconds"]), "exit": (r.get("exit") or 1) if bad else 0})
@@ -286,11 +303,15 @@ def task_records(fetched, bundle):
 
 def import_tasks(args):
     new, foreign = task_records(args.fetched, args.bundle)
+    # soak.py moves slices it does not count beside its results. Their hours
+    # stay out; what they found does not.
+    beside = campaign.set_aside(args.fetched)
+    found = [r for r in task_records(beside, args.bundle, aside=True)[0] if r["exit"] != 0]
+    new += found
     save(args.ledger, load(args.ledger) + new)
     print(f"{len(new)} records of this bundle, {sum(r['exit'] != 0 for r in new)} of them not clean; "
           f"{foreign} of other binaries left out; {len(load(args.ledger))} in {args.ledger}")
-    # soak.py moves slices it does not count beside its results.
-    aside = len(list(campaign.records(os.path.join(args.fetched, os.pardir, "rejected"))))
+    aside = len(list(campaign.records(beside))) - len(found)
     if aside:
         print(f"{aside} rejected slices beside {args.fetched} were not imported: say why in the evidence note")
 

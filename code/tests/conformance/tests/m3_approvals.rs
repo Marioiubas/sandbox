@@ -13,7 +13,8 @@ use std::time::Duration;
 const TOKEN: &str = "ghs_TEST-NOT-A-REAL-TOKEN-0000000000";
 /// The held write: the verb, the request and its body `{}` (ADR-092).
 const PR: &str = "+ github pr.create github.com/acme/public POST /repos/acme/public/pulls \
-                  body=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+                  body=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a \
+               headers=sha256:dadb54f2a084eda295a694c02703b1a7f9242e6265c6bb87614855fb89859f02";
 
 fn setup() -> (Harness, HttpsServer, tempfile::TempDir) {
     let ca_dir = tempfile::Builder::new().prefix("bkca.").tempdir_in("/tmp").unwrap();

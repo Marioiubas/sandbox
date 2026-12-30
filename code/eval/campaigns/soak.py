@@ -85,8 +85,8 @@ class Soak:
                 if r["target"] != t or r["bundle"] != self.digest:
                     continue
                 last = max(last, r["task"] // n)
+                bad |= campaign.finding(r, aside=sub == "rejected")
                 if sub == "out":
-                    bad |= r["exit"] != 0 or r["crashes"] > 0
                     clean += r["seconds"]
         return clean, bad, last + 1
 

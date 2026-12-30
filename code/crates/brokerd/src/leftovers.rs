@@ -171,8 +171,8 @@ mod tests {
         assert_eq!(sweep_all(&d), Swept::default());
     }
 
-    /// ADR-092: on Linux a session can make a repository, and the daemon may
-    /// die before it renames it.
+    /// ADR-092: a session can make a repository, or on macOS move one in
+    /// (ADR-093), and the daemon may die before it renames it.
     #[test]
     fn a_start_sweep_renames_the_repositories_a_dead_daemons_session_made() {
         let (t, d) = dirs();
@@ -184,8 +184,7 @@ mod tests {
         std::fs::create_dir_all(work.join("new/.git/hooks")).unwrap();
         assert_eq!(sweep_all(&d).sessions, 1);
         assert!(work.join("old/.git").exists());
-        // macOS refuses the creation itself, so there it is the user's.
-        assert_eq!(work.join("new/.git").exists(), cfg!(target_os = "macos"));
+        assert!(!work.join("new/.git").exists());
     }
 
     #[test]

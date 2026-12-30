@@ -74,6 +74,7 @@ pub fn approved_manifest(dirs: &BrokerDirs, name: &str) -> Option<Manifest> {
 
 /// Approve exactly this manifest for this server name (the human's CLI).
 pub fn approve(dirs: &BrokerDirs, name: &str, m: &Manifest) -> anyhow::Result<()> {
+    let _alone = crate::state_file::alone(&approvals_file(dirs))?;
     let mut all: BTreeMap<String, String> =
         std::fs::read(approvals_file(dirs)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     all.insert(name.to_string(), m.sha256.clone());

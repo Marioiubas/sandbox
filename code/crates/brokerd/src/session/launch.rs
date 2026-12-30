@@ -25,6 +25,7 @@ impl Daemon {
         shadow: Option<(String, Result<EgressPolicy, String>)>,
         identity: Option<grant::oidc::Identity>,
         (labels_session, labels_attribution): (SessionId, Option<AuditEvent>),
+        policy_layers: serde_json::Value,
         terms: crate::enforcer::Terms,
     ) -> Result<Running, StartFailure> {
         // Filesystem policy.
@@ -256,7 +257,9 @@ impl Daemon {
             .detail(
                 "identity",
                 match &identity {
-                    Some(i) => serde_json::json!({ "issuer": i.issuer, "subject": i.subject, "claims": i.claims }),
+                    Some(i) => serde_json::json!({
+                        "issuer": i.issuer, "subject": i.subject, "claims": crate::identity::on_record(&i.claims),
+                    }),
                     None => serde_json::json!({ "issuer": "local", "subject": enduser }),
                 },
             )
@@ -265,6 +268,7 @@ impl Daemon {
             .detail("cwd", cwd.display().to_string())
             .detail("egress", egress_desc.as_str())
             .detail("grants", grants.clone())
+            .detail("policy_layers", policy_layers)
             .detail("writable", fs.writable.iter().map(|p| p.display().to_string()).collect::<Vec<_>>())
             .detail("layers", serde_json::to_value(&probe_layers).unwrap_or_default())
             .detail("credentials", l7.credentials.clone())
@@ -394,6 +398,7 @@ impl Daemon {
             attribution,
             collector: Some(collector),
             repositories,
+            notes: vec![],
             _launch_thread: launch_thread,
             effective: None,
             executable,

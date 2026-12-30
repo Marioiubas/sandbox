@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/sandbox, invariant/i5, invariant/i4, m
 status: built
 confidence: medium
 created: 2026-10-09
-updated: 2026-10-09
+updated: 2026-12-30
 summary: "On macOS a session may not create a `.git` anywhere in the per-user temp dir (`DARWIN_USER_TEMP_DIR`, writable to every session under ADR-016) outside its own roots there. Otherwise a later session the user starts in a scratch directory takes its task repository, and with it push rules, GitHub verbs and App token scope, from a file an earlier agent wrote. `repo_root` also ignores a `.git` another user owns."
 related: ["[[ADR-046 Git Redirection and Shared Agent State Are Not Writable]]", "[[ADR-016 macOS M0 Compatibility Exceptions]]", "[[I5 Config Outside Writable Mounts]]", "[[I4 Repo Policy Only Narrows]]", "[[Sandbox Launcher]]", "[[Seatbelt]]", "[[Broker CLI and Daemon]]", "[[Risk Register]]", "[[MOC Decisions]]"]
 sources: ["https://github.blog/2022-04-12-git-security-vulnerability-announced/"]
@@ -70,3 +70,4 @@ Strengthens I5 (no file a session writes configures a later session) and I4 (the
 ## Build log
 
 - 2026-10-09: built. Code: `code/crates/launcher/src/fs_compile.rs` (`scratch_git`), `code/crates/launcher/src/backends/seatbelt/sbpl.rs` (rule order), `code/crates/brokerd/src/session_util.rs` (`repo_root` ownership check). Tests as above.
+- 2026-12-30: named limit: on macOS a repository can still be moved into the shared temp directory inside another directory, and nothing is renamed there ([[ADR-093 What the Second Debugging Round Found]]).

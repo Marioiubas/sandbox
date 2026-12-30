@@ -128,13 +128,17 @@ fn run_check(a: CheckArgs) -> anyhow::Result<i32> {
         None => None,
     };
     let root = repo_root()?;
-    let env = CompileEnv {
-        repo_remote: brokerd::session_util::origin_remote(&root),
-        github_app_issuers: user.issuers.github_app.keys().cloned().collect(),
-        aws_sts_issuers: user.issuers.aws_sts.keys().cloned().collect(),
-        deny_public_sinks_after_untrusted_input: user.trifecta.deny_public_sinks_after_untrusted_input,
+    // Each policy with its own settings: what one of them no longer sets is
+    // a part of the change.
+    let remote = brokerd::session_util::origin_remote(&root);
+    let env_of = |p: &PolicyFile| CompileEnv {
+        repo_remote: remote.clone(),
+        github_app_issuers: p.issuers.github_app.keys().cloned().collect(),
+        aws_sts_issuers: p.issuers.aws_sts.keys().cloned().collect(),
+        deny_public_sinks_after_untrusted_input: p.trifecta.deny_public_sinks_after_untrusted_input,
         ..Default::default()
     };
+    let env = env_of(&user);
     let mut new = compile(profile.as_ref(), &user, &env)?;
     if a.repo {
         let files = repo_policy::read(&root)?;
@@ -143,7 +147,10 @@ fn run_check(a: CheckArgs) -> anyhow::Result<i32> {
         new = new.with_repo_layer(&entries, files.cedar.as_deref(), &env).map_err(|e| anyhow::anyhow!("{e}"))?;
     }
     let old = match &a.baseline {
-        Some(p) => Some(Bundle::from_egress(&compile(profile.as_ref(), &load(p)?, &env)?)),
+        Some(p) => {
+            let old = load(p)?;
+            Some(Bundle::from_egress(&compile(profile.as_ref(), &old, &env_of(&old))?))
+        }
         None => None,
     };
     let bundle = Bundle::from_egress(&new);

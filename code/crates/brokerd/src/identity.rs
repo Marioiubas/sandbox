@@ -13,6 +13,17 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// The claims as the session's row holds them. An issuer may put numbers in
+/// them that are not integers, which no row can hold (ADR-059): such a claim
+/// goes on record as its JSON text.
+pub(crate) fn on_record(claims: &serde_json::Map<String, serde_json::Value>) -> serde_json::Value {
+    let one = |v: &serde_json::Value| match audit::canonical::has_float(v) {
+        true => serde_json::json!({ "json": v.to_string() }),
+        false => v.clone(),
+    };
+    claims.iter().map(|(k, v)| (k.clone(), one(v))).collect::<serde_json::Map<_, _>>().into()
+}
+
 const TTL: Duration = Duration::from_secs(3600);
 const MAX_DOC: usize = 256 << 10;
 
@@ -114,4 +125,19 @@ pub async fn verify(
         }
     };
     r.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn any_claim_can_go_on_record() {
+        let claims = serde_json::json!({ "sub": "u", "n": 3, "score": 0.5, "deep": { "a": [1, 2.5] } });
+        let rec = super::on_record(claims.as_object().unwrap());
+        let said = serde_json::json!({
+            "sub": "u", "n": 3, "score": { "json": "0.5" }, "deep": { "json": "{\"a\":[1,2.5]}" }
+        });
+        assert_eq!(rec, said);
+        assert!(audit::canonical::canonical_json(&claims).is_err(), "control: as they come, no row holds them");
+        assert!(audit::canonical::canonical_json(&rec).is_ok());
+    }
 }

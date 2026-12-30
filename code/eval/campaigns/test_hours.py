@@ -117,6 +117,21 @@ class Hours(unittest.TestCase):
         self.assertEqual(self.fp("fetch", c2), self.fp("fetch", c2))
         self.assertNotEqual(self.fp("fetch", c2), self.fp("fetch", c3))
 
+    def test_a_file_compiled_in_from_outside_the_crate_is_part_of_the_fingerprint(self):
+        write(self.code, "crates/policy/src/cedar/mod.rs", 'const P: &str = include_str!("../../../../policies/a.cedar");\n')
+        write(self.code, "policies/a.cedar", "permit\n")
+        c2 = self.commit("a policy that is compiled in")
+        write(self.code, "policies/a.cedar", "forbid\n")
+        write(self.code, "policies/b.cedar", "nobody includes it\n")
+        c3 = self.commit("another policy")
+        self.assertNotEqual(self.fp("overlay", c2), self.fp("overlay", c3))
+        self.assertEqual(self.fp("canon", c2), self.fp("canon", c3), "canon does not depend on policy")
+        write(self.code, "tests/fuzz/fuzz_targets/canon.rs",
+              'use netguard::canon;\nconst P: &str = include_str!("../../../policies/a.cedar");\n')
+        c4 = self.commit("the target itself includes it")
+        write(self.code, "policies/a.cedar", "permit\n")
+        self.assertNotEqual(self.fp("canon", c4), self.fp("canon", self.commit("back")))
+
     def test_dev_dependencies_and_unrelated_files_do_not(self):
         write(self.code, "crates/audit/src/lib.rs", "// v2\n")
         write(self.code, "crates/policy/tests/t.rs", "// a test\n")
@@ -221,7 +236,7 @@ class Hours(unittest.TestCase):
         b = os.path.join(self.root, "bundle")
         write(b, "bin/canon", "binary")
         self.bin = hashlib.sha256(b"binary").hexdigest()
-        m = {"commit": sha, "dirty": dirty, "targets": {"canon": self.bin}}
+        m = {"commit": sha, "dirty": dirty, "host": "test", "targets": {"canon": self.bin}}
         self.digest = hashlib.sha256(campaign.canonical(m)).hexdigest()
         write(b, "manifest.json", json.dumps(m))
         write(b, "bundle-digest.txt", self.digest)
@@ -258,6 +273,15 @@ class Hours(unittest.TestCase):
         row = {t["target"]: t for t in hours.report(recs, hours.Repo(self.code), c2)["targets"]}["canon"]
         self.assertEqual((row["counted_s"], row["stale_s"]), (0, 26 * 3600))
 
+    def test_a_crash_in_a_slice_set_aside_fails_the_collection(self):
+        b = self.bundle(self.c1)
+        self.task("out", 0)
+        a = argparse.Namespace(fetched=os.path.join(self.root, "run/out"), bundle=b, out=None)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(hours.campaign.collect(a), 0)
+            self.task("rejected", 1, exit=77)
+            self.assertEqual(hours.campaign.collect(a), 1)
+
     def test_an_imported_crash_or_abnormal_end_is_not_clean(self):
         b, ledger = self.bundle(self.c1), os.path.join(self.root, "l.jsonl")
         self.task("out", 0, seconds=30 * 3600)
@@ -267,6 +291,20 @@ class Hours(unittest.TestCase):
         row = {t["target"]: t for t in hours.report(hours.load(ledger), hours.Repo(self.code), self.c1)["targets"]}["canon"]
         self.assertEqual(len(row["crashes"]), 2)
         self.assertFalse(row["meets_24h"])
+
+    def test_what_a_rejected_slice_found_is_imported_unless_somebody_explained_it(self):
+        b, ledger = self.bundle(self.c1), os.path.join(self.root, "l.jsonl")
+        self.task("out", 0, seconds=30 * 3600)
+        self.task("rejected", 1)
+        self.task("rejected", 2, exit=70, crashes=1, triage="the computer had no memory left; replays in 4 ms")
+        self.assertIn("2 rejected slices", self.take(b, ledger))
+        def row():
+            rows = hours.report(hours.load(ledger), hours.Repo(self.code), self.c1)["targets"]
+            return {t["target"]: t for t in rows}["canon"]
+        self.assertEqual((row()["crashes"], row()["meets_24h"]), ([], True))
+        self.task("rejected", 3, exit=77, crashes=1)
+        self.take(b, ledger)
+        self.assertEqual((len(row()["crashes"]), row()["counted_s"], row()["meets_24h"]), (1, 30 * 3600, False))
 
     def test_a_bundle_of_uncommitted_code_is_refused(self):
         b = self.bundle(self.c1, dirty=True)
