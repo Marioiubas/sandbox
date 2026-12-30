@@ -23,8 +23,9 @@ fn users_git_status(repo: &Path) {
 fn a_repository_moved_into_the_project_is_set_aside() {
     // As `.GIT` it is one too, where the file system does not tell them apart.
     // The system call that copies a directory in one step: `cp` makes each
-    // entry by itself, which the sandbox sees.
-    let clone = "perl -e 'exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)' \"$T/x\" vendor";
+    // entry by itself, which the sandbox sees. The system's perl: others may
+    // be built without system calls.
+    let clone = "/usr/bin/perl -e 'exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)' \"$T/x\" vendor";
     let mv = "mv \"$T/x\" vendor";
     // The owner of a directory can keep itself from changing it.
     let locked = "mv \"$T/x\" vendor; chflags uchg vendor";
@@ -135,4 +136,14 @@ fn a_project_with_an_unusual_path_can_be_worked_in() {
     let made = String::from_utf8_lossy(&out.stdout).contains("a repository");
     assert_eq!(made, !cfg!(target_os = "macos"), "macOS refuses it; on Linux it is set aside afterwards");
     assert!(!dir.join("sub/.git").exists());
+}
+
+/// A session whose first process stops has not ended: it goes on when it is
+/// continued, and what it exits with is the session's. macOS says of a
+/// stopped process that it is over.
+#[test]
+fn a_session_that_pauses_has_not_ended() {
+    let h = Harness::new("version = 1\n");
+    let r = h.sh("(sleep 1; kill -CONT $$) & kill -STOP $$; echo went on; exit 7");
+    assert!(r.code == 7 && r.stdout.contains("went on"), "{r:?}");
 }

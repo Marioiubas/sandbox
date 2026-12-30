@@ -1183,4 +1183,6 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Every start now records which layers applied** (`policy_layers`). That was the last open point of issue 2.
 - **A reproduction of mine was wrong at first:** the mark that was to show the escape had been left by the session itself. The control (the same test without the repair) showed it.
 - **Fuzzing evidence:** the nights of 2026-12-28 to 30 are in the ledger, 76 h each, no crash. A crash in a slice that was set aside no longer passes unseen, and files compiled in count for the fingerprint.
-- **Checked** on macOS 26.5.2: 83 test binaries, 908 passed, none failed, 2 left out as always. Three clippy builds, the Linux code linted and not run. 25 repairs taken back one at a time: each time the test for it failed. The formal gates need `cvc5`, which this Mac does not have: CI runs them.
+- **Checked** on macOS 26.5.2: 83 test binaries, 910 passed, none failed, 2 left out as always. Three clippy builds, the Linux code linted and not run. 26 repairs taken back one at a time: each time the test for it failed.
+- **CI failed at the first commit** (`43181dc`) and showed one more fault, on macOS: `brokerd` took a stopped process for one that had ended. A session whose first process paused was killed, and what the broker killed was recorded with the wrong signal. Repaired. Two of the new tests were at fault themselves, and one job could not install Rust.
+- **Not run here:** the formal gates. They need `cvc5`, which this Mac does not have: CI runs them.

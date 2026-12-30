@@ -95,7 +95,7 @@ fn a_baseline_is_read_with_its_own_settings() {
     let (code, text) = check(&h, &["--policy", &strict, "--baseline", &plain], &[]);
     assert_eq!(code, 0, "{text}");
     let grant = "[[egress]]\nhost = \"api.github.com\"\nid = \"gh\"\nprotocol = \"github\"\nverbs = [\"repo.read\"]\n\
-                 repos = [\"github.com/acme/web\"]\ncredential = { kind = \"github_app\", ref = \"x\", env = \"GH_TOKEN\" }\n";
+                 repos = [\"github.com/acme/web\"]\ncredential = { kind = \"github_app\", issuer = \"x\", permissions = { contents = \"read\" }, repos = [\"github.com/acme/web\"] }\n";
     let with_app = file("app.toml", &format!("{post}{grant}{app}"));
     let (code, text) = check(&h, &["--policy", &plain, "--baseline", &with_app], &[]);
     assert_eq!(code, 0, "{text}");

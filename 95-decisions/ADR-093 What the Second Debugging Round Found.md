@@ -61,6 +61,7 @@ The owner asked for another round of debugging before a candidate is frozen ([[A
 
 - **Every `session.start` says which layers applied:** `policy_layers` has the digest of the restriction overlay, of the repository's policy and of managed governance, or `none`. A restriction that was never delivered can now be seen in the log.
 - **What the broker killed did not fail by itself.** An attempt that ran while `brokerd` stopped is `error`/`broker_unavailable`, no longer `failed`. One whose caller was gone is `cancelled`.
+- **A stopped process has not ended** (macOS). `waitid` returns there for a stopped process too, though it is asked for exited ones only. `brokerd` took a session whose first process paused for one that had ended, and killed it. What the broker stops and then kills was recorded as killed by signal 17 instead of 9, so the rule above did not hold on macOS. It now waits for the end itself.
 - **A login with a claim like `0.5` can start sessions.** No row holds such a number, so it is kept as text.
 - **`broker events --after 0 --expect HASH`** compares the hash. It was passed over.
 - **`broker logout`** no longer says "not signed in" when the daemon gave an error.
@@ -129,6 +130,7 @@ The owner asked for another round of debugging before a candidate is frozen ([[A
 
 ## Build log
 
+- 2026-12-30: CI on GitHub failed at the first commit of this (`43181dc`), on all four systems. The Linux jobs said `cancelled` where an older test expected `failed`. That was right by this ADR, and showed that macOS said otherwise: the stopped process above. Two new tests were at fault themselves: one used a `perl` without system calls, the other a credential that does not parse, which nobody saw here because it needs `cvc5`. One job could not install Rust.
 - 2026-12-30: created. End to end in `code/tests/conformance/tests/m25_repairs.rs`, `m24_repairs.rs`, `m2_gates.rs`, `m3_label_gaps_mcp.rs`, `m5_composition.rs` and `m17_ending.rs`; units beside the code; `test_clean.py`, `test_soak.py`, `test_hours.py`.
 - 2026-12-30: a fourth AI agent reviewed the repairs. High: the lock and the repository without a `.git`. Medium: S3 writes that could not be approved, the uncounted copy of a body, `[api_key]`, the SSH key. The rest: dates, a closed pipe in `clean.sh` that passed for "nothing found", an include of the user's that it removed, the rule for links, a denied push without its path on record, and three in the fuzzing scripts. All repaired, each with a test but the path on record.
 - 2026-12-30: the first reproduction of the planted repository was wrong. Its mark had been left by the session itself, in the temp directory. The test now looks where only the user's git can write; without the repair the program runs in all three cases, with it in none.

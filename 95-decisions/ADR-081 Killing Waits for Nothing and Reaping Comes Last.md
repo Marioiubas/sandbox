@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/lifecycle, topic/fencing, topic/mcp]
 status: built
 confidence: medium
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-30
 summary: "The thread that ends sessions on time waited up to 2 s for each killed session's cgroup to be empty, so one slow kill made other leases end late. It now only sends signals; whoever tears a session down waits. A session's process is waited for as the very last step of its teardown, so no signal can reach a stranger that got its number. The same thread ends an MCP server 20 s after its attempt's normal end, whatever the server does."
 related: ["[[ADR-078 Ends Do Not Wait for Other Work]]", "[[ADR-080 What Is Left of an Attempt That Is Over]]", "[[ADR-082 Files Are Read Only While the Attempt Can Still Succeed]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[ADR-056 Aggregate Session Limits via Delegated cgroup v2]]", "[[ADR-071 Expiring Leases for Cross-Host Fencing]]", "[[ADR-074 Hard Isolation Prototypes for gVisor and Firecracker]]", "[[MCP Guard]]", "[[MOC Decisions]]"]
 sources: []
@@ -85,6 +85,7 @@ None is weakened. ADR-071's promise holds for sessions with aggregate limits too
 
 ## Build log
 
+- 2026-12-30: on macOS the wait for a session's process returned already when that was stopped. It now goes on until the process has ended ([[ADR-093 What the Second Debugging Round Found|ADR-093]]).
 - 2026-12-25: built in `brokerd` and `launcher`. macOS (arm64) only: 73 test binaries, 738 tests passed, 0 failed, 2 ignored. Library tests with the microVM feature, three clippy builds and fmt are clean. The Linux code was only type-checked (clippy for `x86_64-unknown-linux-gnu`, also with both prototype features).
 - Not run: anything on Linux, so no real cgroup, no `fsync` on a slow disk and no gVisor; KVM, cvc5, CI.
 - The first full run had two failures. One was the slow search on macOS (decision 2). The other was a message for a lapsed lease that differed from the existing one; the message was changed, not the test.

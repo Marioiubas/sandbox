@@ -14,7 +14,9 @@ async fn a_session_whose_client_left_during_the_start_ends_on_the_record() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(lab.rows(&[EventKind::SessionStart]).len(), 1, "it did start");
-    assert_eq!(lab.rows(&[EventKind::SessionStop])[0].detail["execution"]["state"], "failed");
+    // The broker killed it, for want of its caller: it did not fail (ADR-093).
+    let end = &lab.rows(&[EventKind::SessionStop])[0].detail["execution"];
+    assert_eq!((&end["state"], &end["failure"]["reason"]), (&json!("cancelled"), &json!("cancelled")), "{end}");
     assert_eq!(lab.server.daemon.busy_sessions(), 0);
 }
 
