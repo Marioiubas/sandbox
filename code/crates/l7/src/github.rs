@@ -94,7 +94,7 @@ pub struct Route {
 /// hash, not a maintainers' branch or tag. Judged after decoding, as the
 /// server decodes it.
 fn untrusted_revision(raw: &str) -> bool {
-    let v = crate::head::percent_decode(raw).to_ascii_lowercase();
+    let v = netguard::names::percent_decode(raw).to_ascii_lowercase();
     v.starts_with("refs/pull/")
         || v.starts_with("pull/")
         || ((7..=64).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -105,7 +105,8 @@ fn untrusted_revision(raw: &str) -> bool {
 fn ref_is_untrusted(query: Option<&str>) -> bool {
     query.into_iter().flat_map(|q| q.split(['&', ';'])).any(|kv| {
         let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
-        matches!(crate::head::percent_decode(k).to_ascii_lowercase().as_str(), "ref" | "sha") && untrusted_revision(v)
+        matches!(netguard::names::percent_decode(k).to_ascii_lowercase().as_str(), "ref" | "sha")
+            && untrusted_revision(v)
     })
 }
 

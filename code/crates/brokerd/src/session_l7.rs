@@ -81,6 +81,7 @@ pub fn setup(
         creds,
         channel_sentinel,
         max_body: MAX_INSPECTED_BODY,
+        held: Default::default(),
         visibility: Default::default(),
         nodes: Default::default(),
     });

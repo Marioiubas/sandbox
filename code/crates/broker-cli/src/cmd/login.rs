@@ -72,14 +72,27 @@ pub fn login(status: bool) -> i32 {
 
 pub fn logout() -> i32 {
     let Ok(dirs) = ctl::dirs() else { return EXIT_BROKER };
+    // The daemon holds a login in its memory only: without one there is none.
+    if ctl::connect(&dirs).is_none() {
+        println!("not signed in");
+        return 0;
+    }
     match ctl::call(&dirs, "login.logout", Value::Null) {
         Ok(r) if r.result.as_ref().and_then(|v| v["signed_out"].as_bool()) == Some(true) => {
             println!("signed out");
             0
         }
-        _ => {
+        Ok(r) if r.error.is_none() => {
             println!("not signed in");
             0
+        }
+        Ok(r) => {
+            eprintln!("broker: logout: {}", r.error.map(|e| e.message).unwrap_or_default());
+            1
+        }
+        Err(e) => {
+            eprintln!("broker: logout: {e:#}");
+            EXIT_BROKER
         }
     }
 }

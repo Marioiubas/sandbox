@@ -4,8 +4,7 @@ use crate::proto::{self, Request, StartParams, codes};
 use crate::session::Daemon;
 use serde_json::{Value, json};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, atomic::AtomicUsize, atomic::Ordering};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Interest};
 use tokio::net::{UnixListener, UnixStream};
@@ -405,12 +404,13 @@ impl Server {
         // is unbiased): the attempt is reported revoked, never `succeeded`
         // (ADR-063, ADR-076; the Chronos lifecycle model's L2). `session.stop`
         // is on record before the client hears of it.
-        let mut out = Vec::new();
+        let (mut out, mut notes) = (Vec::new(), Vec::new());
         #[cfg(test)]
         let _concluding = Counted::new(self.clone(), |s| &s.concluding);
         if let Some(r) = &exec_req {
             let mut end = crate::exec::Ending { session_id: id.clone(), started_at, ..Default::default() };
             (end.ended_by, end.revoked, end.stopped, end.lease_lapsed) = (ended_by, revoked, stopped, lapsed);
+            (end.stopping, end.deserted) = (self.daemon.stopping(), client_gone);
             let looks = crate::exec::Looks {
                 revoked: &revoked_now,
                 superseded: &superseded_now,
@@ -427,11 +427,11 @@ impl Server {
         } else {
             let why =
                 if me.by_fleet() { Some(Cause::Fleet.why()) } else { stopped.then_some(crate::revocation::STOPPED) };
-            running.end(&self.daemon, &exited, why);
+            notes = running.end(&self.daemon, &exited, why);
         }
         drop(supervised);
         if !client_gone {
-            out.extend(proto::to_line(&proto::notification("session.exited", &exited)));
+            out.extend(proto::to_line(&proto::notification("session.exited", &proto::Ended { exited, notes })));
             let _ = wr.write_all(&out).await;
         }
         Ok(())

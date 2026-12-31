@@ -1,7 +1,7 @@
 //! `broker run -- <command>`.
 
 use super::{EXIT_BROKER, ctl};
-use brokerd::proto::{self, Exited, Incoming, Request, StartParams, StartResult, codes};
+use brokerd::proto::{self, Ended, Incoming, Request, StartParams, StartResult, codes};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -109,11 +109,13 @@ fn run_inner(profile: Option<String>, command: Vec<OsString>, mode: Option<&str>
             let [(_, s_int), (_, s_term), (_, s_hup), (_, s_winch), (_, s_quit)] = &mut sigs;
             let forward = tokio::select! {
                 line = lines.next_line() => {
-                    match line? {
+                    // A connection that broke is lost like one that was closed.
+                    match line.unwrap_or(None) {
                         Some(l) => {
                             let msg: Incoming = serde_json::from_str(&l)?;
                             if msg.method.as_deref() == Some("session.exited") {
-                                let ex: Exited = serde_json::from_value(msg.params.unwrap_or_default())?;
+                                let Ended { exited: ex, notes } = serde_json::from_value(msg.params.unwrap_or_default())?;
+                                notes.iter().for_each(|n| eprintln!("broker: this session: {n}"));
                                 return Ok(match (ex.code, ex.signal) {
                                     (Some(c), _) => c,
                                     (None, Some(s)) => 128 + s,
@@ -135,7 +137,9 @@ fn run_inner(profile: Option<String>, command: Vec<OsString>, mode: Option<&str>
                 _ = s_quit.recv() => "QUIT",
             };
             let req = Request::new(None, "session.signal", serde_json::json!({"signal": forward}));
-            wr.write_all(&proto::to_line(&req)).await?;
+            // If the session has just ended this fails, and how it ended is
+            // still there to read.
+            let _ = wr.write_all(&proto::to_line(&req)).await;
         }
     })
 }

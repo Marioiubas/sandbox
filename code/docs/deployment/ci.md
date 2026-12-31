@@ -5,6 +5,13 @@ session is attributed to the workflow run: the runner's OIDC identity token
 names it. The agent never sees the job's secrets, the runner's tokens or the
 token `actions/checkout` stores in `.git/config`.
 
+Before it starts the agent, the action takes that token out of every git
+configuration in the workspace, submodules and nested checkouts included, and
+removes the credential file that newer versions of `actions/checkout` keep in
+`$RUNNER_TEMP`, or the private key if you gave it `ssh-key`. Later steps of the job that use git's stored login have to log
+in again. If a token is still there, or git would still send one from the
+user's or the system's configuration, the step fails and no agent starts.
+
 ## Job setup
 
 ```yaml
@@ -39,6 +46,27 @@ Credentials the agent needs come from the broker, not from the job's
 environment: reference CI secrets in `brokerd`'s environment with
 `env:NAME` (they reach the broker, not the agent), or mint them with
 `github_app` or `aws_sts` issuers.
+
+## Runners that reach GitHub through a local forwarder
+
+Since December 2026 some GitHub-hosted Linux runners resolve
+`api.github.com` to `127.0.0.2`, where a forwarder of the runner listens
+(actions/runner-images#15583). The broker refuses it there: an address that
+is not public has to be granted, and `broker why` shows `loopback_addr` and
+the address. Which runner a job gets is chance, so such a job fails now and
+then. Grant the class for that host, and only on such a runner:
+
+```toml
+[[egress]]
+host = "api.github.com"
+allow_addr_classes = ["loopback"]   # only where it resolves to 127.0.0.2
+```
+
+(`getent ahosts api.github.com` before the job's `broker run` tells; this
+repository's `real-mcp` job does so.) The upstream's certificate is still
+checked for `api.github.com`, by the broker where it terminates TLS and
+otherwise by the client, so another service of the runner cannot answer in
+its place.
 
 ## What the action does
 

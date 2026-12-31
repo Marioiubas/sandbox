@@ -128,6 +128,16 @@ pub struct Exited {
     pub signal: Option<i32>,
 }
 
+/// `session.exited`: how it ended, and what its user has to know of what it
+/// left behind.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Ended {
+    #[serde(flatten)]
+    pub exited: Exited,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
 /// Send one line plus file descriptors in a single `sendmsg`.
 pub fn send_with_fds(sock: &impl AsRawFd, line: &[u8], fds: &[RawFd]) -> std::io::Result<()> {
     use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};

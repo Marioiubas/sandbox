@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, evidence/unverified]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-26
+updated: 2026-12-30
 summary: "Every gap, source conflict and unverified claim from the report and research notes, each linked to the note that must carry the caveat."
 related: ["[[Landlock]]", "[[Filesystem Control and Rollback]]", "[[Audit Recorder and Event Schema]]", "[[EchoLeak M365 Copilot Exfiltration]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[Mythos Preview Evaluation Escape]]", "[[Broker Cedar Schema]]", "[[Tech Stack]]", "[[Netguard Ingress]]", "[[Measurement Gaps]]", "[[Macaroons and Biscuit]]", "[[July 2026 Artifactory Egress Incident]]", "[[ADR-041 Kernel Denials on the Audit Record]]"]
 sources: []
@@ -24,6 +24,8 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 ## Build-blocking technical unknowns
 
 - [x] ⚙ For the owner: should repositories inside a directory of `[filesystem] write` be protected like the workspace's own? Today the agent can change their hooks. Protecting them would break `~/.cargo/git` and plugin folders. → [[ADR-092 What the Debugging Review Found]] (2026-12-27) — 2026-12-27: the owner leaves it as it is; `policy-reference.md` says so beside the setting.
+- [ ] ⚙ Does the job against the real GitHub MCP server pass on a runner that reaches GitHub through a loopback forwarder? The repair follows from the logs; the job runs on pushes to `main` only. → [[ADR-093 What the Second Debugging Round Found]] (2026-12-30)
+- [x] ⚙ Where does `actions/checkout` keep the job's token since version 6? In `$RUNNER_TEMP/git-credentials-<uuid>.config`, which an `includeIf.gitdir:…path` in the repository's configuration names; an SSH key in `$RUNNER_TEMP/<uuid>`, named by `core.sshCommand`. Read in its source (`src/git-auth-helper.ts`, `main` on 2026-12-30, release v7.0.1) and not tried with the real action. → [[ADR-093 What the Second Debugging Round Found]] (2026-12-30)
 - [ ] ⚙ Landlock ABI 10 (UDP) and ABI 11 are documented on kernel.org but the UDP series was still at v5 in June 2026; assume neither is in a released stable kernel; probe the ABI at runtime. → [[Landlock]] (R, N01 Q3) — 2026-09-24: the runtime probe is built; measured ABI 6 on Linux 6.12 (Docker Desktop), ABI 4 on GitHub's Ubuntu 22.04 runner and ABI 7 on its Ubuntu 24.04 runner. ABI 10/11 still unverified; nothing depends on them ([[ADR-017 Landlock Filesystem Layer Required]]).
 - [ ] ⚙ Kernel version that enables unprivileged overlayfs inside a user namespace (believed ≥5.11, background knowledge) and APFS `clonefile` behaviour for the macOS clone mode. → [[Filesystem Control and Rollback]] (R, N01 Q6)
 - [ ] ⚙ Cedar `datetime`/`duration` availability across SDKs; the schema models time as epoch seconds until verified. The schema sketch has **not been compiled**. → [[Broker Cedar Schema]] (R, N03 Q5) — 2026-09-24 (M2): the Rust SDK `cedar-policy` 4.13.0 enables `datetime` by default (verified in its Cargo features); SymCC support and other SDKs remain unverified, so the schema keeps epoch seconds ([[ADR-022 Cedar Schema and Engine as Built]]).

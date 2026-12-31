@@ -32,10 +32,8 @@ use l7::filter::{BoxError, FilteredBody};
 use netguard::CanonicalHost;
 use policy::Admission;
 use policy::l7::Protocol;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
-use std::{collections::BTreeSet, convert::Infallible, net::IpAddr};
+use std::{collections::BTreeSet, convert::Infallible, net::IpAddr, sync::Arc, time::Duration};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsAcceptor;
@@ -43,10 +41,12 @@ use tokio_rustls::TlsAcceptor;
 mod approval;
 mod forward;
 mod github;
+mod held;
 mod respond;
 mod s3;
 
-use respond::{OutcomeBody, collect, decode_body};
+pub use held::Held;
+use respond::OutcomeBody;
 
 /// Largest request body the broker buffers for inspection (git pushes,
 /// body sentinel swap). Larger bodies are denied, not streamed unchecked.
@@ -64,6 +64,8 @@ pub struct L7Ctx {
     /// client repeats it inside the tunnel.
     pub channel_sentinel: Option<Vec<u8>>,
     pub max_body: usize,
+    /// What its requests hold in memory, all together.
+    pub held: Held,
     /// GitHub repository visibility learned this session (repo → visibility).
     pub visibility: std::sync::Mutex<std::collections::HashMap<String, policy::github::Visibility>>,
     /// GitHub GraphQL node IDs resolved this session (node → type, repo).
@@ -237,11 +239,11 @@ impl Conn {
         let mut buffered: Option<Bytes> = None;
         let limit = if graphql { l7::github::graphql::MAX_BODY } else { self.l7.max_body };
         let decoded = if plan.needs_body() {
-            let raw = match collect(body.take().expect("body"), limit).await {
+            let raw = match self.l7.held.collect(body.take().expect("body"), limit).await {
                 Ok(b) => b,
                 Err(r) => return self.deny(&rid, r, vec![], &[], None, None),
             };
-            let d = match decode_body(&parts.headers, &raw, limit) {
+            let d = match self.l7.held.decode(&parts.headers, &raw, limit) {
                 Ok(d) => d,
                 Err(r) => return self.deny(&rid, r, vec![], &[], None, None),
             };
@@ -252,7 +254,7 @@ impl Conn {
         };
         let (mut actions, push) = match l7::classify::actions(&plan, decoded.as_deref()) {
             Ok(a) => a,
-            Err(r) => return self.deny(&rid, r, vec![], &[], None, None),
+            Err(r) => return self.deny(&rid, r, vec![], &[format!("http {method} {}", path.path())], None, None),
         };
         drop(decoded);
 
@@ -429,17 +431,14 @@ impl Conn {
         let swap = issued.as_ref().filter(|(_, _, _, swap)| *swap);
         let req_body: ReqBody = match (buffered, swap) {
             (b, Some((i, _, _, _))) => {
-                let raw = match b {
-                    Some(b) => b,
-                    None => match collect(body.take().expect("body"), self.l7.max_body).await {
-                        Ok(b) => b,
-                        Err(r) => return self.not_sent(&rid, r, &verbs, &stopped),
-                    },
+                let swap = |raw: &Bytes| sentinels.swap_in_body(raw, &i.credential_id, i.secret().expose()).0;
+                let swapped = match self.l7.held.made_from(b, body.take(), self.l7.max_body, swap).await {
+                    Ok(b) => b,
+                    Err(r) => return self.not_sent(&rid, r, &verbs, &stopped),
                 };
-                let (swapped, _) = sentinels.swap_in_body(&raw, &i.credential_id, i.secret().expose());
                 parts.headers.insert(http::header::CONTENT_LENGTH, HeaderValue::from(swapped.len()));
                 parts.headers.remove(http::header::CONTENT_ENCODING);
-                Full::new(Bytes::from(swapped)).map_err(|n: Infallible| match n {}).boxed_unsync()
+                Full::new(swapped).map_err(|n: Infallible| match n {}).boxed_unsync()
             }
             (Some(b), None) => {
                 parts.headers.insert(http::header::CONTENT_LENGTH, HeaderValue::from(b.len()));

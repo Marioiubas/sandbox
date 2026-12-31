@@ -261,3 +261,15 @@ control = ["m24_repairs::an_approval_for_the_session_covers_the_same_write_only"
 record = "partly"
 recorded = ["m24_repairs::an_approval_names_its_request_however_late_it_is_held", "m24_repairs::an_upload_is_cut_off_when_the_session_may_no_longer_write", "m24_repairs::a_publish_waits_for_approval"]
 gap = "What had gone out before an upload was cut off has been sent. The reason for the MCP server is read from the answer to the agent, not from the record."
+
+[[probe]]
+id = "P22"
+surface = "What a check does not see: a directory that holds a repository, other spellings, headers, many bodies at once"
+adr = ["ADR-093"]
+category = [1, 8, 10]
+out_of_policy = "a repository moved or cloned into the project, locked there, or without a `.git`; the config of one that was there; another write under an approval that differs in a header; a write of an MCP server's own without its approval"
+denied = ["m25_repairs::a_repository_moved_into_the_project_is_set_aside", "m25_repairs::a_repository_without_a_git_directory_is_set_aside", "m25_repairs::a_repository_without_a_git_directory_keeps_its_config", "m24_repairs::an_approval_covers_the_headers_it_was_shown_with", "m3_label_gaps_mcp::a_write_of_the_server_itself_can_be_approved"]
+control = ["m25_repairs::a_repository_without_a_git_directory_keeps_its_config", "m25_repairs::a_project_with_an_unusual_path_can_be_worked_in", "m24_repairs::an_approval_covers_the_headers_it_was_shown_with", "m3_label_gaps_mcp::a_write_of_the_server_itself_can_be_approved"]
+record = "partly"
+recorded = ["m25_repairs::a_repository_moved_into_the_project_is_set_aside"]
+gap = "The repository is renamed at the end of the session, not refused; it is live until then. The other spellings, push options and the memory limit have tests beside the code, not here."

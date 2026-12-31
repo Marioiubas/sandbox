@@ -146,6 +146,8 @@ pub struct Running {
     /// The repository root and the repositories below it at launch: new
     /// ones are quarantined at teardown (ADR-046).
     repositories: launcher::fs_compile::Snapshot,
+    /// What its user has to know of what it left there, once it has ended.
+    notes: Vec<String>,
     /// Held until teardown has killed the session (dropped with `Running`).
     _launch_thread: running::LaunchThread,
     /// `broker exec`: the effective-policy identity admitted (ADR-055).
@@ -414,10 +416,16 @@ impl Daemon {
             identity,
             labels_session,
             labels_attribution,
-            restrictions_digest: _,
-            repository_policy: _,
-            governance_digest: _,
+            restrictions_digest,
+            repository_policy,
+            governance_digest,
         } = assembled;
+        // What applies beside the user's policy, on record also when it is
+        // nothing: a restriction that was never delivered is seen (ADR-093).
+        let [restrictions, repository, governance] = [restrictions_digest, repository_policy, governance_digest]
+            .map(|d| d.unwrap_or_else(|| execspec::NO_RESTRICTIONS.into()));
+        let layers =
+            serde_json::json!({"restrictions": restrictions, "repository": repository, "governance": governance});
 
         // Session directories.
         let session_dir = self.dirs.sessions_dir().join(id.as_str());
@@ -455,6 +463,7 @@ impl Daemon {
                 shadow,
                 identity,
                 (labels_session, labels_attribution),
+                layers,
                 terms,
             )
             .await;

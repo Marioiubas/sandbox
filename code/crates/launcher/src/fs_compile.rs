@@ -194,8 +194,8 @@ pub const ROOT_DENY_ENTRY: &[&str] = &[".git"];
 /// no `commondir`), an empty `config.worktree`; `None` means a directory.
 pub fn placeholder_file(p: &Path) -> Option<&'static str> {
     match p.file_name()?.to_str()? {
-        "commondir" if p.parent().is_some_and(|d| d.ends_with(".git")) => Some(".\n"),
-        "config.worktree" if p.parent().is_some_and(|d| d.ends_with(".git")) => Some(""),
+        "commondir" => Some(".\n"),
+        "config.worktree" => Some(""),
         _ => None,
     }
 }
@@ -368,6 +368,17 @@ pub fn compile(i: &FsInputs) -> Result<CompiledFsPolicy, FsError> {
     }
     // Nested repositories that exist now (Linux can protect only these).
     for g in nested_git(&repo) {
+        if g.file_name().is_some_and(|n| !n.eq_ignore_ascii_case(".git")) {
+            // One without a `.git`: its directory is the repository (ADR-093).
+            let gd = g.parent().unwrap_or(&repo);
+            for p in ["hooks", "config", "commondir", "config.worktree"].map(|n| gd.join(n)) {
+                if absent(&p) && !p.ends_with("config") {
+                    missing.insert(p.clone());
+                }
+                deny_write.insert(p);
+            }
+            continue;
+        }
         if let Some(gd) = gitdir_from_file(g.parent().unwrap_or(&repo), &g) {
             for n in ["hooks", "config", "commondir", "config.worktree"] {
                 deny_write.insert(gd.join(n));

@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 -I eval/campaigns/test_hours.py
           python3 -I eval/campaigns/test_soak.py
+          python3 -I integrations/github-action/test_clean.py
       - name: probe rows of the newer surfaces (ADR-090)
         # Every surface added since ADR-050 names a test that tries what is
         # out of policy and a control, and the tests exist.
@@ -311,6 +312,15 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           echo "BROKER_HOME=$RUNNER_TEMP/broker" >> "$GITHUB_ENV"
           sed "s|@BIN@|$RUNNER_TEMP/bin|" tests/e2e/mcp_github_real/broker.toml > "$RUNNER_TEMP/broker/config/broker.toml"
+          # Some hosted runners send api.github.com through a forwarder on
+          # 127.0.0.2 (docs/deployment/ci.md). The broker refuses a loopback
+          # address nobody granted; its TLS check of the name stays.
+          getent ahosts api.github.com
+          if getent ahosts api.github.com | grep -q '^127\.'; then
+            echo "::notice::api.github.com is a loopback forwarder on this runner: granted"
+            sed -i 's|^host = "api.github.com"$|&\nallow_addr_classes = ["loopback"]|' "$RUNNER_TEMP/broker/config/broker.toml"
+            grep -q '^allow_addr_classes' "$RUNNER_TEMP/broker/config/broker.toml"
+          fi
           umask 077
           printf '%s' "$TOKEN" > "$RUNNER_TEMP/broker/config/gh-mcp-token"
       - name: The real GitHub MCP server through the broker (M3 D3)

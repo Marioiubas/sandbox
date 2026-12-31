@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/lifecycle, topic/approvals, topic/mcp,
 status: built
 confidence: medium
 created: 2026-12-25
-updated: 2026-12-26
+updated: 2026-12-30
 summary: "Three places where the audit record and the broker still disagreed for a while. A revocation took effect only once its state file was replaced; it now does from its row on. An approval could be on record as granted for a session that was not ready yet, and was not granted; that is now asked before the row. An attempt refused after its process had started left its MCP server the 20 s of a normal end; it no longer does. A daemon that gave up on a session after 10 s now writes its stop row when the process goes after all."
 related: ["[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-076 The Audit Record Decides What Is Revoked]]", "[[ADR-078 Ends Do Not Wait for Other Work]]", "[[ADR-079 One Daemon per State Directory]]", "[[ADR-080 What Is Left of an Attempt That Is Over]]", "[[ADR-057 Delegated Capabilities and Bound Approvals]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[I2 Fail-Closed Launch]]", "[[MOC Decisions]]"]
 sources: []
@@ -113,3 +113,4 @@ In one existing test, what was there was changed: `revocation::tests::a_watch_ta
   - Passed at the first try 6 times in a row and 4 times in parallel, beside 8 fuzzers.
   - Deliberate break: with the early end taken out of `Guard::disarm` it fails, because the server worked on.
 - 2026-12-26: one more test for T20, proposed by the Chronos session. Its campaign had shown at `4ede5de` that the outputs of a revoked attempt were read on while the revocation's file was slow. That was repaired here together with the rest, and no test looked at it. It passes, and fails when a revocation, or a capability's, is told to running sessions only after its file. No code of the broker changed. An AI agent wrote it, and nobody has reviewed it.
+- 2026-12-30: an attempt that the stopping daemon killed is `error`/`broker_unavailable` instead of `failed`; the row and the caller still agree ([[ADR-093 What the Second Debugging Round Found]]).

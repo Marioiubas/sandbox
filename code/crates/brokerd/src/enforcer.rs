@@ -477,7 +477,12 @@ fn ended(pid: u32) -> Exited {
         };
         match r {
             0 if code == libc::CLD_EXITED => return Exited { code: Some(status), signal: None },
-            0 => return Exited { code: None, signal: Some(status) },
+            0 if [libc::CLD_KILLED, libc::CLD_DUMPED].contains(&code) => {
+                return Exited { code: None, signal: Some(status) };
+            }
+            // Stopped, which macOS says too, though not asked (ADR-093): it
+            // may go on, or is about to be killed.
+            0 => std::thread::sleep(Duration::from_millis(5)),
             _ if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted => return Exited::default(),
             _ => {}
         }

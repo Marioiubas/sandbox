@@ -50,11 +50,18 @@ fn write_canonical(v: &Value, out: &mut Vec<u8>) -> anyhow::Result<()> {
 }
 
 fn reject_floats(v: &Value) -> anyhow::Result<()> {
+    anyhow::ensure!(!has_float(v), "floats are not allowed in audit events");
+    Ok(())
+}
+
+/// Whether no event can hold `v` as it is: numbers that are not integers
+/// have no canonical form. Somebody else's JSON goes on record as text then.
+pub fn has_float(v: &Value) -> bool {
     match v {
-        Value::Number(n) if n.is_f64() => anyhow::bail!("floats are not allowed in audit events"),
-        Value::Array(a) => a.iter().try_for_each(reject_floats),
-        Value::Object(o) => o.values().try_for_each(reject_floats),
-        _ => Ok(()),
+        Value::Number(n) => n.is_f64(),
+        Value::Array(a) => a.iter().any(has_float),
+        Value::Object(o) => o.values().any(has_float),
+        _ => false,
     }
 }
 

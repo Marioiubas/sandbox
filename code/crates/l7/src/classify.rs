@@ -26,6 +26,8 @@ pub enum Plan {
     S3(Action, Result<crate::s3::Route, Reason>),
     /// A write to a package registry.
     Publish(Action),
+    /// A git request that names no repository a rule could name.
+    Misplaced(Action),
 }
 
 impl Plan {
@@ -50,6 +52,9 @@ pub fn plan(
         return Plan::Git(r);
     }
     let http = Action::Http { method: method.to_string(), path: path.to_string() };
+    if protocols.contains(&Protocol::Git) && git::misplaced(method, path) {
+        return Plan::Misplaced(http);
+    }
     if protocols.contains(&Protocol::GitHub) {
         if let Some(g) = crate::github::graphql_endpoint(host, method, path, query) {
             return Plan::GitHubGraphql(http, g);
@@ -69,6 +74,7 @@ pub fn plan(
 pub fn actions(plan: &Plan, body: Option<&[u8]>) -> Result<(Vec<Action>, Option<git::PushInfo>), Reason> {
     match plan {
         Plan::Http(a) => Ok((vec![a.clone()], None)),
+        Plan::Misplaced(_) => Err(Reason::GitParseError),
         Plan::Publish(a) => match a {
             Action::Http { method, path } => {
                 let publish = Action::Publish { method: method.clone(), path: path.clone() };

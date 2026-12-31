@@ -136,6 +136,7 @@ pub fn approve(dirs: &BrokerDirs, repo_root: &Path) -> anyhow::Result<Option<Str
     if let Some(t) = files.toml.as_deref() {
         parse_toml(t)?;
     }
+    let _alone = crate::state_file::alone(&approvals_file(dirs))?;
     let mut a = load_approvals(dirs);
     a.insert(key(repo_root), sha256.clone());
     let tmp = approvals_file(dirs).with_extension("json.tmp");
@@ -172,6 +173,27 @@ mod tests {
         assert!(matches!(status(&dirs, repo.path()).unwrap(), Status::Unapproved { .. }));
         std::fs::write(repo.path().join(TOML_FILE), format!("{toml}\n")).unwrap();
         assert!(matches!(status(&dirs, repo.path()).unwrap(), Status::Unapproved { .. }));
+    }
+
+    /// ADR-093: two of them at once, and neither is lost.
+    #[test]
+    fn approvals_given_at_the_same_time_are_all_kept() {
+        let home = tempfile::tempdir().unwrap();
+        let dirs = BrokerDirs::rooted(home.path());
+        dirs.ensure().unwrap();
+        let repos: Vec<_> = (0..12).map(|_| tempfile::tempdir().unwrap()).collect();
+        for r in &repos {
+            std::fs::create_dir_all(r.path().join(".broker")).unwrap();
+            std::fs::write(r.path().join(TOML_FILE), "version = 1\n").unwrap();
+        }
+        std::thread::scope(|s| {
+            for r in &repos {
+                s.spawn(|| approve(&dirs, r.path()).unwrap());
+            }
+        });
+        for r in &repos {
+            assert!(matches!(status(&dirs, r.path()).unwrap(), Status::Approved { .. }));
+        }
     }
 
     #[test]

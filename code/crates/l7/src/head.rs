@@ -7,7 +7,7 @@
 
 use audit::Reason;
 use http::{HeaderMap, HeaderName, Method, request::Parts};
-use netguard::{CanonicalHost, CanonicalPath, canon_host, canon_path};
+use netguard::{CanonicalHost, CanonicalPath, canon_host, canon_path, names};
 
 /// Split `host[:port]` (brackets for IPv6) from a Host header or authority.
 fn split_authority(a: &str) -> Option<(&str, Option<u16>)> {
@@ -54,7 +54,7 @@ pub fn check(parts: &Parts, host: &CanonicalHost, port: u16) -> Result<Canonical
     // Frameworks (Rack's MethodOverride, others) run the method these name
     // instead of the request's: a POST the broker allowed could become a
     // DELETE upstream. Refused rather than stripped.
-    if METHOD_OVERRIDE.iter().any(|h| parts.headers.contains_key(*h))
+    if parts.headers.keys().any(|h| METHOD_OVERRIDE.contains(&names::header(h.as_str()).as_str()))
         || parts.uri.query().is_some_and(query_overrides_method)
     {
         return Err(Reason::MethodOverride);
@@ -85,39 +85,13 @@ const METHOD_OVERRIDE: &[&str] = &["x-http-method-override", "x-http-method", "x
 
 /// Whether a query parameter names the request's real method: `_method`
 /// (Laravel, Symfony, Express `method-override` with a query getter; also
-/// as `_method[]`) or an override header's name, matched after decoding
-/// and case-folding the parameter name as frameworks do.
+/// as `_method[]`) or an override header's name, in any spelling that a
+/// server reads as it.
 fn query_overrides_method(query: &str) -> bool {
     query.split(['&', ';']).any(|kv| {
-        let name = percent_decode(kv.split('=').next().unwrap_or("")).to_ascii_lowercase();
-        let name = name.split('[').next().unwrap_or("");
-        name == "_method" || METHOD_OVERRIDE.contains(&name)
+        let p = names::param(kv.split('=').next().unwrap_or(""));
+        p.any(|n| n == "_method" || METHOD_OVERRIDE.contains(&names::header(n).as_str()))
     })
-}
-
-/// `%XX` escapes decoded (others kept as they are); `+` is a space.
-pub(crate) fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex = |c: u8| (c as char).to_digit(16);
-        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
-            (b'%', Some(h), Some(l)) => {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-            }
-            (b'+', ..) => {
-                out.push(b' ');
-                i += 1;
-            }
-            (c, ..) => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Headers that belong to one hop and are never forwarded.
@@ -231,10 +205,30 @@ mod tests {
         for uri in ["/items?_method=DELETE", "/items?a=1&_method=PATCH", "/items?X-HTTP-Method-Override=DELETE"] {
             assert_eq!(check(&post(uri), &api(), 443).map(|_| ()), Err(Reason::MethodOverride), "{uri}");
         }
-        for uri in
-            ["/items?%5Fmethod=DELETE", "/items?_METHOD=put", "/items?a=1;_method=DELETE", "/items?_method[]=DELETE"]
-        {
+        for uri in [
+            "/items?%5Fmethod=DELETE",
+            "/items?_METHOD=put",
+            "/items?a=1;_method=DELETE",
+            "/items?_method[]=DELETE",
+            "/items?[_method]=DELETE",
+        ] {
             assert_eq!(check(&post(uri), &api(), 443).map(|_| ()), Err(Reason::MethodOverride), "{uri}");
+        }
+        // ADR-093: every spelling that some server reads as one of them.
+        for uri in [
+            "/items?.method=DELETE",
+            "/items?%20_method=DELETE",
+            "/items?+_method=DELETE",
+            "/items?_method%00x=DELETE",
+            "/items?x_http_method_override=DELETE",
+            "/items?x.http.method.override=DELETE",
+        ] {
+            assert_eq!(check(&post(uri), &api(), 443).map(|_| ()), Err(Reason::MethodOverride), "{uri}");
+        }
+        for name in ["x_http_method_override", "x-http_method-override"] {
+            let mut p = post("/items");
+            p.headers.insert(name, "DELETE".parse().unwrap());
+            assert_eq!(check(&p, &api(), 443).map(|_| ()), Err(Reason::MethodOverride), "{name}");
         }
         for uri in ["/items?method=x", "/items?my_method=x", "/items?q=_method"] {
             assert!(check(&post(uri), &api(), 443).is_ok(), "{uri} is no override");

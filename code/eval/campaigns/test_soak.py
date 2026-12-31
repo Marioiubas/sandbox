@@ -75,6 +75,22 @@ class Soak(unittest.TestCase):
         self.assertEqual((self.names("out"), self.names("rejected")), ([], ["good.0.json"]))
         self.assertEqual(s.done(0), (0, False, 1), "nothing counted, and its number is not reused")
 
+    def test_a_crash_in_a_slice_that_is_not_counted_stops_its_target(self):
+        s = self.soak(1)
+        real = time.time
+        jumps = iter([0])
+        with mock.patch.object(soak.time, "time", lambda: real() + next(jumps, 600)):
+            s.slice(1, 0)
+        self.assertEqual((self.names("out"), self.names("rejected")), ([], ["bad.1.json"]))
+        self.assertEqual(s.done(1), (0, True, 1), "it is a finding all the same")
+        p = os.path.join(self.dir, "rejected", "bad.1.json")
+        with open(p) as f:
+            r = json.load(f)
+        with open(p, "w") as f:
+            json.dump({**r, "triage": "why the code is not at fault"}, f)
+        self.assertEqual(s.done(1), (0, False, 1))
+        self.assertTrue(soak.campaign.finding({"exit": 1, "triage": "said"}), "not where the hours count")
+
     def test_stopping_kills_the_fuzzer_and_keeps_only_finished_slices(self):
         s = self.soak(60, slice_=60)
         threading.Timer(1.5, s.halt, ["test"]).start()

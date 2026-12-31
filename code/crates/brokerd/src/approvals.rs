@@ -422,16 +422,8 @@ pub fn deny_json(d: &crate::session::Daemon, params: &serde_json::Value) -> Resu
 /// arguments as their exact JSON text instead (ADR-059). The approval key
 /// already binds the arguments' digest.
 fn audit_subject(subject: &serde_json::Value) -> serde_json::Value {
-    fn has_float(v: &serde_json::Value) -> bool {
-        match v {
-            serde_json::Value::Number(n) => n.is_f64(),
-            serde_json::Value::Array(a) => a.iter().any(has_float),
-            serde_json::Value::Object(o) => o.values().any(has_float),
-            _ => false,
-        }
-    }
     match subject.get("tool_arguments") {
-        Some(args) if has_float(args) => {
+        Some(args) if audit::canonical::has_float(args) => {
             serde_json::json!({ "tool_arguments_json": serde_json::to_string(args).unwrap_or_default() })
         }
         _ => subject.clone(),

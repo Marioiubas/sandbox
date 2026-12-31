@@ -22,6 +22,17 @@ pub fn load<T: DeserializeOwned + Default>(p: &Path) -> Result<T, String> {
     serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// Nobody else changes the record at `p`, in this process or another, until
+/// this is dropped: for what a command of the CLI reads, changes and writes.
+pub fn alone(p: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).write(true).truncate(false).mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    let f = o.open(p.with_extension("lock"))?;
+    f.lock()?;
+    Ok(f)
+}
+
 /// Replace the record at `p` (mode 0600, synced, renamed into place).
 pub fn store<T: Serialize>(p: &Path, value: &T) -> Result<(), String> {
     use std::io::Write;

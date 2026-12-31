@@ -151,7 +151,8 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
         let mut result: Option<ExecutionResult> = None;
         loop {
             let signalled = tokio::select! {
-                line = lines.next_line() => match line? {
+                // A connection that broke is lost like one that was closed.
+                line = lines.next_line() => match line.unwrap_or(None) {
                     Some(l) => {
                         let msg: Incoming = serde_json::from_str(&l)?;
                         match msg.method.as_deref() {
@@ -176,7 +177,9 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
                 // Once: brokerd ends the session after the grace period.
                 cancelled = true;
                 let req = Request::new(None, "session.stop", serde_json::json!({}));
-                wr.write_all(&proto::to_line(&req)).await?;
+                // If brokerd is gone, or the attempt has just ended, this
+                // fails: what it said before that is still there to read.
+                let _ = wr.write_all(&proto::to_line(&req)).await;
             }
         }
     })

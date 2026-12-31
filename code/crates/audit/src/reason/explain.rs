@@ -47,7 +47,9 @@ impl Reason {
                 "method-override headers (X-HTTP-Method-Override and similar) are refused: the server could run another method than the one the broker decided"
             }
             HeadTooLarge => "the request head exceeded the broker's limit (64 KiB, 128 fields)",
-            BodyTooLarge => "the request body exceeded the broker's inspection limit",
+            BodyTooLarge => {
+                "the request body exceeded the broker's inspection limit, or this session's requests hold too much in memory together"
+            }
             UnsupportedEncoding => "the body used a content encoding the broker cannot inspect",
             GitParseError => "the git smart-HTTP request could not be parsed strictly",
             GitRepoNotAllowed => "the repository is not granted for this git operation",

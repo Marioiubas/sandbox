@@ -51,23 +51,29 @@ pub(crate) fn restore(id: &str, placeholders: &[PathBuf], s: &Snapshot) -> Quara
 }
 
 fn quarantine(id: &str, s: &Snapshot, over: Option<SystemTime>) -> Quarantined {
-    if cfg!(target_os = "macos") {
-        // The sandbox refuses every `.git` below the root, so a new one is
-        // somebody else's: the user cloned something meanwhile.
-        return Quarantined::default();
-    }
     let q = s.quarantine(&id[id.len().saturating_sub(8)..], over);
-    for g in q.moved.iter().take(NAMED) {
-        eprintln!(
-            "brokerd: a repository appeared at {} while session {id} ran: renamed to .git.broker-quarantine-* there \
-             (ADR-046). If you made it, rename it back",
-            g.display()
-        );
-    }
-    for (p, why) in q.left.iter().take(NAMED) {
-        eprintln!("brokerd: session {id} may have left a repository at {}: {why}", p.display());
+    for line in said(&q, NAMED) {
+        eprintln!("brokerd: session {id}: {line}");
     }
     q
+}
+
+/// What the user has to know of it, at most `most` lines of each kind. The
+/// session chose the names in it, so nothing in them acts on a terminal.
+pub(crate) fn said(q: &Quarantined, most: usize) -> Vec<String> {
+    let name = |p: &Path| p.display().to_string().escape_debug().to_string();
+    let more = |total: usize| total.checked_sub(most).filter(|n| *n > 0).map(|n| format!("and {n} more like it"));
+    // First what the user has to act on.
+    let left = q.left.iter().take(most).map(|(p, why)| {
+        format!("it may have left a repository at {}: {why}. Look at it before you run git there", name(p))
+    });
+    let moved = q.moved.iter().take(most).map(|g| {
+        format!(
+            "a repository appeared at {} meanwhile: renamed to *.broker-quarantine-* there. If you made it, rename it back",
+            name(g)
+        )
+    });
+    left.chain(more(q.left_total)).chain(moved).chain(more(q.moved_total)).collect()
 }
 
 /// On the session's stop row.
@@ -82,4 +88,21 @@ pub(crate) fn note(ev: AuditEvent, q: &Quarantined) -> AuditEvent {
         ev = ev.detail("unquarantined_git", named).detail("unquarantined_git_total", q.left_total);
     }
     ev
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_said_is_short_and_acts_on_no_terminal() {
+        let odd = PathBuf::from("/w/a\u{1b}[2J\n\u{202e}b/.git");
+        let q =
+            Quarantined { moved: vec![odd.clone(); 9], moved_total: 9, left: vec![(odd, "why".into())], left_total: 1 };
+        let lines = said(&q, 3);
+        assert_eq!(lines.len(), 5, "{lines:?}");
+        assert!(lines[0].contains("why") && lines[4].starts_with("and 6 more"), "{lines:?}");
+        assert!(!lines.concat().contains(|c: char| c.is_control() || c == '\u{202e}'), "{lines:?}");
+        assert_eq!(said(&Quarantined::default(), 3), Vec::<String>::new());
+    }
 }

@@ -214,6 +214,11 @@ fn a_cursor_resumes_exactly_and_detects_rewrites_and_rollbacks() {
     let (tail, _) = read_verified(&path, 3, None, Some(c.hash), 100).unwrap();
     assert_eq!(tail.len(), 2);
     assert_eq!(read_verified(&path, 3, None, Some(all[0].hash), 100).unwrap_err(), VerifyError::CursorMismatch(3));
+    // Before the first row, too, a hash that is not this log's is not passed
+    // over (ADR-093).
+    let begun = verify_witnessed(&path, &[], &[]).unwrap().genesis;
+    assert_eq!(read_verified(&path, 0, None, Some(begun), 100).unwrap().0.len(), 5);
+    assert_eq!(read_verified(&path, 0, None, Some(all[0].hash), 100).unwrap_err(), VerifyError::CursorMismatch(0));
     // Nothing new: an empty page and the same cursor.
     let (none, same) = read_verified(&path, 5, Some(end.hash), None, 100).unwrap();
     assert!(none.is_empty() && same == end);

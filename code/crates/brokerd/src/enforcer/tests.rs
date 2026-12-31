@@ -12,6 +12,19 @@ fn how_a_child_ended_is_known_before_it_is_waited_for() {
     }
 }
 
+/// ADR-093: a stopped process has not ended. It may go on; and one that is
+/// stopped and then killed, as sessions are on macOS, was killed.
+#[test]
+fn a_stopped_child_has_not_ended() {
+    for (then, code, signal) in [("CONT", Some(7), None), ("KILL", None, Some(libc::SIGKILL))] {
+        let script = format!("(sleep 0.5; kill -{then} $$) & kill -STOP $$; exit 7");
+        let mut c = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+        let how = ended(c.id());
+        c.wait().unwrap();
+        assert_eq!((how.code, how.signal), (code, signal), "{then}");
+    }
+}
+
 /// Neither finding all of a session's processes nor another thread that
 /// does so for one that ended holds up the end of the others (ADR-081).
 #[test]

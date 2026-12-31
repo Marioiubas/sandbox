@@ -7,7 +7,7 @@ tags: [sandbox/decisions, decision, topic/policy, topic/evaluation, invariant/i3
 status: built
 confidence: medium
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2026-12-30
 summary: "The SymCC gates as built on cedar-policy-symcc 0.7.0 and cvc5 1.3.1: credential confinement moved into the policy text (entity data is arbitrary to the analyzer), deny-live redefined as forbids-can-fire plus approval and force-opt-in proofs, record mode no longer allows forced pushes, the I4 gate proves a single-set encoding of the runtime conjunction, tenant disjointness deferred."
 related: ["[[SymCC CI Gates]]", "[[M2 Policy Audit and Learn]]", "[[I3 Probabilistic Components Only Narrow]]", "[[I4 Repo Policy Only Narrows]]", "[[I7 Reject Foreign Credentials]]", "[[Example Cedar Policies]]", "[[ADR-022 Cedar Schema and Engine as Built]]", "[[Policy Learning Loop]]", "[[Open Questions and Unverified Claims]]", "[[MOC Decisions]]"]
 sources: ["https://docs.rs/cedar-policy-symcc", "https://github.com/cvc5/cvc5/releases/tag/cvc5-1.3.1"]
@@ -76,3 +76,4 @@ Upholds I3 (a widening is shown, never applied), I4 (proved in the gate, enforce
 ## Build log
 
 - 2026-09-24: created and built. Code: `code/crates/policy/src/gates/{mod,compose,tests}.rs`, `code/crates/policy/src/cedar/compile.rs` (`confinement_policy`, `record#push`), `code/crates/broker-cli/src/cmd/policy.rs` (`check`), `code/crates/broker-cli/src/cmd/suggest.rs`, `.github/workflows/ci.yml`. Tests: `gates::tests::{the_shipped_policy_passes_every_hard_gate, a_learned_widening_shows_counterexamples_and_a_narrowing_is_proved, each_hard_gate_catches_its_regression, the_repository_layer_only_narrows, conjoin_agrees_with_the_runtime}`, `m2_gates::policy_check_proves_flags_widenings_and_blocks_hard_failures`, the C3 assertions in `m2_learn::c1_learned_policy_passes_the_task_and_c2_seeded_injection_is_blocked`.
+- 2026-12-30: `broker policy check --baseline` compiles the baseline with its own issuers and trifecta setting; a removed `deny_public_sinks_after_untrusted_input` had passed as no widening ([[ADR-093 What the Second Debugging Round Found]]).

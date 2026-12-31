@@ -178,9 +178,9 @@ fn a_daemon_that_leaves_a_session_behind_can_still_be_found() {
     assert_eq!(rows.len(), 2, "a session's end is not on record");
     assert!(rows.iter().all(|e| e.detail["exit_signal"] == 9), "they were killed: {rows:?}");
     let r: execspec::ExecutionResult = serde_json::from_slice(&std::fs::read(result).unwrap()).unwrap();
-    assert_eq!((r.state, r.signal), (execspec::State::Failed, Some(9)));
+    assert_eq!((r.state, r.signal), (execspec::State::Error, Some(9)));
     let said = rows.iter().find_map(|e| e.detail.get("execution")).expect("the attempt's row");
-    assert_eq!((&said["state"], &said["evidence_digest"]), (&"failed".into(), &serde_json::json!(r.evidence_digest)));
+    assert_eq!((&said["state"], &said["evidence_digest"]), (&"error".into(), &serde_json::json!(r.evidence_digest)));
     lab.h.verify_audit().unwrap();
 }
 

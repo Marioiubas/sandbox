@@ -1,7 +1,9 @@
 //! Repositories below a session's root (ADR-046, ADR-092): which were there
 //! at launch, and at teardown the renaming aside of those that were not.
-//! Linux cannot refuse their creation, and the user's next git command
-//! there would run what their config and hooks say.
+//! Linux cannot refuse their creation, and macOS not that a directory is
+//! moved there with one in it (ADR-093). The user's next git command there
+//! would run what their config and hooks say. A repository need have no
+//! `.git`: git takes a directory for one that is laid out like one.
 //!
 //! The agent wrote the tree that is walked at teardown, and another session
 //! may still be writing it. So nothing in it is taken on trust: a name in
@@ -9,6 +11,7 @@
 //! or too deep to walk each end in a renamed repository or in a line that
 //! says what was left, never in silence.
 
+mod locks;
 mod tree;
 
 use super::is_itself;
@@ -31,7 +34,8 @@ const DEPTH: usize = 256;
 /// Paths that are kept to be named; the others are counted.
 const NAMED: usize = 64;
 
-/// The repositories below `root` at one moment.
+/// The repositories below `root` at one moment: each by the entry that makes
+/// it one, its `.git` or the `HEAD` of one without.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Stored", try_from = "Stored")]
 pub struct Snapshot {
@@ -108,6 +112,18 @@ impl Quarantined {
     }
 }
 
+/// In any case: many file systems, macOS's among them, do not tell them apart.
+fn is_git(name: &OsStr) -> bool {
+    name.eq_ignore_ascii_case(".git")
+}
+
+/// Whether `name` makes the directory it is in a repository without a `.git`:
+/// what git looks for is a `HEAD`, and `objects` and `refs` beside it or a
+/// `commondir` that says where they are.
+fn is_bare_head(name: &OsStr, has: impl Fn(&str) -> bool) -> bool {
+    name.eq_ignore_ascii_case("HEAD") && has("HEAD") && (has("commondir") || (has("objects") && has("refs")))
+}
+
 #[derive(Default)]
 struct Walk {
     found: Vec<PathBuf>,
@@ -115,8 +131,9 @@ struct Walk {
     unseen: Vec<PathBuf>,
 }
 
-/// Existing `.git` entries below `root` (not `root/.git` itself): nested
-/// repositories and submodule checkouts. Bounded walk, symlinks not followed.
+/// Existing repositories in and below `root` (not `root/.git` itself): nested
+/// ones, submodule checkouts and those without a `.git`, by the entry that
+/// makes each one. Bounded walk, symlinks not followed.
 pub fn nested_git(root: &Path) -> Vec<PathBuf> {
     walk(root, AT_LAUNCH).found
 }
@@ -137,10 +154,12 @@ fn walk(root: &Path, most: usize) -> Walk {
             }
             let Ok(t) = e.file_type() else { continue };
             let path = e.path();
-            if e.file_name() == ".git" {
+            if is_git(&e.file_name()) {
                 if dir != root {
                     w.found.push(path);
                 }
+            } else if is_bare_head(&e.file_name(), |n| std::fs::symlink_metadata(dir.join(n)).is_ok()) {
+                w.found.push(path);
             } else if t.is_dir() {
                 stack.push(path);
             }
@@ -162,7 +181,7 @@ impl Snapshot {
 
     /// Teardown, once every process of the session is dead: a `.git` that
     /// was not there at launch is renamed `.git.broker-quarantine-<tag>`,
-    /// never deleted. One that may have been there, because the walk at
+    /// never deleted, and so is the `HEAD` of a repository without one. One that may have been there, because the walk at
     /// launch did not get that far, is moved only if it is younger. One made
     /// after `over`, if that is known, is not the session's.
     pub fn quarantine(&self, tag: &str, over: Option<SystemTime>) -> Quarantined {
@@ -179,6 +198,7 @@ impl Snapshot {
             return q;
         };
         let mut stack = vec![top];
+        let mut set_aside = HashSet::new();
         while let Some(dir) = stack.last_mut() {
             let Some((name, is_dir)) = dir.next() else {
                 stack.pop();
@@ -189,7 +209,11 @@ impl Snapshot {
                 q.left(self.root.clone(), format!("only {seen} entries below it were looked at"));
                 break;
             }
-            if name != ".git" {
+            let git = is_git(&name);
+            if !git && !stack.last().is_some_and(|d| is_bare_head(&name, |n| d.has(OsStr::new(n)))) {
+                if set_aside.contains(&self.path(&stack, &name)) {
+                    continue;
+                }
                 if is_dir && stack.len() >= DEPTH {
                     q.left(self.path(&stack, &name), "it is too deep to look there");
                 } else if is_dir && let Some(dir) = stack.last() {
@@ -206,7 +230,7 @@ impl Snapshot {
                 }
                 continue;
             }
-            if stack.len() == 1 {
+            if git && stack.len() == 1 {
                 continue; // The root's own.
             }
             let path = self.path(&stack, &name);
@@ -214,14 +238,20 @@ impl Snapshot {
                 continue;
             }
             let Some(dir) = stack.last_mut() else { break };
-            let born = dir.born(&name);
-            if born.zip(over).is_some_and(|(b, o)| b > o) {
+            let dates = dir.dates(&name);
+            let born = dates.map(|(b, _)| b);
+            let now = SystemTime::now();
+            // Both dates, and none to come: a session can set the first.
+            if dates.zip(over).is_some_and(|((b, c), o)| b > o && c > o && b <= now) {
                 q.left(path, "it was made after the session was over");
             } else if path.ancestors().any(|a| dark.contains(a)) && born.is_none_or(|b| b < self.at) {
                 q.left(path, "it may have been there before the session, which could not look there then");
             } else {
                 match aside(dir, &name, tag) {
-                    Ok(()) => q.moved(path),
+                    Ok(to) => {
+                        set_aside.insert(path.with_file_name(to));
+                        q.moved(path);
+                    }
                     Err(e) => q.left(path, format!("it could not be renamed: {e}")),
                 }
             }
@@ -237,15 +267,18 @@ impl Snapshot {
     }
 }
 
-fn aside(dir: &mut Dir, g: &OsStr, tag: &str) -> std::io::Result<()> {
+/// The new name.
+fn aside(dir: &mut Dir, g: &OsStr, tag: &str) -> std::io::Result<OsString> {
+    let was = if is_git(g) { ".git" } else { "HEAD" };
     let name = |n: u32| match n {
-        0 => OsString::from(format!(".git.broker-quarantine-{tag}")),
+        0 => OsString::from(format!("{was}.broker-quarantine-{tag}")),
         // The session knows its tag, and may have taken the name.
-        _ => OsString::from(format!(".git.broker-quarantine-{tag}-{:016x}", unforeseen())),
+        _ => OsString::from(format!("{was}.broker-quarantine-{tag}-{:016x}", unforeseen())),
     };
     let to = (0..8).map(name).find(|n| !dir.has(n));
     let to = to.ok_or_else(|| std::io::Error::other("no free name for it"))?;
-    dir.rename(g, &to).or_else(|e| if dir.open_up() { dir.rename(g, &to) } else { Err(e) })
+    dir.rename(g, &to)?;
+    Ok(to)
 }
 
 /// A number the session could not know: from the process's random hash keys.

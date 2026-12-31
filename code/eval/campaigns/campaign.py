@@ -152,6 +152,19 @@ def submit(args):
         subprocess.run(cmd, check=True)
 
 
+def finding(r, aside=False):
+    """Whether a slice ended with a crash or a timeout. One set `aside`,
+    because the computer slept or ran out of memory, is a finding too until
+    somebody has written into its record, as "triage", why the code is not at
+    fault. One whose hours count is one whatever is written there."""
+    return (r.get("exit") != 0 or r.get("crashes", 0) > 0) and not (aside and r.get("triage"))
+
+
+def set_aside(fetched):
+    """Where soak.py moves the slices it does not count: beside its results."""
+    return os.path.join(fetched, os.pardir, "rejected")
+
+
 def records(root):
     for d, _, files in os.walk(root):
         for name in files:
@@ -186,6 +199,12 @@ def collect(args):
             e["rejected"] += 1
         else:
             e["clean_seconds"] += int(r.get("seconds", 0))
+    aside = set_aside(args.fetched)
+    for path, r in records(aside):
+        t = r.get("target")
+        ours = t in per and r.get("bundle") == digest and r.get("binary_sha256") == manifest["targets"][t]
+        if ours and finding(r, aside=True):
+            per[t]["crashes"].append({"record": os.path.relpath(path, args.fetched), "os": r.get("os")})
     report = {
         "schema": "broker.fuzz-campaign/v1",
         "bundle": digest,

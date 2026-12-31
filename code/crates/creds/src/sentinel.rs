@@ -68,7 +68,7 @@ impl Sentinels {
                     companion: matches!(c.kind, CredKind::AwsSts { .. })
                         .then_some(("AWS_SECRET_ACCESS_KEY", AWS_SECRET_PLACEHOLDER)),
                     header: match &c.attach {
-                        policy::AttachSpec::Header { name } => Some(crate::foreign::norm_header(name)),
+                        policy::AttachSpec::Header { name } => Some(netguard::names::header(name)),
                         _ => None,
                     },
                 })

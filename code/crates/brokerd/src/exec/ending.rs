@@ -27,6 +27,11 @@ pub struct Looks<'a> {
 }
 
 impl Ending {
+    /// By SIGKILL, and not at its memory limit.
+    fn killed(&self) -> bool {
+        self.signal == Some(libc::SIGKILL) && self.usage.as_ref().is_none_or(|u| u.oom_kills == 0)
+    }
+
     /// Ended by the broker, for this cause.
     pub fn by(&mut self, c: Cause) {
         self.ended_by = Some(match c {
@@ -161,6 +166,10 @@ pub struct Ending {
     pub lease_lapsed: bool,
     /// The daemon stopped before it had read the outputs (ADR-082).
     pub unread: bool,
+    /// The daemon was stopping when its process ended: it kills what runs.
+    pub stopping: bool,
+    /// Its caller was gone, for which the broker kills it.
+    pub deserted: bool,
     /// What its cgroup recorded, when it had aggregate limits (ADR-056).
     pub usage: Option<launcher::cgroup::Usage>,
     /// It ran on a copy of the workspace: what went in, and the session
@@ -233,6 +242,15 @@ fn judge(
             State::Error,
             failure(FailureReason::BrokerUnavailable, "brokerd stopped before it had read the outputs".into()),
         ),
+        // The broker killed it, for no fault of its own: no verdict about the
+        // workload (ADR-060, ADR-093). A limit it had reached is one.
+        _ if end.stopping && end.killed() => (
+            State::Error,
+            failure(FailureReason::BrokerUnavailable, "brokerd stopped while it ran, and killed it".into()),
+        ),
+        _ if end.deserted && end.killed() => {
+            (State::Cancelled, failure(FailureReason::Cancelled, "cancelled: its caller was gone".into()))
+        }
         _ => match (end.code, end.signal) {
             (Some(0), _) => (State::Succeeded, None),
             (Some(c), _) => (State::Failed, failure(FailureReason::NonzeroExit, format!("exited {c}"))),
@@ -348,6 +366,31 @@ mod tests {
         assert_eq!(looked(now() - 1, None, 0), Some(State::Expired));
         assert_eq!(looked(later, Some(5), 0), Some(State::TimedOut));
         assert_eq!(looked(now() - 1, Some(5), 7), None, "it failed by itself");
+    }
+
+    /// ADR-093: what the broker itself killed did not fail by itself.
+    #[test]
+    fn a_process_the_broker_killed_is_said_to_be_that() {
+        let req: ExecutionRequest = serde_json::from_value(serde_json::json!({
+            "version": "broker.exec/v1", "workspace_id": "ws", "workload_id": "wl", "attempt_id": "a1",
+            "argv": ["true"], "workspace": "/", "isolation": "broker", "outputs": [],
+            "policy_digest": execspec::policy_digest(b""), "not_after": now() + 600,
+        }))
+        .unwrap();
+        let judged = |code: Option<i32>, signal: Option<i32>, stopping: bool, deserted: bool| {
+            let end = Ending { code, signal, stopping, deserted, ..Default::default() };
+            let (r, _) = judge(&req, &end, None, None, &|| true).unwrap();
+            (r.state, r.failure.map(|f| f.reason))
+        };
+        let kill = Some(9);
+        assert_eq!(judged(None, kill, true, false), (State::Error, Some(FailureReason::BrokerUnavailable)));
+        assert_eq!(judged(None, kill, false, true), (State::Cancelled, Some(FailureReason::Cancelled)));
+        for (stopping, deserted) in [(true, false), (false, true)] {
+            assert_eq!(judged(Some(0), None, stopping, deserted).0, State::Succeeded, "it was done before");
+            assert_eq!(judged(Some(3), None, stopping, deserted).0, State::Failed, "by itself");
+            assert_eq!(judged(None, Some(11), stopping, deserted).0, State::Failed, "by itself");
+        }
+        assert_eq!(judged(None, kill, false, false).0, State::Failed);
     }
 
     /// T16: it began in the last tenth of a second, which the clock's whole

@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-28
+updated: 2026-12-30
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -1170,3 +1170,19 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **CPU:** 674 of the 816 h. The Mac was busy with builds and tests beside it.
 - **It stopped twice,** on 2026-12-24 and 2026-12-27, with the disk nearly full; the second time this session's test copies had filled it. It went on where it was.
 - **Not done:** a campaign at a release candidate. The owner has not chosen one.
+
+## 2026-12-30 — A second round of debugging ([[ADR-093 What the Second Debugging Round Found]])
+
+- **PR 41 merged** (`60b4208`). No candidate is chosen; the long fuzzing run waits for the owner's word.
+- **Asked for by the owner:** debug again before a candidate is frozen.
+- **CI first.** `main` had been red on some nights. Two causes: a lease test that measured from a random part of a second, and GitHub runners that reach GitHub through a forwarder on their own loopback address. Both repaired. The second can only be tried on `main`.
+- **Three AI reviewers** read the code: leases and sessions, the path of a request, the sandbox with the command line and the scripts. All 17 findings held when checked.
+- **The worst was this project's own repair of three days before.** On macOS a session could move a repository into the project, and the user's next `git status` ran the session's program outside the sandbox. It is on `main` since PR 40.
+- **Also repaired:** push options that the broker did not see; memory that one session could take from all; spellings of header and parameter names; approvals that did not cover headers, and MCP approvals that nobody could give; a policy check that missed a removed restriction; launches refused for a space in a path or a linked `~/.aws`; the GitHub action.
+- **A fourth AI agent then read the repairs** and got past the most important one twice: a session can lock the directory, and a repository need have no `.git`. The second had been there since M0, on Linux too. Both closed, with twelve smaller points.
+- **Every start now records which layers applied** (`policy_layers`). That was the last open point of issue 2.
+- **A reproduction of mine was wrong at first:** the mark that was to show the escape had been left by the session itself. The control (the same test without the repair) showed it.
+- **Fuzzing evidence:** the nights of 2026-12-28 to 30 are in the ledger, 76 h each, no crash. A crash in a slice that was set aside no longer passes unseen, and files compiled in count for the fingerprint.
+- **Checked** on macOS 26.5.2: 83 test binaries, 910 passed, none failed, 2 left out as always. Three clippy builds, the Linux code linted and not run. 26 repairs taken back one at a time: each time the test for it failed.
+- **CI failed at the first commit** (`43181dc`) and showed one more fault, on macOS: `brokerd` took a stopped process for one that had ended. A session whose first process paused was killed, and what the broker killed was recorded with the wrong signal. Repaired. Two of the new tests were at fault themselves, and one job could not install Rust.
+- **Not run here:** the formal gates. They need `cvc5`, which this Mac does not have: CI runs them.

@@ -127,6 +127,40 @@ fn an_approval_for_the_session_covers_the_same_write_only() {
     f.h.verify_audit().unwrap();
 }
 
+/// ADR-093: also the same headers, which may say for whom it is done; those
+/// that only describe the client or the attempt may differ. No credential is
+/// shown or recorded.
+#[test]
+fn an_approval_covers_the_headers_it_was_shown_with() {
+    let f = setup("");
+    let pr = |headers: &str| {
+        format!(
+            "curl -sS -o /dev/null -w '%{{http_code}} ' -X POST -H \"Authorization: Bearer $GH_TOKEN\" {headers} \
+             -d '{{}}' https://api.github.com:{}/repos/acme/public/pulls; ",
+            f.api.port
+        )
+    };
+    let script = format!(
+        "{}{}i=0; while [ ! -f approved ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; {}{}{}{}",
+        both_labels(f.api.port),
+        pr("-H 'X-Account: a'"),
+        pr("-H 'X-Account: b'"),
+        pr(""),
+        pr("-H 'X-Account: a' -H 'X-Extra: 1'"),
+        pr("-H 'X-Account: a' -A other/1 -H 'X-Request-Id: 2' -H 'Accept: text/plain'"),
+    );
+    let child = f.h.spawn_sh(&script);
+    let asked =
+        wait_for(Duration::from_secs(60), || f.h.events().into_iter().find(|e| e.kind == EventKind::ApprovalRequested))
+            .expect("a pending approval");
+    let r = f.h.broker(&["approve", asked.detail["approval"].as_str().unwrap(), "--yes", "--for-session"]);
+    assert!(r.code == 0 && r.stdout.contains("x-account: a"), "shown: {r:?}");
+    assert!(!r.stdout.to_lowercase().contains("authorization"), "{r:?}");
+    std::fs::write(f.h.repo_path().join("approved"), b"").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "403 403 403 403 201");
+}
+
 /// A write that was allowed at first and is held only once the broker knows
 /// the repository: its approval, too, names the request.
 #[test]

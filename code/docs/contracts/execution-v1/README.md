@@ -55,10 +55,10 @@ credentials stay in the broker and reach the workload as sentinels.
 | `refused` | Nothing ran. |
 | `succeeded` | Exited 0. |
 | `failed` | Non-zero exit or a signal. |
-| `cancelled` | Ended on your request. |
+| `cancelled` | Ended on your request, or killed because its caller was gone. |
 | `timed_out` | Ended at `wall_secs`. |
 | `expired` | Ended at `not_after`, or when its lease lapsed (reason `lease_expired`). |
-| `error` | The broker could not run or finish it. That includes a broker that stopped before it had read the outputs (reason `broker_unavailable`): the command ended, and its outputs are unknown. |
+| `error` | The broker could not run or finish it. That includes, with reason `broker_unavailable`, a broker that stopped while the command ran and killed it (`signal` 9; before ADR-093 this was `failed`), and one that stopped before it had read the outputs: the command ended, and its outputs are unknown. |
 
 `failure.reason` is a stable code: `unsupported_version`, `invalid_request`,
 `expired`, `policy_mismatch`, `isolation_unavailable`,

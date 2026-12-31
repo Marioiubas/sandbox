@@ -69,6 +69,8 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
     // /dev/null). Those inside a writable root once that is bound, or the
     // bind would show them again; those in a hidden directory are gone.
     let mask = |a: &mut Vec<OsString>, remount: &mut Vec<PathBuf>, p: &PathBuf| match (i.exists)(p) {
+        // Where it leads is masked.
+        _ if leads_to_denied(p, &i.fs.deny_read) => {}
         Some(true) => {
             push(a, &[&"--tmpfs", p]);
             remount.push(p.clone());
@@ -132,6 +134,15 @@ pub fn args(i: &BwrapInputs) -> Vec<OsString> {
     a.push("--".into());
     a.extend(i.argv.iter().cloned());
     a
+}
+
+/// Whether `p` is reached through a symbolic link to something that is in
+/// `denied` itself, such as `~/.aws` or `~/.config/gh` of a home that keeps
+/// its files elsewhere. bwrap cannot mount on a link, and there is nothing to
+/// hide but where it leads, which is masked. A link that leads anywhere else
+/// is not one of these: the mount fails then, and with it the launch (I2).
+pub fn leads_to_denied(p: &Path, denied: &[PathBuf]) -> bool {
+    p.canonicalize().is_ok_and(|to| to != p && denied.iter().any(|d| d != p && to.starts_with(d)))
 }
 
 /// Paths to grant Landlock read/execute on so that everything except
@@ -278,6 +289,28 @@ mod tests {
             !s.contains(&"/tmp/c") && !s.contains(&"/srv/later"),
             "/tmp is the session's own; the other is not there"
         );
+    }
+
+    #[test]
+    fn a_secret_behind_a_link_is_masked_where_it_is() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().canonicalize().unwrap();
+        let link = |to: &str, name: &str| std::os::unix::fs::symlink(home.join(to), home.join(name)).unwrap();
+        for p in ["dots/aws", "dots/config/gh", ".ssh"] {
+            std::fs::create_dir_all(home.join(p)).unwrap();
+        }
+        link("dots/aws", ".aws");
+        link("dots/config", ".config");
+        link("dots", ".gnupg");
+        let denied: Vec<PathBuf> = [".aws", ".config/gh", ".gnupg", ".ssh", "dots/aws", "dots/config/gh"]
+            .iter()
+            .map(|p| home.join(p))
+            .collect();
+        let led = |p: &str| leads_to_denied(&home.join(p), &denied);
+        assert!(led(".aws") && led(".config/gh"));
+        assert!(!led(".ssh") && !led("dots/aws"), "they are what is masked");
+        assert!(!led(".gnupg"), "nothing masks where this one leads");
+        assert!(!led("nowhere"));
     }
 
     #[test]

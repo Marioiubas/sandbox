@@ -47,6 +47,14 @@ pub fn route(host: &CanonicalHost, port: u16, method: &str, path: &str, query: O
     }
 }
 
+/// A git request that [`route`] cannot place, because of its query or because
+/// its repository is not `owner/name`: a server may take it all the same, and
+/// as a plain POST nothing would ask which refs it updates.
+pub fn misplaced(method: &str, path: &str) -> bool {
+    let last = path.rsplit('/').find(|s| !s.is_empty());
+    method != "GET" && matches!(last, Some("git-upload-pack" | "git-receive-pack"))
+}
+
 impl Route {
     /// Receive-pack bodies carry the pushed refs and pack; upload-pack
     /// bodies say which refs a fetch asks for (`refs/pull/*`).
@@ -194,6 +202,33 @@ mod tests {
         }
         let r = route(&canon_host(b"git.test").unwrap(), 8443, "POST", "/a/b/git-upload-pack", None).unwrap();
         assert_eq!(r, Route::Rpc { repo: RepoId::parse("git.test:8443/a/b").unwrap(), service: Service::UploadPack });
+    }
+
+    /// ADR-093: what looks like a push and names no repository is not taken
+    /// for some other POST.
+    #[test]
+    fn a_push_that_cannot_be_placed_is_refused() {
+        use policy::l7::Protocol;
+        let plan = |ps: &[Protocol], m: &str, p: &str, q: Option<&str>| {
+            crate::classify::plan(&ps.iter().copied().collect(), &h(), 443, m, p, q)
+        };
+        let both = [Protocol::Http, Protocol::Git];
+        for (p, q) in [
+            ("/acme/web.git/git-receive-pack", Some("x")),
+            ("/group/sub/web.git/git-receive-pack", None),
+            ("/web/git-receive-pack", None),
+            ("/a/b/c/git-upload-pack", None),
+            ("/a/b/c/git-receive-pack/", None),
+        ] {
+            let got = plan(&both, "POST", p, q);
+            assert!(matches!(got, crate::classify::Plan::Misplaced(_)), "{p} {q:?}: {got:?}");
+            let r = crate::classify::actions(&got, None);
+            assert_eq!(r.unwrap_err(), Reason::GitParseError, "{p}");
+        }
+        use crate::classify::Plan;
+        assert!(matches!(plan(&both, "POST", "/acme/web/git-receive-pack", None), Plan::Git(_)));
+        assert!(matches!(plan(&both, "POST", "/acme/web/issues", None), Plan::Http(_)));
+        assert!(matches!(plan(&[Protocol::Http], "POST", "/a/b/c/git-receive-pack", None), Plan::Http(_)));
     }
 
     #[test]

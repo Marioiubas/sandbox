@@ -102,7 +102,13 @@ pub fn parse(body: &[u8]) -> Result<ReceivePack<'_>, RpError> {
             None => (d, None),
         };
         if let Some(c) = caps {
-            capabilities = text(c)?.split_ascii_whitespace().map(str::to_string).collect();
+            let c = text(c)?;
+            // git stops reading them at a NUL: what is one word here could
+            // be another one there.
+            if c.bytes().any(|b| b.is_ascii_control()) {
+                return Err(RpError::BadCommand("control character in the capabilities"));
+            }
+            capabilities = c.split_ascii_whitespace().map(str::to_string).collect();
         }
         let line = text(line)?;
         let mut parts = line.splitn(3, ' ');
@@ -233,6 +239,19 @@ mod tests {
         let rp = parse(&b).unwrap();
         assert_eq!(rp.push_options, vec!["ci.skip"]);
         assert_eq!(rp.pack, b"PACK");
+    }
+
+    /// git reads the capabilities up to the next NUL and splits them at more
+    /// than spaces: `push-options\0x` asks for push options, and is no word
+    /// that this parser would know as that (ADR-093).
+    #[test]
+    fn capabilities_are_what_git_reads_in_them() {
+        for caps in ["push-options\0x", "report-status\tpush-options", "a\rpush-options", "a\npush-options b"] {
+            let b = body(&[format!("{A} {B} refs/heads/x\0{caps}").as_bytes()], b"PACK");
+            assert_eq!(parse(&b), Err(RpError::BadCommand("control character in the capabilities")), "{caps:?}");
+        }
+        let b = body(&[format!("{A} {B} refs/heads/x\0report-status\n").as_bytes()], b"PACK");
+        assert!(parse(&b).unwrap().has_cap("report-status"), "the line's own end is none");
     }
 
     #[test]
