@@ -5341,6 +5341,48 @@
     "sources": []
   },
   {
+    "file": "90-build/evaluation/Industrial Research Memo.md",
+    "title": "Industrial Research Memo",
+    "type": "eval",
+    "section": "build",
+    "summary": "Critical answer (2027-01-02, main 97c51bc) to an outside AI-written research proposal: most of its programme is built or already published; qualify before building more. Measured: of 64 defects planted in the authority code the unit tests caught 59, and 3 of the other 5 are real test gaps; 546 of 1,482 target-merge pairs lost their fuzzing evidence, only 26 of them for tests or comments alone. Written by an AI that wrote much of the code; not an independent review.",
+    "links_to": [
+      "M4 Release-Gate Evidence Matrix",
+      "ADR-073 Fuzzing Hours Attributed to the Code They Exercised",
+      "SymCC CI Gates",
+      "Policy Learning Loop",
+      "Trace-Mined Least Privilege",
+      "Measurement Gaps",
+      "Revocable Sub-Agent Delegation",
+      "Chronos Lifecycle Model",
+      "Isolation Tier Measurements",
+      "Accelerator Isolation Research",
+      "External Security Review Package",
+      "Threat Model Non-Goals",
+      "Open Questions and Unverified Claims",
+      "MOC Build"
+    ],
+    "source_hints": "Outside proposal of 2027-01-02 (not in the repository); arXiv papers listed in sources; own measurements at 97c51bc.",
+    "aliases": [
+      "Industrial Research Proposal Answer",
+      "Planted Defect Trial"
+    ],
+    "sources": [
+      "https://arxiv.org/abs/2608.15888",
+      "https://arxiv.org/abs/2610.16005",
+      "https://arxiv.org/abs/2611.40914",
+      "https://arxiv.org/abs/2611.25599",
+      "https://arxiv.org/abs/2610.18457",
+      "https://arxiv.org/abs/2610.40753",
+      "https://arxiv.org/abs/2610.14488",
+      "https://arxiv.org/abs/2612.20339",
+      "https://arxiv.org/abs/2611.29546",
+      "https://arxiv.org/abs/2611.31541",
+      "https://arxiv.org/abs/2612.08592",
+      "https://arxiv.org/abs/2602.03117"
+    ]
+  },
+  {
     "file": "95-decisions/ADR-066 Managed Governance and Approval Rules.md",
     "title": "ADR-066 Managed Governance and Approval Rules",
     "type": "decision",

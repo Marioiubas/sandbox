@@ -1195,3 +1195,13 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Checked** on a Mac mini with Ubuntu 26.04 (kernel 7.0, Landlock ABI 8), without the profile: 921 tests passed. Six MCP tests failed because their test server needs `curl` in `/usr/bin`, which that machine does not have. Clippy for the launcher on Linux; the launcher's tests, `invariants` and `m0_categories` on macOS.
 - **The package** passed the release workflow's test on 2027-01-02, on Ubuntu 24.04 and 26.04, x86_64 and arm64 ([run 53286959027](https://github.com/Marioiubas/sandbox/actions/runs/53286959027), no release made). The profile is enough on 24.04. The six MCP tests passed in CI on 26.04.
 - **Not tested:** what AppArmor's boot service does with the file on Ubuntu 22.04, whose parser does not know `userns`.
+
+## 2027-01-02 — An outside research proposal, answered ([[Industrial Research Memo]])
+
+- **The proposal** came from another AI, through the owner. It asked for a critical memo and authorised no building.
+- **The answer:** most of it is built or already published by others. Qualify the candidate first. The large unknowns need an outside review, paid agent runs and users.
+- **Measured:** 64 defects planted in a copy of the authority code; the unit tests of `execspec` and `policy` caught 59. Three of the five others are real gaps in the tests. The code is right in all three places.
+- **Measured:** over 43 merges, 546 of 1,482 target-merge pairs lost their fuzzing evidence, 26 of them for tests or comments alone. Finer tracking is not worth it.
+- **Decided by the owner:** the three tests go in once the fuzzing run has ended.
+- **No product code changed here.** The run on `97c51bc` goes on.
+- **PR 43 was merged during that run** (`3be3642`). Hours on `97c51bc` do not count for today's `main` on four targets: `fetch_url`, `jsonrpc`, `kernel_report` and `shim_spec`. They count on the other 31.
