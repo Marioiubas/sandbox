@@ -54,8 +54,9 @@ cargo build --release --workspace --bins
 ./target/release/broker audit export --format ocsf
 ```
 
-On Ubuntu 23.10 or newer, install `code/packaging/apparmor/broker-bwrap` so
-bubblewrap may create user namespaces. Grants live in
+On Ubuntu 23.10 to 25.10, copy the three programs to `/usr/local/bin` and
+install `code/packaging/apparmor/broker`, so the broker may create user
+namespaces ([laptop guide](code/docs/deployment/laptop.md)). Grants live in
 `~/.config/broker/broker.toml` ([policy reference](code/docs/policy-reference.md)).
 
 ## Tests

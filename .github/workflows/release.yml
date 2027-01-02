@@ -134,7 +134,7 @@ jobs:
           for b in $BINS; do install -m 0755 "target/$TARGET/release/$b" "$stage/$b"; done
           install -m 0644 LICENSE "$stage/LICENSE"
           install -m 0644 packaging/README.dist.md "$stage/README.md"
-          install -m 0644 packaging/apparmor/broker-bwrap "$stage/apparmor/broker-bwrap"
+          install -m 0644 packaging/apparmor/broker "$stage/apparmor/broker"
           set --; for b in $BINS; do set -- "$@" "$stage/$b"; done
           sh packaging/check-static.sh "$@"
           echo "STAGE=$stage" >> "$GITHUB_ENV"
@@ -272,13 +272,17 @@ jobs:
   smoke:
     # The installed .deb as a normal user, with the AppArmor userns gate ON
     # (never turned off here), plus the static checks and the .rpm on Fedora.
+    # On Ubuntu 24.04 bwrap has no profile; 26.04 ships one. The package must
+    # work on both and change bwrap for no other program (ADR-094).
     needs: [meta, linux]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-24.04 }
-          - { arch: aarch64, runner: ubuntu-24.04-arm }
+          - { arch: x86_64, runner: ubuntu-24.04, bwrap: refused }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, bwrap: refused }
+          - { arch: x86_64, runner: ubuntu-26.04, bwrap: allowed }
+          - { arch: aarch64, runner: ubuntu-26.04-arm, bwrap: allowed }
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -304,7 +308,7 @@ jobs:
           sh code/packaging/check-static.sh --ldd "$@"
           "$d/broker" --version
           "$d/brokerd" --version
-      - name: The gate is on and bwrap cannot build a sandbox before the install
+      - name: The gate is on, and bwrap by itself does what this Ubuntu allows
         run: |
           [ -e "$GATE" ] || { echo "::error::this kernel has no AppArmor userns gate; the smoke test cannot prove the profile"; exit 1; }
           # Only ever tightened here: turned on if the image left it off.
@@ -312,12 +316,20 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap
           # Under the gate an unconfined program's new namespaces get no
-          # capabilities, so bwrap fails (on Ubuntu 24.04 at loopback setup).
-          if bwrap --unshare-user --unshare-net --ro-bind / / /bin/true; then
-            echo "::error::bwrap built a sandbox without the broker profile; the gate is not in effect"
-            exit 1
-          fi
-          echo "bwrap failed under the gate, as expected"
+          # capabilities, so bwrap fails (on Ubuntu 24.04 at loopback setup)
+          # unless the distribution has a profile for it (Ubuntu 26.04).
+          cat > "$RUNNER_TEMP/bwrap-alone.sh" <<'EOF'
+          got=refused
+          if bwrap --unshare-user --unshare-net --ro-bind / / /bin/true; then got=allowed; fi
+          echo "bwrap by itself: $got, expected: $1"
+          [ "$got" = "$1" ] || { echo "::error::bwrap by itself is $got, not $1"; exit 1; }
+          EOF
+          sh "$RUNNER_TEMP/bwrap-alone.sh" "${{ matrix.bwrap }}"
+          # The control for the steps below: without the profile the same
+          # broker works only where bwrap does.
+          got=refused
+          if BROKER_HOME=$(mktemp -d /tmp/bkh.XXXXXX) "$RUNNER_TEMP/broker-$VERSION-$TARGET/broker" doctor; then got=allowed; fi
+          [ "$got" = "${{ matrix.bwrap }}" ] || { echo "::error::broker doctor without the profile: $got"; exit 1; }
       - name: Install the .deb
         run: |
           deb=$(ls dist/broker_*.deb)
@@ -326,14 +338,13 @@ jobs:
         run: |
           dpkg -L broker
           for b in $BINS; do test -x "/usr/bin/$b"; done
-          test -f /etc/apparmor.d/broker-bwrap
+          test -f /etc/apparmor.d/broker
           if dpkg-query --control-show broker conffiles 2>/dev/null | grep -q apparmor; then
             echo "::error::the AppArmor profile must not be a conffile"; exit 1
           fi
-          sudo grep '^broker-bwrap ' /sys/kernel/security/apparmor/profiles
-          # The same bwrap command now succeeds, as the runner user: the
-          # package's profile is what allows it.
-          bwrap --unshare-user --unshare-net --ro-bind / / /bin/true
+          sudo grep '^broker ' /sys/kernel/security/apparmor/profiles
+          # For every other program bwrap does what it did before.
+          sh "$RUNNER_TEMP/bwrap-alone.sh" "${{ matrix.bwrap }}"
           test "$(cat "$GATE")" = 1
       - name: broker --version, broker doctor and a session, as the runner user
         run: |
@@ -347,16 +358,36 @@ jobs:
           broker audit verify
           broker daemon stop || true
           test "$(cat "$GATE")" = 1
-      - name: Removal unloads and deletes the profile; bwrap fails again
+      - name: The old profile breaks Ubuntu 26.04, and doctor's advice repairs it
+        if: matrix.bwrap == 'allowed'
+        run: |
+          BROKER_HOME=$(mktemp -d /tmp/bkh.XXXXXX); export BROKER_HOME
+          old=/etc/apparmor.d/broker-bwrap
+          sudo install -m 0644 code/packaging/apparmor/broker-bwrap "$old"
+          sudo apparmor_parser -r "$old"
+          sh "$RUNNER_TEMP/bwrap-alone.sh" refused
+          # The installed broker keeps working, since bwrap keeps its profile,
+          # and warns. One from the tarball, which has none, fails. Both say
+          # what to do.
+          advice="sudo apparmor_parser -R $old && sudo rm $old"
+          broker doctor | tee installed.txt
+          grep -F "$advice" installed.txt
+          if "$RUNNER_TEMP/broker-$VERSION-$TARGET/broker" doctor > tarball.txt; then
+            echo "::error::doctor passed without a profile"; exit 1
+          fi
+          cat tarball.txt
+          grep -F "$advice" tarball.txt
+          sh -c "$advice"
+          sh "$RUNNER_TEMP/bwrap-alone.sh" allowed
+          broker doctor
+      - name: Removal unloads and deletes the profile
         run: |
           sudo apt-get remove -y broker
-          test ! -e /etc/apparmor.d/broker-bwrap
-          if sudo grep -q '^broker-bwrap ' /sys/kernel/security/apparmor/profiles; then
-            echo "::error::broker-bwrap is still loaded after removal"; exit 1
+          test ! -e /etc/apparmor.d/broker
+          if sudo grep -q '^broker ' /sys/kernel/security/apparmor/profiles; then
+            echo "::error::the profile is still loaded after removal"; exit 1
           fi
-          if bwrap --unshare-user --unshare-net --ro-bind / / /bin/true; then
-            echo "::error::bwrap still builds a sandbox after removal"; exit 1
-          fi
+          sh "$RUNNER_TEMP/bwrap-alone.sh" "${{ matrix.bwrap }}"
           test "$(cat "$GATE")" = 1
       - name: The .rpm installs on Fedora (dnf pulls bubblewrap; no AppArmor there)
         run: |
@@ -368,7 +399,7 @@ jobs:
             for b in broker brokerd broker-sandbox-shim; do test -x "/usr/bin/$b"; done
             broker --version
             dnf -y -q remove broker
-            test ! -e /etc/apparmor.d/broker-bwrap' sh "$rpm"
+            test ! -e /etc/apparmor.d/broker' sh "$rpm"
 
   supply-chain:
     # SHA-256 checksums, SLSA provenance and keyless cosign signatures over

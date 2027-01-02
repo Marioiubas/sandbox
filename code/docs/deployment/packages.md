@@ -38,16 +38,20 @@ broker doctor
 | Path | |
 |---|---|
 | `/usr/bin/broker`, `/usr/bin/brokerd`, `/usr/bin/broker-sandbox-shim` | the programs |
-| `/etc/apparmor.d/broker-bwrap` | AppArmor profile for `/usr/bin/bwrap` (below) |
+| `/etc/apparmor.d/broker` | AppArmor profile for `broker` and `brokerd` (below) |
 | `/usr/share/doc/broker/` | README, licence and the SBOMs |
 
 ### The AppArmor note (Ubuntu 23.10 and newer)
 
 Ubuntu 23.10 and newer restrict unprivileged user namespaces through
 AppArmor (`kernel.apparmor_restrict_unprivileged_userns = 1`), and
-bubblewrap needs one to build the sandbox. The package ships the
-`broker-bwrap` profile, which grants `userns` to `/usr/bin/bwrap` and
-nothing else.
+bubblewrap needs one to build the sandbox. The package ships a profile that
+grants `userns` to `broker` and `brokerd` and to nothing else. A `bwrap` that
+they start keeps it. Started by any other program, `bwrap` may do what it
+could before.
+
+Ubuntu 26.04 has its own profile for `/usr/bin/bwrap`, which applies there as
+always: the broker works with this profile and without it.
 
 - On install, the profile is loaded with `apparmor_parser -r` only when
   AppArmor is running and the kernel exposes
@@ -59,14 +63,26 @@ nothing else.
   `broker run` refuses to start an agent without a working sandbox;
   `broker doctor` names the missing layer.
 - Removing the package unloads the profile and deletes the file (it is not
-  a conffile), so `bwrap` loses the exception with the package. Put local
-  additions in `/etc/apparmor.d/local/broker-bwrap`.
+  a conffile), so the exception goes with the package. Put local additions
+  in `/etc/apparmor.d/local/broker`.
 
-CI proves this on Ubuntu 24.04 (x86_64 and arm64) with the gate on: before
-the install `bwrap` cannot build a sandbox (the gate leaves its new
-namespaces without capabilities); after it the same `bwrap` command,
-`broker doctor` and a `broker run` session succeed as an ordinary user; after
-removal `bwrap` fails again.
+The release workflow checks this on Ubuntu 24.04 and 26.04 (x86_64 and
+arm64) with the gate on. `broker doctor` and a `broker run` session succeed
+as an ordinary user after the install; on 24.04 `broker doctor` fails without
+the profile. `bwrap` by itself does the same before the install, after it and
+after removal: refused on 24.04, allowed on 26.04.
+
+### From the older `broker-bwrap` profile
+
+Earlier builds and guides installed `/etc/apparmor.d/broker-bwrap`, which
+claims `/usr/bin/bwrap`. On Ubuntu 26.04 two profiles then claim it and
+AppArmor uses neither, so `bwrap` fails for other programs on the computer,
+and for a broker without the profile above. Remove the old one before you
+upgrade to 26.04, or when `broker doctor` says so:
+
+```bash
+sudo apparmor_parser -R /etc/apparmor.d/broker-bwrap && sudo rm /etc/apparmor.d/broker-bwrap
+```
 
 ## Fedora, RHEL and openSUSE
 
@@ -91,11 +107,12 @@ broker doctor
 The binaries are statically linked (musl). Install `bubblewrap` from your
 distribution: the broker uses only `/usr/bin/bwrap` or `/usr/local/bin/bwrap`,
 never one found on `PATH`. On Ubuntu 23.10 and newer, load the profile from
-the tarball (it covers `/usr/bin/bwrap`):
+the tarball (it covers the programs in `/usr/local/bin` and `/usr/bin`; on
+26.04 it is not needed):
 
 ```bash
-sudo install -m 0644 apparmor/broker-bwrap /etc/apparmor.d/broker-bwrap
-sudo apparmor_parser -r /etc/apparmor.d/broker-bwrap
+sudo install -m 0644 apparmor/broker /etc/apparmor.d/broker
+sudo apparmor_parser -r /etc/apparmor.d/broker
 ```
 
 ## macOS

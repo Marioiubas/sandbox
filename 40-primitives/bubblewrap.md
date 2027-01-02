@@ -9,8 +9,8 @@ status: verified
 confidence: high
 milestone: M0
 created: 2026-09-24
-updated: 2026-12-25
-related: ["[[seccomp-bpf]]", "[[Landlock]]", "[[Sandbox Launcher]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[OpenAI Codex CLI]]", "[[Claude Code and sandbox-runtime]]", "[[Risk Register]]", "[[Filesystem Control and Rollback]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[Git Smart-HTTP Adapter]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[I5 Config Outside Writable Mounts]]", "[[MCP Guard]]", "[[Tech Stack]]", "[[M0 Contained Run]]", "[[Conformance Probe Matrix]]"]
+updated: 2027-01-01
+related: ["[[seccomp-bpf]]", "[[Landlock]]", "[[Sandbox Launcher]]", "[[Two-Tier Isolation Design]]", "[[Topology-Forced Egress]]", "[[OpenAI Codex CLI]]", "[[Claude Code and sandbox-runtime]]", "[[Risk Register]]", "[[Filesystem Control and Rollback]]", "[[Threat Model Non-Goals]]", "[[Open Questions and Unverified Claims]]", "[[Git Smart-HTTP Adapter]]", "[[I2 Fail-Closed Launch]]", "[[I8 No Flag Disables Isolation]]", "[[I5 Config Outside Writable Mounts]]", "[[MCP Guard]]", "[[Tech Stack]]", "[[M0 Contained Run]]", "[[Conformance Probe Matrix]]", "[[ADR-094 The Broker's Profile Claims Only the Broker]]"]
 ---
 
 # bubblewrap
@@ -126,3 +126,4 @@ See `sources:` in the frontmatter; every URL is cited inline above.
 - 2026-09-24: GitHub's Ubuntu 22.04 runner exposes `kernel.apparmor_restrict_unprivileged_userns` but with value 0; its AppArmor 3.x has no `abi/4.0`, so the broker profile cannot load there (and is not needed). Ubuntu 24.04 runners work with the profile. CI installs the profile only when the gate is 1.
 - 2026-12-25: secrets that lie inside a writable root are now masked after the root is bound. Before, the bind showed them again and the launch was refused by its own check. By reading, not measured. Hidden directories of tenants are covered first ([[ADR-085 Tenants on One Host]]).
 - 2026-12-25: a mount point cannot be renamed, but the directory above it can, and the mask goes with it. On the host the secret then has a new name, which the next session's mask does not cover. Each directory between a writable root and something protected is now bound onto itself. By reading and type-check; CI runs it ([[ADR-085 Tenants on One Host]]).
+- 2027-01-01: Ubuntu 26.04 ships its own profile for `/usr/bin/bwrap` (`bwrap-userns-restrict`). With `broker-bwrap` beside it AppArmor used neither and bwrap failed for every program (GitHub's ubuntu-26.04). The installed profile now claims only `broker` and `brokerd` ([[ADR-094 The Broker's Profile Claims Only the Broker]]).

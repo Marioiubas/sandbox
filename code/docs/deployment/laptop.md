@@ -14,16 +14,21 @@ starts). Keep all three in one directory.
 | Tools inside sessions | `curl`, `git` and your agent, as usual | the same |
 
 On Ubuntu 23.10 and newer, AppArmor blocks unprivileged user namespaces by
-default. Install the profile in `packaging/apparmor/broker-bwrap`, which
-lets only the system `bwrap` create one:
+default. Install the profile in `packaging/apparmor/broker`, which lets only
+`broker` and `brokerd` in `/usr/bin` or `/usr/local/bin` create one. If you
+keep them elsewhere, change the path in it. Ubuntu 26.04 works without it,
+because it has a profile for `bwrap` itself:
 
 ```bash
-sudo install -m 0644 packaging/apparmor/broker-bwrap /etc/apparmor.d/broker-bwrap
+sudo install -m 0644 packaging/apparmor/broker /etc/apparmor.d/broker
 ```
 
 ```bash
-sudo apparmor_parser -r /etc/apparmor.d/broker-bwrap
+sudo apparmor_parser -r /etc/apparmor.d/broker
 ```
+
+If you installed the older `broker-bwrap` profile, remove it before you
+upgrade to Ubuntu 26.04 ([why](packages.md#from-the-older-broker-bwrap-profile)).
 
 `broker doctor` checks every layer. `broker run` refuses to start an agent
 if any required layer is missing; there is no flag that skips a layer.
