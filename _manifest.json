@@ -1489,7 +1489,8 @@
       "OpenAI Codex CLI",
       "Claude Code and sandbox-runtime",
       "Risk Register",
-      "Filesystem Control and Rollback"
+      "Filesystem Control and Rollback",
+      "ADR-094 The Broker's Profile Claims Only the Broker"
     ],
     "source_hints": "R primitive table row, Linux laptop row (full flag recipe; installer must handle AppArmor; literal paths), Codex pipeline paragraph and srt paragraph; tech-stack row 'Linux sandbox' (hakoniwa alternative). N01 Q3 (srt Linux: netns removed, socat bridges, literal paths, ripgrep deny-glob expansion; Codex pipeline) and Q2 (AppArmor sysctl), glob-handling inference (files created after start not covered). N05 section 4 Linux caveats.",
     "aliases": [
@@ -3570,7 +3571,8 @@
       "Fatigue-Resistant Approval Interfaces",
       "GCP Credential Access Boundaries",
       "ADR-013 Seatbelt for macOS MVP with VZ Hedge",
-      "ADR-090 One Commit for a Release Candidate"
+      "ADR-090 One Commit for a Release Candidate",
+      "ADR-094 The Broker's Profile Claims Only the Broker"
     ],
     "source_hints": "R risk table (copy all rows) and ECH watch item; Anthropic 'custom proxy repeatedly introduced vulnerabilities'. N05 section 5.5 (parser differential ~5.5 months exposed; buyer budget row: land via OSS, expand via compliance evidence) and gaps (vendor hook APIs unknown). SB (only 24% of CISOs have a separate AI-security budget line).",
     "aliases": [
@@ -3878,7 +3880,7 @@
     "title": "MOC Decisions",
     "type": "moc",
     "section": "decisions",
-    "summary": "The architecture decision records (ADR-001 to ADR-093) with the alternatives each rejected, and how to add a new one.",
+    "summary": "The architecture decision records (ADR-001 to ADR-094) with the alternatives each rejected, and how to add a new one.",
     "links_to": [
       "ADR-001 Value Lives in the Broker",
       "ADR-002 OS Process Sandbox by Default with VM Hard Tier",
@@ -3912,7 +3914,8 @@
       "ADR-089 Accelerators Stay Out of Reach",
       "ADR-091 Modules Keep to Their Layers",
       "ADR-092 What the Debugging Review Found",
-      "ADR-093 What the Second Debugging Round Found"
+      "ADR-093 What the Second Debugging Round Found",
+      "ADR-094 The Broker's Profile Claims Only the Broker"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -4662,7 +4665,8 @@
       "I2 Fail-Closed Launch",
       "I5 Config Outside Writable Mounts",
       "Sandbox Launcher",
-      "MOC Decisions"
+      "MOC Decisions",
+      "ADR-094 The Broker's Profile Claims Only the Broker"
     ],
     "source_hints": "Written during the M4 build (2026-10-01) from the release workflow, the nfpm configuration and their CI runs.",
     "aliases": [
@@ -6088,5 +6092,28 @@
       "policy_layers"
     ],
     "sources": []
+  },
+  {
+    "file": "95-decisions/ADR-094 The Broker's Profile Claims Only the Broker.md",
+    "title": "ADR-094 The Broker's Profile Claims Only the Broker",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "Ubuntu 26.04 ships its own AppArmor profile for /usr/bin/bwrap. The package's `broker-bwrap` claimed the same path, and the kernel uses neither of two profiles that claim one program: every sandbox was refused, and bwrap failed for every other program on the host. The package now ships a profile for `broker` and `brokerd` only. A bwrap they start keeps it where no profile claims bwrap, and gets the distribution's where one does. `broker doctor` names a conflict and the file to remove. CI runs on Ubuntu 26.04 too.",
+    "links_to": [
+      "ADR-042 Release Packaging as Built",
+      "bubblewrap",
+      "I2 Fail-Closed Launch",
+      "Sandbox Launcher",
+      "Risk Register",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-094",
+      "broker AppArmor profile"
+    ],
+    "sources": [
+      "https://github.com/torvalds/linux/blob/v7.0/security/apparmor/domain.c"
+    ]
   }
 ]

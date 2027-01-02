@@ -1,4 +1,8 @@
-# AppArmor profile for the broker's linux-native backend on Ubuntu 23.10+.
+# For a broker that runs from a build directory on Ubuntu 23.10 to 25.10, as in
+# CI. NOT for Ubuntu 26.04, and not for an installed broker: use `broker`, the
+# profile beside this one. Ubuntu 26.04 has its own profile for /usr/bin/bwrap.
+# With this one as well AppArmor uses neither, and bwrap fails for every
+# program on the host (ADR-094).
 #
 # Ubuntu restricts unprivileged user namespaces through AppArmor
 # (kernel.apparmor_restrict_unprivileged_userns = 1). bubblewrap needs a user

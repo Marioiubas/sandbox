@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-30
+updated: 2027-01-02
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -1186,3 +1186,12 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Checked** on macOS 26.5.2: 83 test binaries, 910 passed, none failed, 2 left out as always. Three clippy builds, the Linux code linted and not run. 26 repairs taken back one at a time: each time the test for it failed.
 - **CI failed at the first commit** (`43181dc`) and showed one more fault, on macOS: `brokerd` took a stopped process for one that had ended. A session whose first process paused was killed, and what the broker killed was recorded with the wrong signal. Repaired. Two of the new tests were at fault themselves, and one job could not install Rust.
 - **Not run here:** the formal gates. They need `cvc5`, which this Mac does not have: CI runs them.
+
+## 2027-01-01 — Ubuntu 26.04 and two profiles for bwrap ([[ADR-094 The Broker's Profile Claims Only the Broker]])
+
+- **Found from ComputeMesh:** on GitHub's ubuntu-26.04 every sandbox was refused once `broker-bwrap` was installed. Ubuntu 26.04 has its own profile for `/usr/bin/bwrap`, and AppArmor uses neither of two.
+- **Changed:** the package's profile is for `broker` and `brokerd` and leaves bwrap alone. `broker doctor` names a conflict and the file to remove; before, it advised installing the cause.
+- **CI:** the test job and the package test also run on Ubuntu 26.04.
+- **Checked** on a Mac mini with Ubuntu 26.04 (kernel 7.0, Landlock ABI 8), without the profile: 921 tests passed. Six MCP tests failed because their test server needs `curl` in `/usr/bin`, which that machine does not have. Clippy for the launcher on Linux; the launcher's tests, `invariants` and `m0_categories` on macOS.
+- **The package** passed the release workflow's test on 2027-01-02, on Ubuntu 24.04 and 26.04, x86_64 and arm64 ([run 53286959027](https://github.com/Marioiubas/sandbox/actions/runs/53286959027), no release made). The profile is enough on 24.04. The six MCP tests passed in CI on 26.04.
+- **Not tested:** what AppArmor's boot service does with the file on Ubuntu 22.04, whose parser does not know `userns`.

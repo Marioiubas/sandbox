@@ -14,8 +14,8 @@
 # (I5).
 #
 # The AppArmor profile is an ordinary package file, not a conffile, so it is
-# deleted with the package and never lingers to grant bwrap user namespaces
-# after removal; local changes belong in /etc/apparmor.d/local/broker-bwrap.
+# deleted with the package and never lingers to grant user namespaces
+# after removal; local changes belong in /etc/apparmor.d/local/broker.
 # The scripts load and unload it; they never change the userns sysctl and
 # never touch the system trust store.
 name: broker
@@ -57,8 +57,8 @@ contents:
     expand: true
     file_info:
       mode: 0755
-  - src: packaging/apparmor/broker-bwrap
-    dst: /etc/apparmor.d/broker-bwrap
+  - src: packaging/apparmor/broker
+    dst: /etc/apparmor.d/broker
     file_info:
       mode: 0644
   - src: packaging/README.dist.md
