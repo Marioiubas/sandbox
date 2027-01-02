@@ -4,7 +4,7 @@ aliases: ["ADR-094", "broker AppArmor profile"]
 type: decision
 section: decisions
 tags: [sandbox/decisions, decision, topic/supply-chain, platform/linux, invariant/i2]
-status: proposal
+status: built
 confidence: medium
 created: 2027-01-01
 updated: 2027-01-01
@@ -21,7 +21,7 @@ code: ["code/packaging/apparmor/broker", "code/packaging/apparmor/broker-bwrap",
 
 ## Status
 
-Built, not merged. An AI agent wrote it. The package part has not run yet: it needs root on Ubuntu, which only the release workflow has.
+Built. An AI agent wrote it. CI and the release workflow's package test passed on Ubuntu 24.04 and 26.04 ([run 53286959027](https://github.com/Marioiubas/sandbox/actions/runs/53286959027)). No person has reviewed it.
 
 ## Context
 
@@ -78,3 +78,4 @@ Upholds [[I2 Fail-Closed Launch]]: no layer is skipped, and the sysctl is never 
 ## Build log
 
 - 2027-01-01: created.
+- 2027-01-02: release workflow run 53286959027 at `9e0abb2`: every job passed. On 24.04 (x86_64 and arm64) `broker doctor` failed without the profile, and `broker doctor` and a session succeeded with it, while bwrap by itself stayed refused. On 26.04 the old profile broke bwrap, and the command from `broker doctor` repaired it.

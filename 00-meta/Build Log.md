@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2027-01-01
+updated: 2027-01-02
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -1193,4 +1193,5 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Changed:** the package's profile is for `broker` and `brokerd` and leaves bwrap alone. `broker doctor` names a conflict and the file to remove; before, it advised installing the cause.
 - **CI:** the test job and the package test also run on Ubuntu 26.04.
 - **Checked** on a Mac mini with Ubuntu 26.04 (kernel 7.0, Landlock ABI 8), without the profile: 921 tests passed. Six MCP tests failed because their test server needs `curl` in `/usr/bin`, which that machine does not have. Clippy for the launcher on Linux; the launcher's tests, `invariants` and `m0_categories` on macOS.
-- **Not run yet:** the package itself, on any Ubuntu. That the profile is enough on 24.04 is read from the kernel's source, not measured. It needs root; the release workflow does it.
+- **The package** passed the release workflow's test on 2027-01-02, on Ubuntu 24.04 and 26.04, x86_64 and arm64 ([run 53286959027](https://github.com/Marioiubas/sandbox/actions/runs/53286959027), no release made). The profile is enough on 24.04. The six MCP tests passed in CI on 26.04.
+- **Not tested:** what AppArmor's boot service does with the file on Ubuntu 22.04, whose parser does not know `userns`.
