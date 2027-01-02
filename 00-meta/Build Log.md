@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, topic/build]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-30
+updated: 2027-01-02
 summary: "Chronological, append-only log Claude Code writes while building: date, milestone, what changed, notes updated, ADRs created, test status."
 related: ["[[CLAUDE]]", "[[MVP Plan]]", "[[M0 Contained Run]]", "[[M1 Secrets Outside]]", "[[M2 Policy Audit and Learn]]", "[[M3 CI Identity and MCP]]", "[[M4 Harden and Ship]]", "[[Dashboard]]"]
 sources: []
@@ -1186,3 +1186,12 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Checked** on macOS 26.5.2: 83 test binaries, 910 passed, none failed, 2 left out as always. Three clippy builds, the Linux code linted and not run. 26 repairs taken back one at a time: each time the test for it failed.
 - **CI failed at the first commit** (`43181dc`) and showed one more fault, on macOS: `brokerd` took a stopped process for one that had ended. A session whose first process paused was killed, and what the broker killed was recorded with the wrong signal. Repaired. Two of the new tests were at fault themselves, and one job could not install Rust.
 - **Not run here:** the formal gates. They need `cvc5`, which this Mac does not have: CI runs them.
+
+## 2027-01-02 — An outside research proposal, answered ([[Industrial Research Memo]])
+
+- **The proposal** came from another AI, through the owner. It asked for a critical memo and authorised no building.
+- **The answer:** most of it is built or already published by others. Qualify the candidate first. The large unknowns need an outside review, paid agent runs and users.
+- **Measured:** 64 defects planted in a copy of the authority code; the unit tests of `execspec` and `policy` caught 59. Three of the five others are real gaps in the tests. The code is right in all three places.
+- **Measured:** over 43 merges, 546 of 1,482 target-merge pairs lost their fuzzing evidence, 26 of them for tests or comments alone. Finer tracking is not worth it.
+- **Decided by the owner:** the three tests go in once the fuzzing run has ended.
+- **No product code changed.** The run on `97c51bc` goes on.

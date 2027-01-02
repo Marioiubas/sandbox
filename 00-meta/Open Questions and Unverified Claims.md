@@ -7,7 +7,7 @@ tags: [sandbox/meta, meta, evidence/unverified]
 status: verified
 confidence: high
 created: 2026-09-24
-updated: 2026-12-30
+updated: 2027-01-02
 summary: "Every gap, source conflict and unverified claim from the report and research notes, each linked to the note that must carry the caveat."
 related: ["[[Landlock]]", "[[Filesystem Control and Rollback]]", "[[Audit Recorder and Event Schema]]", "[[EchoLeak M365 Copilot Exfiltration]]", "[[sandbox-runtime SOCKS NUL-Byte Bypass]]", "[[Mythos Preview Evaluation Escape]]", "[[Broker Cedar Schema]]", "[[Tech Stack]]", "[[Netguard Ingress]]", "[[Measurement Gaps]]", "[[Macaroons and Biscuit]]", "[[July 2026 Artifactory Egress Incident]]", "[[ADR-041 Kernel Denials on the Audit Record]]"]
 sources: []
@@ -93,6 +93,7 @@ Source keys: **R** = the report; **N01-N05** = research notes (01 isolation, 02 
 - [ ] The list of revocations and fences in memory grows for as long as the oldest open session lasts ([[ADR-078 Ends Do Not Wait for Other Work]], Limits). Whether that matters for a session of weeks has not been measured.
 - [x] Is the command that runs the one the evidence names? **Resolved 2026-12-25:** nothing compared them; a start that carries two different ones is now refused ([[ADR-083 What Runs Is What the Request Names]]).
 - [x] `broker doctor` did not count a revocation that is only in the daemon's memory. **Resolved 2026-12-24** ([[ADR-076 The Audit Record Decides What Is Revoked]], Limits).
+- [ ] **Three behaviours are right but have no test** (found 2027-01-02 by planting defects, [[Industrial Research Memo]]): a credential is attached only if its grant allowed every action of the request (`egress/authorize.rs`); a repository rule that cannot be evaluated refuses; the same for the base rules (`cedar/mod.rs`). The tests are written and go in once the fuzzing run on `97c51bc` has ended, because they change the `policy` crate's fingerprint. → [[SymCC CI Gates]], [[I4 Repo Policy Only Narrows]]
 
 ## Source conflicts
 
