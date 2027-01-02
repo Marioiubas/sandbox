@@ -7,9 +7,9 @@ tags: [sandbox/threat, concept, topic/policy, topic/approval, topic/ifc, adversa
 status: proposal
 confidence: high
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2027-01-02
 summary: "Four stated non-goals (misuse inside granted scope, text-only manipulation, host-kernel zero-days in the standard tier, operator abuse only partly addressed) and the residual 'prevents theft, not misuse' risk the design narrows but cannot remove."
-related: [AUTO]
+related: [AUTO, "[[ADR-095 One Way In to a Workload]]"]
 sources: [AUTO]
 ---
 
@@ -28,9 +28,10 @@ The broker prevents credential theft and unauthorised egress; it does not make a
 
 Deterministic systems share the same residual surface. Progent's authors state that it cannot stop attacks that stay inside least privilege (for example preference manipulation), offers no protection for text-only outputs, and depends on users not making approval errors ([arXiv 2504.11703](https://arxiv.org/html/2504.11703)); see [[Progent]]. The design-patterns paper says most patterns stop control-flow hijack but still allow manipulation of data parameters, and "we believe it is unlikely that general-purpose agents can provide meaningful and reliable safety guarantees" ([arXiv 2506.08837](https://arxiv.org/html/2506.08837)). "Branch steering" makes a valid, pre-approved branch fire via spoofed observations ([arXiv 2601.09923](https://arxiv.org/html/2601.09923v1)); see [[Branch-Steering Resistance]].
 
-Two further residuals follow from the design itself:
+Three further residuals follow from the design itself:
 
 - **Allowed domains remain exfiltration channels.** A gist or issue on an allowed github.com, a package registry acting as a proxy, and timing or request-count encoding all remain (research note 01 inference; the registry case is the unverified [[July 2026 Artifactory Egress Incident]] reported by [axeploit](https://axeploit.com/blog/the-hugging-face-sandbox-escape-everyone-watched-the-proxy-nobody-watched-port-53)). The conformance suite measures covert-channel bandwidth and reports it; it does not claim zero (probe category 11 in [[Conformance Probe Matrix]]).
+- **A workload that may be reached answers whoever connects.** Where the host's policy allows it, those answers pass no egress rule and are not recorded ([[ADR-095 One Way In to a Workload]]).
 - **The broker is itself custom code.** Anthropic's custom proxy "repeatedly introduced vulnerabilities" ([Anthropic](https://www.anthropic.com/engineering/how-we-contain-claude)). The broker's own bugs are in scope as a risk ([[Risk Register]]), not excluded.
 
 ## How the design narrows the residual

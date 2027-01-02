@@ -28,6 +28,9 @@ pub const SHIM_EXIT_REFUSED: i32 = 125;
 pub const STATUS_FD: i32 = 3;
 /// Linux: the shim's end of the seccomp notify channel to brokerd (ADR-043).
 pub const NOTIFY_FD: i32 = 4;
+/// Linux: the scheduler's listening socket, when the workload may be reached
+/// (ADR-095).
+pub const INBOUND_FD: i32 = 5;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Verify {
@@ -54,6 +57,9 @@ pub struct LinuxShim {
     /// [`NOTIFY_FD`] is open: hand the seccomp listener to brokerd (ADR-043).
     #[serde(default)]
     pub seccomp_notify: bool,
+    /// [`INBOUND_FD`] is open: pass its connections to this port (ADR-095).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbound_port: Option<u16>,
     /// The gVisor prototype: the host's kernel release. The shim refuses to
     /// start on that kernel, and leaves out Landlock, which the guest's does
     /// not have. Absent from every other build, whose shim cannot be told
@@ -227,6 +233,7 @@ pub fn main_with_args(args: Vec<OsString>) -> ! {
         "shim",
         "no_new_privs",
         "bridge",
+        "inbound",
         "landlock_fs",
         "seccomp",
         "verify_deny_read",
@@ -273,7 +280,7 @@ pub fn main_with_args(args: Vec<OsString>) -> ! {
         leave("brokerd is gone");
     }
     #[cfg(target_os = "linux")]
-    crate::backends::linux::inner::bridge::agent_starts();
+    crate::backends::linux::inner::helper::agent_starts();
     #[cfg(all(target_os = "linux", feature = "prototype-gvisor"))]
     if spec.linux.as_ref().is_some_and(|l| l.host_kernel.is_some()) {
         crate::backends::linux::guest::run_as_init();

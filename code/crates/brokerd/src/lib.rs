@@ -20,6 +20,7 @@ pub mod governance;
 pub mod harden;
 pub mod host_policy;
 pub mod identity;
+pub mod inbound;
 pub mod kernel_denials;
 pub mod l7_pipeline;
 pub mod labels;

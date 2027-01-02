@@ -113,7 +113,7 @@ pub mod unsupported {
 
 pub(crate) mod spawn {
     //! Spawn a sandbox command with the agent's stdio, a fresh session, only
-    //! fds 0-3 open (0-4 with a seccomp notify channel), and wait for the
+    //! fds 0-3 open (and up to two more for the shim), and wait for the
     //! shim's status line on fd 3.
 
     use crate::shim::{NOTIFY_FD, STATUS_FD, ShimStatus};
@@ -194,20 +194,21 @@ pub(crate) mod spawn {
         };
     }
 
-    /// `notify`: the sandbox's end of the seccomp notify channel (ADR-043),
-    /// placed at [`NOTIFY_FD`]; the shim sends its listener over it and
-    /// closes it before the agent runs.
+    /// `extra`: placed from [`NOTIFY_FD`] up, in order. The sandbox's end of
+    /// the seccomp notify channel (ADR-043), over which the shim sends its
+    /// listener, and the inbound socket (ADR-095). The shim closes them
+    /// before the agent runs.
     pub fn spawn_with_status(
         mut cmd: Command,
         stdio: [OwnedFd; 3],
-        notify: Option<OwnedFd>,
+        extra: Vec<OwnedFd>,
         cgroup_procs: Option<i32>,
         timeout: Duration,
     ) -> anyhow::Result<(Child, ShimStatus)> {
         let (r, w) = pipe_high()?;
         let wfd = w.as_raw_fd();
-        let notify = notify.map(fd_high).transpose()?;
-        let nfd = notify.as_ref().map(|n| n.as_raw_fd());
+        let extra = extra.into_iter().map(fd_high).collect::<std::io::Result<Vec<_>>>()?;
+        let raw: Vec<RawFd> = extra.iter().map(|n| n.as_raw_fd()).collect();
         let limit = max_fd();
         let [i, o, e] = stdio;
         cmd.stdin(Stdio::from(i)).stdout(Stdio::from(o)).stderr(Stdio::from(e));
@@ -232,12 +233,12 @@ pub(crate) mod spawn {
                 if libc::dup2(wfd, STATUS_FD) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
-                let mut first_closed = STATUS_FD + 1;
-                if let Some(n) = nfd {
-                    if libc::dup2(n, NOTIFY_FD) < 0 {
+                let mut first_closed = NOTIFY_FD;
+                for n in &raw {
+                    if libc::dup2(*n, first_closed) < 0 {
                         return Err(std::io::Error::last_os_error());
                     }
-                    first_closed = NOTIFY_FD + 1;
+                    first_closed += 1;
                 }
                 // Nothing of brokerd's (sockets, audit DB) crosses into the sandbox.
                 for fd in first_closed..limit {
@@ -248,9 +249,10 @@ pub(crate) mod spawn {
         }
         let mut child = cmd.spawn()?;
         drop(w);
-        // Only the sandbox holds its end now: when the shim closes it,
-        // brokerd's end sees EOF.
-        drop(notify);
+        // Only the sandbox holds them now: when the shim closes its end of
+        // the channel, brokerd's sees EOF, and when the sandbox is gone nobody
+        // connects to the inbound socket.
+        drop(extra);
         let status = read_status(r, timeout);
         match status {
             Some(st) if st.ok => Ok((child, st)),

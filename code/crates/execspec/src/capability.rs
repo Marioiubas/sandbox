@@ -233,6 +233,10 @@ impl Capability {
         if let Some(why) = over_ceiling(&self.limits, &req.limits) {
             return Err(exceeded(why));
         }
+        // No capability holds a way in (ADR-095).
+        if req.inbound.is_some() {
+            return Err(exceeded("inbound is not held".into()));
+        }
         Ok(())
     }
 }

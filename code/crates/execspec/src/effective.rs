@@ -68,6 +68,9 @@ pub struct EffectivePolicy {
     /// without one, so identities without governance are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub governance_digest: Option<String>,
+    /// The port it may be reached at (ADR-095); absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbound_port: Option<u16>,
 }
 
 /// Which capability, held by whom, delegated through which ancestors.
@@ -137,6 +140,7 @@ impl EffectivePolicy {
             }),
             task_restrictions_digest: layers.task_restrictions_digest.map(Into::into),
             governance_digest: layers.governance_digest.map(Into::into),
+            inbound_port: req.inbound.map(|i| i.port),
         }
     }
 

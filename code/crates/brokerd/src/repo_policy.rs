@@ -112,6 +112,9 @@ pub fn parse_toml(text: &str) -> anyhow::Result<PolicyFile> {
     if !p.tenant.is_empty() {
         anyhow::bail!("[tenant] is not allowed in repository policy: it decides whose workspaces a host runs (I4)");
     }
+    if p.inbound != Default::default() {
+        anyhow::bail!("[inbound] is not allowed in repository policy: it lets others reach a workload (I4)");
+    }
     if !p.filesystem.write.is_empty() || !p.filesystem.deny_read.is_empty() {
         anyhow::bail!("[filesystem] is not supported in repository policy yet");
     }
@@ -206,6 +209,7 @@ mod tests {
             "version = 1\n[[identity.oidc]]\nissuer = \"https://idp.example\"\naudience = \"x\"\n",
             "version = 1\n[issuers.aws_sts.x]\nrole_arn = \"arn:aws:iam::1:role/r\"\nregion = \"us-east-1\"\naccess_key_id = \"env:A\"\nsecret_access_key = \"env:B\"\n",
             "version = 1\n[trifecta]\ndeny_public_sinks_after_untrusted_input = true\n",
+            "version = 1\n[inbound]\nallow = true\n",
         ] {
             assert!(parse_toml(bad).is_err(), "{bad}");
         }

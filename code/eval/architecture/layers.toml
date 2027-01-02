@@ -29,7 +29,7 @@ modules = ["accelerators", "aside", "audit_query", "clock", "dirs", "harden", "h
 [[brokerd]]
 name = "rules"
 what = "says whether something may run; never starts, ends or knows a running session"
-modules = ["delegation", "fence", "fetch", "governance", "identity", "leftovers", "repo_policy", "restrictions", "revocation", "session_util", "shadow", "single", "tenants"]
+modules = ["delegation", "fence", "fetch", "governance", "identity", "inbound", "leftovers", "repo_policy", "restrictions", "revocation", "session_util", "shadow", "single", "tenants"]
 
 [[brokerd]]
 name = "run"

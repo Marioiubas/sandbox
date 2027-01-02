@@ -1195,3 +1195,14 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Checked** on a Mac mini with Ubuntu 26.04 (kernel 7.0, Landlock ABI 8), without the profile: 921 tests passed. Six MCP tests failed because their test server needs `curl` in `/usr/bin`, which that machine does not have. Clippy for the launcher on Linux; the launcher's tests, `invariants` and `m0_categories` on macOS.
 - **The package** passed the release workflow's test on 2027-01-02, on Ubuntu 24.04 and 26.04, x86_64 and arm64 ([run 53286959027](https://github.com/Marioiubas/sandbox/actions/runs/53286959027), no release made). The profile is enough on 24.04. The six MCP tests passed in CI on 26.04.
 - **Not tested:** what AppArmor's boot service does with the file on Ubuntu 22.04, whose parser does not know `userns`.
+
+## 2027-01-02 — A workload that may be reached ([[ADR-095 One Way In to a Workload]])
+
+- **Asked for by the owner:** ComputeMesh cannot run a service in the sandbox, because nobody can connect to one. This is the half that belongs here.
+- **Built:** `inbound` in the request, `[inbound] allow` in the policy and `inbound` for a tenant, `broker exec --inbound-fd`, the feature `inbound/v1`, and a helper in the sandbox that passes connections on. Linux in the broker tier only, off by default.
+- **An exception to "the proxy is the only way out":** what the workload answers passes no egress rule. So it is refused together with restrictions, data-policy decisions and delegated capabilities. Risk R26, probe row P23.
+- **A second AI agent read it** and found seven faults, none of them a way out. The worst: callers could use up the session's limit on processes and so end its bridge. All repaired; the ADR names them.
+- **Also changed for every session on Linux:** the shim waits until each helper says that it runs, and the bridge goes on when there is no thread for a connection.
+- **The test that lists the options of `broker exec`** failed, as it should, and now names the new one with its reason.
+- **Checked** on macOS 26.5.2: 923 tests passed, none failed. On a Mac mini with Ubuntu 26.04: 937 passed. Six MCP tests failed there, as before, because their test server needs `curl` in `/usr/bin`. Clippy on both, and for the two prototype builds on Linux.
+- **Not tested:** arm64 on Linux, other Ubuntu versions (CI runs them), long-lived connections, a real scheduler.

@@ -29,6 +29,9 @@ pub struct Tenant {
     pub mcp_servers: Vec<String>,
     /// The weakest isolation tier its workloads may run in.
     pub min_isolation: Option<String>,
+    /// Whether its workloads may be reached from outside (ADR-095).
+    #[serde(default)]
+    pub inbound: bool,
 }
 
 /// `pattern` covers `id`.
@@ -105,6 +108,9 @@ pub fn validate(p: &PolicyFile) -> Result<(), String> {
         }
         if let Some(m) = t.min_isolation.as_deref().filter(|m| !crate::restrictions::v2::TIERS.contains(m)) {
             return Err(format!("tenant.{name}: min_isolation {m:?} is not a tier"));
+        }
+        if t.inbound && !p.inbound.allow {
+            return Err(format!("tenant.{name}: inbound needs [inbound] allow = true"));
         }
         for n in &t.network {
             if !p.egress.iter().any(|e| e.id.as_deref() == Some(n)) {
@@ -236,6 +242,7 @@ mod tests {
             (b("workspaces = [\"b\"]\n"), "root"),
             (b("workspaces = [\"b\"]\nroot = \"/srv/b\"\nbogus = 1\n"), "bogus"),
             (b("workspaces = [\"b\"]\nroot = \"/srv/b\"\nmin_isolation = \"strong\"\n"), "not a tier"),
+            (b("workspaces = [\"b\"]\nroot = \"/srv/b\"\ninbound = true\n"), "needs [inbound]"),
             (b("workspaces = [\"b\"]\nroot = \"/srv/b\"\nnetwork = [\"nope\"]\n"), "no egress entry"),
             (b("workspaces = [\"b\"]\nroot = \"/srv/b\"\ncredentials = [\"nope\"]\n"), "no egress entry"),
             (b("workspaces = [\"b\"]\nroot = \"/srv/b\"\nmcp_servers = [\"nope\"]\n"), "no pinned server"),

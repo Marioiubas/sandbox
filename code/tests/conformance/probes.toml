@@ -273,3 +273,15 @@ control = ["m25_repairs::a_repository_without_a_git_directory_keeps_its_config",
 record = "partly"
 recorded = ["m25_repairs::a_repository_moved_into_the_project_is_set_aside"]
 gap = "The repository is renamed at the end of the session, not refused; it is live until then. The other spellings, push options and the memory limit have tests beside the code, not here."
+
+[[probe]]
+id = "P23"
+surface = "A workload that may be reached from outside"
+adr = ["ADR-095"]
+category = [1, 2, 3, 9]
+out_of_policy = "a way in the host's policy does not allow; one without its socket, or a socket without one; the broker's own port; from inside: the internet, the host's loopback, the metadata address, the scheduler's socket, the descriptors and memory of what passes connections on"
+denied = ["m26_inbound::a_way_in_is_off_unless_the_policy_says_so_and_needs_its_socket", "m26_inbound::the_workload_gains_nothing_it_can_use", "m26_inbound::a_way_in_that_fails_refuses_the_launch", "m26_inbound::a_host_that_cannot_says_so"]
+control = ["m26_inbound::callers_reach_the_workload_and_only_while_it_runs"]
+record = "partly"
+recorded = ["m26_inbound::a_way_in_is_off_unless_the_policy_says_so_and_needs_its_socket"]
+gap = "What the workload answers is neither judged nor recorded: that is what the policy allows, not a refusal. The kernel's refusals from inside are not asserted on the record. Linux only; on macOS the refusal is tested."

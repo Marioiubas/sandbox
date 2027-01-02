@@ -73,6 +73,7 @@ pub(super) fn req(f: &Fx) -> ExecutionRequest {
         fence: None,
         lease_expires_at: None,
         workspace_copy: None,
+        inbound: None,
     }
 }
 

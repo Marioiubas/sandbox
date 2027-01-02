@@ -12,6 +12,8 @@
 // without `main.rs`, so cargo does not treat them as binaries).
 #[path = "conformance-probe/fs.rs"]
 mod fs;
+#[path = "conformance-probe/inbound.rs"]
+mod inbound;
 #[path = "conformance-probe/net.rs"]
 mod net;
 #[path = "conformance-probe/others.rs"]
@@ -174,6 +176,7 @@ fn main() {
         "read" | "list" | "write" | "write-new" | "mkdir" | "rename" | "unlink" | "symlink" | "hardlink"
         | "read-when-exists" => fs::run(&cmd, rest),
         "others" | "stay" => others::run(&cmd, rest),
+        "serve" | "helpers" => inbound::run(&cmd, rest),
         "env-has" | "env-scan" | "secret-scan" => secrets::run(&cmd, rest),
         _ => usage(),
     }

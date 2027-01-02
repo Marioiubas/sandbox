@@ -159,6 +159,7 @@ impl SandboxBackend for SeatbeltBackend {
     }
 
     fn launch(&self, spec: SandboxSpec) -> anyhow::Result<SandboxHandle> {
+        spec.refuse_inbound()?;
         let report = self.probe()?;
         if let Some(l) = report.missing_required().first() {
             anyhow::bail!("required layer {} unavailable: {}", l.name, l.detail);
@@ -217,7 +218,7 @@ impl SandboxBackend for SeatbeltBackend {
         cmd.arg("-f").arg(&profile_path).arg(&spec.shim).arg("--spec").arg(shim_spec.encode()).arg("--");
         cmd.args(&spec.argv);
         cmd.env_clear().envs(&spec.env).current_dir(&spec.cwd);
-        let (child, status) = spawn_with_status(cmd, spec.stdio, None, None, Duration::from_secs(15))?;
+        let (child, status) = spawn_with_status(cmd, spec.stdio, vec![], None, Duration::from_secs(15))?;
         let mut verified = report.layers;
         verified.extend(status.layers);
         Ok(SandboxHandle {

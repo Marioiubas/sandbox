@@ -189,6 +189,7 @@ fn prepare(spec: &SandboxSpec, encoded: &str, data_sock: &Path) -> anyhow::Resul
 }
 
 pub fn launch(b: &GvisorBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHandle> {
+    spec.refuse_inbound()?;
     let report = probe(b);
     if let Some(l) = report.missing_required().first() {
         anyhow::bail!("required layer {} unavailable: {}", l.name, l.detail);
@@ -245,6 +246,7 @@ fn start(
         },
         linux: Some(LinuxShim {
             bridge_port,
+            inbound_port: None,
             data_sock: data_sock.clone(),
             writable: spec.fs.writable.clone(),
             deny_read: spec.fs.unreadable(),
@@ -263,7 +265,7 @@ fn start(
     cmd.args(runsc_args(&state, &bundle, &spec.session)).env_clear().current_dir("/");
     let procs = cgroup.as_ref().map(|c| c.procs_fd());
     die_with_parent(&mut cmd);
-    let (child, status) = spawn_with_status(cmd, spec.stdio, None, procs, Duration::from_secs(20))?;
+    let (child, status) = spawn_with_status(cmd, spec.stdio, vec![], procs, Duration::from_secs(20))?;
     let mut verified = report.layers;
     verified.extend(status.layers);
     if let Some(c) = &cgroup {

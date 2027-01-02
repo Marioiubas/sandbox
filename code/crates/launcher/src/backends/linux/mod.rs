@@ -22,7 +22,7 @@ use std::path::PathBuf;
 pub const BWRAP_CANDIDATES: &[&str] = &["/usr/bin/bwrap", "/usr/local/bin/bwrap"];
 
 /// The bridge port inside the sandbox's private network namespace.
-pub const BRIDGE_PORT: u16 = 3128;
+pub use crate::BRIDGE_PORT;
 
 pub struct LinuxBackend {
     pub bwrap: Option<PathBuf>,

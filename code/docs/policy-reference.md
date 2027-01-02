@@ -480,6 +480,7 @@ customers or projects on one host.
 | `credentials` | Credentials it may name. Absent: none. |
 | `mcp_servers` | Pinned MCP servers it may name. Absent: none. |
 | `min_isolation` | `broker`, `container` or `microvm`: the weakest tier it may use. |
+| `inbound` | `true`: its workloads may be reached from outside. Needs `[inbound] allow`. Absent: no. |
 
 - With one tenant in the file, a request that belongs to none is refused.
 - No session sees a tenant's `root`, except a workload its own workspace.
@@ -492,6 +493,23 @@ customers or projects on one host.
 
 The contract, with an example, is in
 [`contracts/execution-v1`](contracts/execution-v1/README.md).
+
+## Workloads that may be reached (ADR-095)
+
+```toml
+[inbound]                               # user or org policy only
+allow = true                            # default: false
+```
+
+With this a `broker exec` request may name one port its workload is reached
+at (`inbound`), on Linux in the `broker` tier. Without it such a request is
+refused `inbound_denied`.
+
+**What the workload answers leaves the sandbox past every `[[egress]]` rule,
+to whoever connects, and is not recorded.** It can still open no connection
+of its own beyond its grants. A request that is under a restriction overlay,
+carries data-policy decisions or names a delegated capability has no way in.
+A repository's policy cannot open one, and cannot close one either.
 
 ## Managed governance (ADR-066)
 

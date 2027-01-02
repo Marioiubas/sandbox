@@ -88,6 +88,9 @@ pub fn admit(p: &PolicyFile, req: &ExecutionRequest, ws: &Path) -> Result<(), Re
             return Err(denied(format!("tenant {name} may not use {kind} {x:?}")));
         }
     }
+    if req.inbound.is_some() && !t.inbound {
+        return Err(denied(format!("tenant {name}'s workloads may not be reached from outside")));
+    }
     if let Some(m) = req.mcp_servers.iter().find(|m| misplaced(p, &all, m)) {
         return Err(denied(format!("MCP server {m:?} keeps files outside tenant {name}'s root")));
     }

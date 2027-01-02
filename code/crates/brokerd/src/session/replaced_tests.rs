@@ -45,7 +45,7 @@ async fn a_workspace_replaced_during_the_start_is_refused() {
         let watch = crate::revocation::watch(&daemon.dirs);
         let terms = crate::enforcer::Terms::new(watch, id.as_str(), None, vec![], daemon.leases.clone());
         let stdio = [null(), null(), null()];
-        let r = daemon.start_assembled(&id, params, ws.clone(), &user.dir, &user.name, a, stdio, terms).await;
+        let r = daemon.start_assembled(&id, params, ws.clone(), &user.dir, &user.name, a, stdio.into(), terms).await;
         r.err().expect("nothing is launched here").message
     };
     assert!(start().await.contains("reached the sandbox"), "the control");

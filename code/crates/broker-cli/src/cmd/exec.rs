@@ -13,6 +13,7 @@ use super::{EXIT_BROKER, ctl};
 use brokerd::proto::{self, Incoming, Request, StartParams};
 use execspec::{ExecutionRequest, ExecutionResult, FailureReason, RequestIds, State};
 use std::collections::BTreeMap;
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -57,8 +58,16 @@ fn ids_of(bytes: &[u8]) -> RequestIds {
     RequestIds { workspace_id: s("workspace_id"), workload_id: s("workload_id"), attempt_id: s("attempt_id") }
 }
 
-pub fn exec(request: PathBuf, result: Option<PathBuf>, receipt: Option<PathBuf>) -> i32 {
+pub fn exec(request: PathBuf, result: Option<PathBuf>, receipt: Option<PathBuf>, inbound: Option<RawFd>) -> i32 {
     let now = brokerd::clock::now();
+    // First of all: what this process opens or starts must not get near it.
+    let inbound = match inbound.map(brokerd::inbound::inherited).transpose() {
+        Ok(fd) => fd,
+        Err(e) => {
+            eprintln!("broker: --inbound-fd: {e}");
+            return EXIT_REFUSED;
+        }
+    };
     let bytes = match std::fs::read(&request) {
         Ok(b) => b,
         Err(e) => {
@@ -76,7 +85,7 @@ pub fn exec(request: PathBuf, result: Option<PathBuf>, receipt: Option<PathBuf>)
         Err(e) => refused(e.reason, e.message),
         Ok(req) => {
             challenge = req.challenge.clone();
-            settle(run(req), &ids, now)
+            settle(run(req, inbound), &ids, now)
         }
     };
     if let Err(e) = emit(&res, result.as_deref()) {
@@ -98,7 +107,7 @@ pub fn exec(request: PathBuf, result: Option<PathBuf>, receipt: Option<PathBuf>)
     code
 }
 
-fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
+fn run(req: ExecutionRequest, inbound: Option<OwnedFd>) -> anyhow::Result<ExecutionResult> {
     let ids = RequestIds::from(&req);
     let dirs = ctl::dirs()?;
     // The request's environment, plus this process's PATH to find the
@@ -128,7 +137,10 @@ fn run(req: ExecutionRequest) -> anyhow::Result<ExecutionResult> {
     };
     let sock = ctl::connect_or_start(&dirs)?;
     let line = proto::to_line(&Request::new(Some(1), "session.start", serde_json::to_value(&params)?));
-    proto::send_with_fds(&sock, &line, &[0, 1, 2])?;
+    let fds: Vec<RawFd> = [0, 1, 2].into_iter().chain(inbound.as_ref().map(|i| i.as_raw_fd())).collect();
+    proto::send_with_fds(&sock, &line, &fds)?;
+    // The sandbox's from here on.
+    drop(inbound);
     sock.set_nonblocking(true)?;
     rt.block_on(async move {
         let stream = tokio::net::UnixStream::from_std(sock)?;

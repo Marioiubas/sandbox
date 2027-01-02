@@ -346,3 +346,34 @@ fn a_tier_report_repeats_isolation_and_explains_the_rest() {
     );
     assert_eq!(v.as_array().unwrap().len(), 3);
 }
+
+/// A port is in the identity a request is planned against; a request without
+/// one keeps the identity, and the bytes, it had.
+#[test]
+fn a_way_in_is_bounded_and_in_the_effective_policy() {
+    use crate::inbound::Inbound;
+    let layers = Layers {
+        policy_digest: "sha256:0",
+        restrictions_digest: None,
+        repository_policy: None,
+        capability: None,
+        task_restrictions_digest: None,
+        governance_digest: None,
+    };
+    let of = |r: &ExecutionRequest| EffectivePolicy::of(r, &layers, &LimitSupport::this_host());
+    let with = |port| ExecutionRequest { inbound: Some(Inbound { port }), ..req() };
+    assert!(!serde_json::to_string(&req()).unwrap().contains("inbound"));
+    assert!(!serde_json::to_string(&of(&req())).unwrap().contains("inbound"));
+    assert_ne!(of(&with(8080)).digest(), of(&req()).digest());
+    assert_ne!(of(&with(8080)).digest(), of(&with(8081)).digest());
+    for (port, ok) in [(0, false), (80, false), (1023, false), (1024, true), (65535, true)] {
+        let i = Inbound { port };
+        assert_eq!(i.check().is_ok(), ok, "{port}");
+        let r = crate::validate(&with(port), NOW).map_err(|e| e.reason);
+        assert_eq!(r, if ok { Ok(()) } else { Err(FailureReason::InvalidRequest) }, "{port}");
+    }
+    for bad in [r#"{}"#, r#"{"port": 65536}"#, r#"{"port": -1}"#, r#"{"port": "80"}"#, r#"{"port": 8080, "bind": "0"}"#]
+    {
+        assert!(serde_json::from_str::<Inbound>(bad).is_err(), "{bad}");
+    }
+}
