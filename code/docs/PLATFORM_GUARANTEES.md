@@ -7,7 +7,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 | Platform | Status | Isolation tier | CI |
 |---|---|---|---|
 | macOS 15, macOS 26 (Apple silicon) | supported | `broker`: Seatbelt (`sandbox-exec`) | `macos-15`, `macos-26` |
-| Ubuntu 22.04, Ubuntu 24.04 | supported | `broker`: bubblewrap with no network interface, seccomp, Landlock (ABI ≥ 1; ABI ≥ 4 also confines TCP) | `ubuntu-22.04`, `ubuntu-24.04` |
+| Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 | supported | `broker`: bubblewrap with no network interface, seccomp, Landlock (ABI ≥ 1; ABI ≥ 4 also confines TCP) | `ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-26.04` |
 | Other Linux with the same kernel features | expected to work, not tested | as Ubuntu | — |
 | Windows | not supported: the backend offers no tier, so every request is refused | none | — |
 | Hard tier (microVM, gVisor) | research prototypes, not shipped (ADR-062, ADR-074, ADR-075); release programs are checked to contain neither | none | workflow `isolation-bench`, job `tiers`; says nothing about a release |

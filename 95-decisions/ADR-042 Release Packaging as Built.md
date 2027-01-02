@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/supply-chain, topic/build, platform/li
 status: built
 confidence: medium
 created: 2026-10-01
-updated: 2026-10-01
+updated: 2027-01-01
 summary: "`release.yml` builds static musl binaries for x86_64 and aarch64 with cargo-zigbuild, .deb and .rpm with nfpm (all three programs in /usr/bin; the AppArmor profile is a plain package file loaded only where the userns gate exists and unloaded on removal; never the sysctl, never the trust store), a lipo-merged universal2 macOS build that stays unsigned until the owner's Developer ID exists, per-program CycloneDX SBOMs, SHA256SUMS, GitHub SLSA provenance and keyless cosign bundles (not stored cosign keys); tags make draft releases only."
-related: ["[[Tech Stack]]", "[[M4 Harden and Ship]]", "[[bubblewrap]]", "[[I2 Fail-Closed Launch]]", "[[I5 Config Outside Writable Mounts]]", "[[Sandbox Launcher]]", "[[MOC Decisions]]"]
+related: ["[[Tech Stack]]", "[[M4 Harden and Ship]]", "[[bubblewrap]]", "[[I2 Fail-Closed Launch]]", "[[I5 Config Outside Writable Mounts]]", "[[Sandbox Launcher]]", "[[ADR-094 The Broker's Profile Claims Only the Broker]]", "[[MOC Decisions]]"]
 sources: []
 superseded_by: 
 code: [".github/workflows/release.yml", "code/packaging/nfpm.yaml", "code/packaging/scripts/postinstall.sh", "code/packaging/scripts/preremove.sh", "code/packaging/check-static.sh", "code/packaging/sbom.sh", "code/docs/deployment/packages.md"]
@@ -22,6 +22,8 @@ code: [".github/workflows/release.yml", "code/packaging/nfpm.yaml", "code/packag
 ## Status
 
 built (2026-10-01, M4) for Linux packages, the static tarballs, the unsigned macOS build and the supply-chain files. Developer ID signing, notarisation and the Homebrew tap wait for the owner's accounts.
+
+**Changed by [[ADR-094 The Broker's Profile Claims Only the Broker]]** (2027-01-01): the AppArmor profile is now `/etc/apparmor.d/broker`, for `broker` and `brokerd`, and no longer claims `/usr/bin/bwrap`. Point 3 and the tests below describe the old one.
 
 ## Context
 

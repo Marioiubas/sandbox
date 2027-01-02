@@ -4,6 +4,8 @@
 //! The bwrap argument builder is platform-independent (golden-tested on
 //! every host); probing, launching and the inner layers are Linux-only.
 
+#[cfg(any(test, target_os = "linux"))]
+mod apparmor;
 pub mod bwrap;
 #[cfg(all(test, target_os = "linux"))]
 mod crash_tests;

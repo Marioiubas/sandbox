@@ -1,0 +1,24 @@
+# AppArmor profile for the broker's linux-native backend on Ubuntu 23.10+.
+#
+# Ubuntu restricts unprivileged user namespaces through AppArmor
+# (kernel.apparmor_restrict_unprivileged_userns = 1). bubblewrap needs one to
+# build the sandbox. This profile grants `userns` to `broker` and `brokerd`,
+# and a bwrap that they start keeps it where no profile claims
+# /usr/bin/bwrap (Ubuntu 24.04). Where the distribution has one (Ubuntu
+# 26.04), that one applies to bwrap as always.
+#
+# It claims the broker's own programs, never /usr/bin/bwrap: two profiles that
+# claim one program cancel each other, for every program on the host that uses
+# bwrap (ADR-094). It does not change the sysctl. Programs installed
+# elsewhere need their own path here.
+#
+# Install: sudo install -m 0644 broker /etc/apparmor.d/broker
+#          sudo apparmor_parser -r /etc/apparmor.d/broker
+abi <abi/4.0>,
+include <tunables/global>
+
+profile broker /usr/{,local/}bin/broker{,d} flags=(unconfined) {
+  userns,
+
+  include if exists <local/broker>
+}

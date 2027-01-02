@@ -1,6 +1,7 @@
 //! Linux-only parts of `linux-native`: probe, launch, and the inner layers
 //! the shim applies inside the namespace.
 
+use super::apparmor;
 use super::bwrap::{BwrapInputs, args, read_allowlist};
 use super::{BRIDGE_PORT, LinuxBackend, layer};
 use crate::backends::seatbelt::check_outside_writable;
@@ -73,7 +74,7 @@ fn userns_test(bwrap: &Path) -> Result<(), String> {
         if let Ok(v) = std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
             && v.trim() == "1"
         {
-            msg.push_str(" (Ubuntu AppArmor restricts unprivileged user namespaces; install the broker AppArmor profile for bwrap)");
+            msg.push_str(&format!(" ({})", apparmor::advice(Path::new(apparmor::PROFILES), bwrap)));
         }
         Err(msg)
     }
@@ -89,12 +90,11 @@ pub fn probe(b: &LinuxBackend) -> BackendReport {
             match userns_test(p) {
                 Ok(()) => {
                     userns = Some(true);
-                    layers.push(layer(
-                        "userns+netns",
-                        true,
-                        true,
-                        "unprivileged user, PID and empty network namespaces",
-                    ));
+                    let mut d = String::from("unprivileged user, PID and empty network namespaces");
+                    if let Some(c) = apparmor::conflict(Path::new(apparmor::PROFILES), p) {
+                        d.push_str(&format!("; WARNING: bwrap fails for other programs: {c}"));
+                    }
+                    layers.push(layer("userns+netns", true, true, d));
                 }
                 Err(e) => {
                     userns = Some(false);

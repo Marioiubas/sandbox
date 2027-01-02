@@ -23,7 +23,8 @@ steps:
   # 1. Install broker, brokerd and broker-sandbox-shim on PATH, outside the
   #    workspace (the broker refuses binaries the agent could overwrite).
   # 2. On Ubuntu 24.04 runners, allow bubblewrap's user namespace:
-  #    install packaging/apparmor/broker-bwrap (see the laptop guide).
+  #    install packaging/apparmor/broker (see the laptop guide). Ubuntu
+  #    26.04 runners need nothing here.
   # 3. Write broker.toml into BROKER_HOME, outside the workspace (below).
   - uses: <owner>/<repo>/code/integrations/github-action@<ref>
     with:

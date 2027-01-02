@@ -1187,6 +1187,15 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **CI failed at the first commit** (`43181dc`) and showed one more fault, on macOS: `brokerd` took a stopped process for one that had ended. A session whose first process paused was killed, and what the broker killed was recorded with the wrong signal. Repaired. Two of the new tests were at fault themselves, and one job could not install Rust.
 - **Not run here:** the formal gates. They need `cvc5`, which this Mac does not have: CI runs them.
 
+## 2027-01-01 — Ubuntu 26.04 and two profiles for bwrap ([[ADR-094 The Broker's Profile Claims Only the Broker]])
+
+- **Found from ComputeMesh:** on GitHub's ubuntu-26.04 every sandbox was refused once `broker-bwrap` was installed. Ubuntu 26.04 has its own profile for `/usr/bin/bwrap`, and AppArmor uses neither of two.
+- **Changed:** the package's profile is for `broker` and `brokerd` and leaves bwrap alone. `broker doctor` names a conflict and the file to remove; before, it advised installing the cause.
+- **CI:** the test job and the package test also run on Ubuntu 26.04.
+- **Checked** on a Mac mini with Ubuntu 26.04 (kernel 7.0, Landlock ABI 8), without the profile: 921 tests passed. Six MCP tests failed because their test server needs `curl` in `/usr/bin`, which that machine does not have. Clippy for the launcher on Linux; the launcher's tests, `invariants` and `m0_categories` on macOS.
+- **The package** passed the release workflow's test on 2027-01-02, on Ubuntu 24.04 and 26.04, x86_64 and arm64 ([run 53286959027](https://github.com/Marioiubas/sandbox/actions/runs/53286959027), no release made). The profile is enough on 24.04. The six MCP tests passed in CI on 26.04.
+- **Not tested:** what AppArmor's boot service does with the file on Ubuntu 22.04, whose parser does not know `userns`.
+
 ## 2027-01-02 — An outside research proposal, answered ([[Industrial Research Memo]])
 
 - **The proposal** came from another AI, through the owner. It asked for a critical memo and authorised no building.
@@ -1194,4 +1203,5 @@ New tags or link verbs proposed during the build (see [[Vault Conventions]]):
 - **Measured:** 64 defects planted in a copy of the authority code; the unit tests of `execspec` and `policy` caught 59. Three of the five others are real gaps in the tests. The code is right in all three places.
 - **Measured:** over 43 merges, 546 of 1,482 target-merge pairs lost their fuzzing evidence, 26 of them for tests or comments alone. Finer tracking is not worth it.
 - **Decided by the owner:** the three tests go in once the fuzzing run has ended.
-- **No product code changed.** The run on `97c51bc` goes on.
+- **No product code changed here.** The run on `97c51bc` goes on.
+- **PR 43 was merged during that run** (`3be3642`). Hours on `97c51bc` do not count for today's `main` on four targets: `fetch_url`, `jsonrpc`, `kernel_report` and `shim_spec`. They count on the other 31.

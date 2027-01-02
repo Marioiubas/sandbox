@@ -62,11 +62,12 @@ jobs:
           command: check advisories licenses sources bans
 
   test:
-    # M0 matrix from the milestone note: macOS 15/26, Ubuntu 22.04/24.04.
+    # M0 matrix from the milestone note: macOS 15/26, Ubuntu 22.04/24.04; and
+    # Ubuntu 26.04, which has its own AppArmor profile for bwrap (ADR-094).
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, macos-15, macos-26]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -82,11 +83,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bubblewrap
           # Ubuntu 23.10+ gates unprivileged user namespaces behind AppArmor.
-          # Grant userns to the system bwrap only (the installer's approach).
-          # AppArmor 3.x (Ubuntu 22.04) cannot express `userns`; there the
-          # runner-only fallback is to lift the gate for this CI VM.
-          gate=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          if [ -f "$gate" ] && [ "$(cat "$gate")" = "1" ]; then
+          # Grant it to the system bwrap, but only where bwrap has none:
+          # beside Ubuntu 26.04's own profile, ours would break it.
+          # The tests run from target/, so the installed profile does not
+          # cover them. AppArmor 3.x (Ubuntu 22.04) cannot express `userns`;
+          # there the runner-only fallback is to lift the gate for this VM.
+          if ! bwrap --unshare-user --unshare-net --ro-bind / / /bin/true; then
             sudo install -m 0644 packaging/apparmor/broker-bwrap /etc/apparmor.d/broker-bwrap
             sudo apparmor_parser -r /etc/apparmor.d/broker-bwrap || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
