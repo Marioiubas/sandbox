@@ -41,6 +41,7 @@ result goes to `--result` (or stderr).
 | `challenge` | Optional (feature `exec_receipt/v1`). A verifier's fresh nonce, 32 to 128 lowercase hex digits (an even count). It is recorded on the session's `session.start` row and bound by the receipt. A malformed one refuses the request (`invalid_request`). |
 | `fence` | Optional (feature `fencing/v1`). The scheduler's fencing token for this workload, an integer from 1 to 2^53, higher for each newer lease. A fenced request's `not_after` is at most 7 days ahead. See "Attempt fencing" below. |
 | `workspace_copy` | Required for `isolation: "microvm"`, refused for every other tier (feature `workspace_copy/v1`). The workload runs on a copy of the workspace and only declared outputs come back. See "Running on a copy" below. |
+| `inbound` | Optional (feature `inbound/v1`). `{"port": N}`, 1024 to 65535 and not 3128: the one port the workload may be reached at. Needs `--inbound-fd`. See "A workload that may be reached" below. |
 | `lease_expires_at` | Optional (feature `leases/v1`), only with `fence`. When the scheduler's lease on this attempt lapses, as unix seconds: after now, at most 300 s ahead, and not after `not_after`. See "Leases across hosts" below. |
 
 A request **only narrows** the host's policy. It never carries a secret:
@@ -72,7 +73,7 @@ credentials stay in the broker and reach the workload as sentinels.
 `signalled`, `deadline`, `cancelled`, `revoked`, `superseded`,
 `lease_expired`, `memory_limit`, `workspace_copy_required`,
 `workspace_copy_unsupported`, `workspace_too_large`, `tenant_denied`,
-`broker_unavailable`.
+`inbound_unsupported`, `inbound_denied`, `broker_unavailable`.
 
 `broker exec` exits with the workload's code on success or failure, 124 at
 a deadline or a lapsed lease, 130 when cancelled, and 125 when refused or on error.
@@ -458,6 +459,7 @@ A request is refused `tenant_denied`, and nothing runs, when:
   absent list allows none), or a server whose files a link has led out of
   the tenant's `root`;
 - its `isolation` is weaker than `min_isolation`;
+- it has `inbound`, and the tenant does not have `inbound = true`;
 - its program, or that program's interpreter, lies in a tenant's directory
   outside this workspace.
 
@@ -470,6 +472,43 @@ behaves as before.
 
 Tenants share one user and one kernel. For code you do not trust, set
 `min_isolation = "microvm"`, and read the limits below.
+
+## A workload that may be reached (ADR-095, feature `inbound/v1`)
+
+A service listens on a port. With `"inbound": {"port": 8080}` you hand the
+broker a **listening Unix stream socket**, and whoever connects to it reaches
+`127.0.0.1:8080` inside the sandbox:
+
+```sh
+broker exec --request req.json --result res.json --inbound-fd 9
+```
+
+- **The first byte is the broker's.** `1`: something listens at the port, and
+  everything after it is the workload's. `0`, then the end: nothing listens
+  (yet). Read it before you pass anything on. A program that hangs still
+  gives `1`: to know that it answers, ask it something.
+- **You decide who may connect.** The broker opens no port on the host. Keep
+  the socket outside the workspace, where the workload cannot replace it. Close
+  your own copy of the socket after the start: then a connection is refused
+  once the workload has ended. Otherwise it waits for nobody.
+- At most 512 connections are passed on at once, fewer where the limit on open
+  files is low. Further ones wait.
+- `broker capabilities` lists the feature only where a request can use it:
+  Linux, the `broker` tier, `[inbound] allow = true` in `broker.toml`, and no
+  restriction overlay.
+
+| Refused with | When |
+|---|---|
+| `inbound_unsupported` | This host cannot do it: macOS, or another tier. |
+| `inbound_denied` | The host's policy does not allow it, or a restriction overlay or data-policy decisions apply. |
+| `tenant_denied` | The tenant has no `inbound = true`. |
+| `capability_exceeded` | The request names a delegated capability. None holds a way in. |
+| `invalid_request` | No socket came with it, a socket came without `inbound`, it is not a listening Unix stream socket, or the port is out of range. |
+
+**Every answer is a way out.** It passes no `[[egress]]` rule and is not
+recorded: `session.start` names the port, and nothing names the callers. To
+the workload every caller is `127.0.0.2`. The workload itself can open no
+connection it could not open without it, and never holds the socket.
 
 ## Limits of what this gives you
 

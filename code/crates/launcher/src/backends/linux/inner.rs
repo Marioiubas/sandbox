@@ -195,6 +195,7 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
             writable: spec.fs.writable.clone(),
             deny_read: spec.fs.unreadable(),
             seccomp_notify: true,
+            inbound_port: spec.inbound.as_ref().map(|i| i.port),
             #[cfg(feature = "prototype-gvisor")]
             host_kernel: None,
         }),
@@ -236,7 +237,9 @@ pub fn launch(b: &LinuxBackend, spec: SandboxSpec) -> anyhow::Result<SandboxHand
     let mut cmd = Command::new(&bwrap);
     cmd.args(&argv).env_clear().envs(&spec.env).current_dir("/");
     let procs = cgroup.as_ref().map(|c| c.procs_fd());
-    match spawn_with_status(cmd, spec.stdio, Some(theirs), procs, Duration::from_secs(15)) {
+    // In this order: `NOTIFY_FD`, `INBOUND_FD`.
+    let extra = [theirs].into_iter().chain(spec.inbound.map(|i| i.listener)).collect();
+    match spawn_with_status(cmd, spec.stdio, extra, procs, Duration::from_secs(15)) {
         Ok((child, status)) => {
             let mut verified = report.layers;
             verified.extend(status.layers);
@@ -289,6 +292,14 @@ pub fn apply(l: &LinuxShim, layers: &mut Vec<LayerStatus>) -> anyhow::Result<Vec
     //    Started before seccomp forbids new AF_UNIX sockets (Codex order).
     bridge::start(l.bridge_port, &l.data_sock)?;
     layers.push(layer("bridge", true, true, format!("127.0.0.1:{} -> {}", l.bridge_port, l.data_sock.display())));
+    //    And, when the request names a port, the way in (ADR-095).
+    if let Some(port) = l.inbound_port {
+        if port == l.bridge_port {
+            anyhow::bail!("port {port} is the bridge's");
+        }
+        inbound::start(port)?;
+        layers.push(layer("inbound", true, true, format!("the scheduler's socket -> 127.0.0.1:{port}")));
+    }
 
     // 3. Landlock. The gVisor prototype's guest kernel has none; there the
     //    mounts decide, and `own_kernel` above has shown that it is a guest.
@@ -313,7 +324,10 @@ pub fn apply(l: &LinuxShim, layers: &mut Vec<LayerStatus>) -> anyhow::Result<Vec
 
     // 5. Hand the listener to brokerd before any notified syscall (the shim
     //    would otherwise wait on itself), then close it and the channel.
-    let closed = notify::hand_over(installed, l.seccomp_notify, layers)?;
+    let mut closed = notify::hand_over(installed, l.seccomp_notify, layers)?;
+    if l.inbound_port.is_some() {
+        closed.push(crate::shim::INBOUND_FD);
+    }
 
     // 6. Verify the seccomp layer from inside. With a listener this is a
     //    round trip through brokerd, which answers EPERM; ENOSYS means
@@ -417,6 +431,8 @@ fn landlock_apply(l: &LinuxShim, layers: &mut Vec<LayerStatus>) -> anyhow::Resul
 }
 
 pub(crate) mod bridge;
+pub(crate) mod helper;
+pub(crate) mod inbound;
 mod notify;
 pub mod seccomp;
 mod syscalls;

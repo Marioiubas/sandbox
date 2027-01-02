@@ -69,6 +69,7 @@ fn size(spec: &SandboxSpec) -> anyhow::Result<Request> {
 }
 
 pub fn launch(spec: SandboxSpec) -> anyhow::Result<SandboxHandle> {
+    spec.refuse_inbound()?;
     let report = probe();
     let missing: Vec<_> = report.missing_required().iter().map(|l| format!("{} ({})", l.name, l.detail)).collect();
     if !missing.is_empty() {
@@ -103,7 +104,7 @@ pub fn launch(spec: SandboxSpec) -> anyhow::Result<SandboxHandle> {
     write_new(&vm.join("plan.json"), &serde_json::to_vec(&plan)?)?;
     let mut cmd = Command::new(spec.shim.with_file_name("broker-vm-run"));
     cmd.arg(&vm).env_clear().current_dir("/");
-    let started = spawn_with_status(cmd, spec.stdio, None, None, Duration::from_secs(60));
+    let started = spawn_with_status(cmd, spec.stdio, vec![], None, Duration::from_secs(60));
     let (child, status) = started.map_err(|e| {
         // Killed or refused, its machine is gone before anyone retries.
         sweep(&spec.session_dir);

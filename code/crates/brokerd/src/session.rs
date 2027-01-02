@@ -239,7 +239,7 @@ impl Daemon {
         if params.argv.is_empty() {
             return Err("no command given".into());
         }
-        let stdio: [OwnedFd; 3] = fds.try_into().map_err(|_| "session.start needs exactly 3 file descriptors")?;
+        let (stdio, fourth) = crate::inbound::split(fds)?;
         let cwd = PathBuf::from(&params.cwd);
         if !cwd.is_absolute() {
             return Err("cwd must be absolute".into());
@@ -281,6 +281,7 @@ impl Daemon {
             }
             None => (crate::tenants::local(load_user_policy(&self.dirs)?, &cwd)?, None),
         };
+        let io = crate::inbound::Handed { stdio, inbound: crate::inbound::claim(params.execution.as_ref(), fourth)? };
         let roots = crate::identity::roots(&self.dirs, &user_policy)?;
         let identity = match params.identity_token.as_ref().filter(|t| !t.0.is_empty()) {
             None => crate::login::session_identity(self, &user_policy, &roots)
@@ -379,7 +380,7 @@ impl Daemon {
                     _ => {
                         let who = a.identity.as_ref().map(|i| (i.issuer.clone(), i.subject.clone()));
                         let terms = terms.known_as(who, a.governance_digest.clone());
-                        self.start_assembled(id, params, cwd, &home, &user.name, a, stdio, terms).await
+                        self.start_assembled(id, params, cwd, &home, &user.name, a, io, terms).await
                     }
                 }
             }
@@ -403,7 +404,7 @@ impl Daemon {
         home: &Path,
         username: &str,
         assembled: Assembled,
-        stdio: [OwnedFd; 3],
+        io: crate::inbound::Handed,
         terms: crate::enforcer::Terms,
     ) -> Result<Running, StartFailure> {
         let Assembled {
@@ -457,7 +458,7 @@ impl Daemon {
                 &session_dir,
                 &session_tmp,
                 platform_tmp,
-                stdio,
+                io,
                 grants,
                 warnings,
                 shadow,

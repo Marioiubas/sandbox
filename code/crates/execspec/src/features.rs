@@ -47,8 +47,13 @@ pub const TENANTS: &str = "tenants/v1";
 /// `fleet_revocations` in capabilities: a `broker.revocations/v1` list ends
 /// and refuses what it names, `revoked` (ADR-086).
 pub const FLEET_REVOCATIONS: &str = "fleet_revocations/v1";
-/// Every feature this version supports, as a host advertises them.
-pub const ALL: [&str; 16] = [
+/// `inbound` on a request and `broker exec --inbound-fd`: one port of the
+/// workload's can be reached from outside (ADR-095). Listed only by a host
+/// that can do it and whose policy allows it.
+pub const INBOUND: &str = "inbound/v1";
+/// Every feature this version supports. A host advertises them all, but for
+/// [`INBOUND`].
+pub const ALL: [&str; 17] = [
     EFFECTIVE_POLICY,
     CAPABILITY,
     RESTRICTIONS_V2,
@@ -65,4 +70,5 @@ pub const ALL: [&str; 16] = [
     TIERS,
     TENANTS,
     FLEET_REVOCATIONS,
+    INBOUND,
 ];

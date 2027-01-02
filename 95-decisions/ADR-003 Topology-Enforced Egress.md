@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/egress, topic/dns, topic/isolation, pl
 status: proposal
 confidence: high
 created: 2026-09-24
-updated: 2026-09-24
+updated: 2027-01-02
 summary: "Enforce egress by topology (no NIC or loopback-only plus UDS or vsock), rejecting HTTP_PROXY-only and eBPF-redirect-only designs."
-related: ["[[Topology-Forced Egress]]", "[[Netguard Ingress]]", "[[Local Credential Proxies]]", "[[MCP Gateways]]", "[[seccomp-bpf]]", "[[ADR-009 Broker-Only DNS Resolution]]", "[[Sandbox Launcher]]", "[[Hostname Canonicaliser]]", "[[AgentSentinel]]", "[[Conformance Probe Matrix]]", "[[Mythos Preview Evaluation Escape]]", "[[Nx s1ngularity Supply-Chain Attack]]", "[[I2 Fail-Closed Launch]]", "[[I6 Single Canonicaliser]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-013 Seatbelt for macOS MVP with VZ Hedge]]", "[[ADR-006 Deny Unmatched L7 Requests]]", "[[M0 Contained Run]]", "[[Open Questions and Unverified Claims]]", "[[ADR-004 Selective TLS Termination with Per-Session CA]]"]
+related: ["[[Topology-Forced Egress]]", "[[Netguard Ingress]]", "[[Local Credential Proxies]]", "[[MCP Gateways]]", "[[seccomp-bpf]]", "[[ADR-009 Broker-Only DNS Resolution]]", "[[Sandbox Launcher]]", "[[Hostname Canonicaliser]]", "[[AgentSentinel]]", "[[Conformance Probe Matrix]]", "[[Mythos Preview Evaluation Escape]]", "[[Nx s1ngularity Supply-Chain Attack]]", "[[I2 Fail-Closed Launch]]", "[[I6 Single Canonicaliser]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-002 OS Process Sandbox by Default with VM Hard Tier]]", "[[ADR-013 Seatbelt for macOS MVP with VZ Hedge]]", "[[ADR-006 Deny Unmatched L7 Requests]]", "[[M0 Contained Run]]", "[[Open Questions and Unverified Claims]]", "[[ADR-004 Selective TLS Termination with Per-Session CA]]", "[[ADR-095 One Way In to a Workload]]"]
 sources: ["https://dev.to/skwuwu/controlling-ai-agent-outbound-traffic-at-the-kernel-level14ms-overhead-2p8o", "https://www.langchain.com/blog/how-auth-proxy-secures-network-access-for-langsmith-agent-sandboxes", "https://docs.stacklok.com/toolhive/guides-cli/network-isolation", "https://github.com/Infisical/agent-vault", "https://github.com/anthropic-experimental/sandbox-runtime", "https://raw.githubusercontent.com/openai/codex/main/codex-rs/linux-sandbox/README.md", "https://vercel.com/blog/a-sandbox-without-a-network-boundary-is-only-half-a-sandbox", "https://docs.ebpf.io/linux/program-type/BPF_PROG_TYPE_CGROUP_SOCK_ADDR/", "https://arxiv.org/html/2509.07764v1", "https://www.lesswrong.com/posts/xtnSzhA3TvExN4ZhG/claude-mythos-preview-system-card", "https://nx.dev/blog/s1ngularity-postmortem"]
 ---
 
@@ -20,6 +20,8 @@ sources: ["https://dev.to/skwuwu/controlling-ai-agent-outbound-traffic-at-the-ke
 ## Status
 
 **Proposed** (2026-09-24). Delivered in [[M0 Contained Run]] (empty netns plus UDS bridge; CONNECT and SOCKS5). The transparent listener and vsock follow. Not superseded.
+
+**An exception since 2027-01-02:** [[ADR-095 One Way In to a Workload]]. Where the host's policy allows it, a workload on Linux can be reached at one port, and its answers leave past the proxy. The workload still opens no connection of its own.
 
 ## Context
 

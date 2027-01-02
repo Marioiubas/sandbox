@@ -7,9 +7,9 @@ tags: [sandbox/decisions, decision, topic/integration, invariant/i1, invariant/i
 status: built
 confidence: medium
 created: 2026-12-14
-updated: 2026-12-25
+updated: 2027-01-02
 summary: "Schedulers (ComputeMesh, IntelligenceOS) run workloads through `broker exec --request`, a versioned, strictly parsed contract (`broker.exec/v1`). A request names a policy digest and selects egress entries, credentials and MCP servers the user policy already holds. It can only narrow that policy, never carries a secret, writes only its workspace, and gets a deadline, cancellation and per-process limits that are enforced or refused. `broker capabilities` reports what a host can run."
-related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[I1 No Secrets in the Sandbox]]", "[[I4 Repo Policy Only Narrows]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]"]
+related: ["[[Broker CLI and Daemon]]", "[[Sandbox Launcher]]", "[[I1 No Secrets in the Sandbox]]", "[[I4 Repo Policy Only Narrows]]", "[[I8 No Flag Disables Isolation]]", "[[I9 Hash-Chained Audit Outside the Sandbox]]", "[[ADR-049 Teardown Finds Session Processes by Seatbelt Profile]]", "[[Threat Model Non-Goals]]", "[[MOC Decisions]]", "[[ADR-063 Lifecycle Races Found by the Chronos Model]]", "[[ADR-095 One Way In to a Workload]]"]
 sources: []
 superseded_by: 
 ---
@@ -21,6 +21,8 @@ superseded_by:
 ## Status
 
 built (2026-12-14, M4). First consumer: ComputeMesh's `broker` execution backend (ComputeMesh ADR 0003, branch `sandbox-backend`).
+
+**Extended by [[ADR-095 One Way In to a Workload]]** (2027-01-02): a request may name one port its workload is reached at.
 
 ## Context
 

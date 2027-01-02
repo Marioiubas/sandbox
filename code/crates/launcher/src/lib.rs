@@ -96,6 +96,36 @@ pub struct SandboxSpec {
     /// Run on a copy of `cwd` and bring back only these outputs (ADR-075).
     /// Only the microVM tier does; admission refuses it for every other.
     pub copy: Option<guest::CopyIn>,
+    /// Where the agent may be reached from outside (ADR-095). Only where
+    /// [`INBOUND`]; every other backend refuses the launch.
+    pub inbound: Option<Inbound>,
+}
+
+/// One port of the sandbox's own network, and the listening Unix socket whose
+/// connections are passed on to it.
+#[derive(Debug)]
+pub struct Inbound {
+    pub port: u16,
+    pub listener: OwnedFd,
+}
+
+/// Linux: the loopback port inside the sandbox that leads to the broker.
+pub const BRIDGE_PORT: u16 = 3128;
+
+/// Whether this build's backend can let connections in (ADR-095). Seatbelt
+/// cannot: its rule for one port also lets the workload listen on every
+/// address of the Mac.
+pub const INBOUND: bool =
+    cfg!(all(target_os = "linux", not(feature = "prototype-gvisor"), not(feature = "prototype-microvm")));
+
+impl SandboxSpec {
+    /// For a backend without a way in.
+    pub(crate) fn refuse_inbound(&self) -> anyhow::Result<()> {
+        if self.inbound.is_some() {
+            anyhow::bail!("this backend lets no connections in");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

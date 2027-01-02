@@ -25,6 +25,7 @@ pub mod accelerators;
 pub mod data_policy;
 mod effective;
 pub mod evidence;
+pub mod inbound;
 mod limits;
 pub mod merkle;
 pub mod proofs;
@@ -194,6 +195,9 @@ pub struct ExecutionRequest {
     /// back (ADR-075): required for `microvm`, refused for any other tier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_copy: Option<workspace_copy::WorkspaceCopy>,
+    /// The one port the workload may be reached at from outside (ADR-095).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbound: Option<inbound::Inbound>,
 }
 
 impl ExecutionRequest {
@@ -269,6 +273,10 @@ pub enum FailureReason {
     /// The host serves tenants, and the request is none of theirs or names
     /// what its tenant may not use (ADR-085).
     TenantDenied,
+    /// This host cannot let connections in to a workload (ADR-095).
+    InboundUnsupported,
+    /// The host's policy does not let connections in to this one.
+    InboundDenied,
     InputMissing,
     InputMismatch,
     OutputInvalid,

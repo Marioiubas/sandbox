@@ -85,7 +85,7 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         aggregate_limits: Some(launcher::cgroup::support().detail),
         policy_digest: policy_bytes(dirs).map(|b| execspec::policy_digest(&b)).unwrap_or_default(),
         restrictions_digest: crate::restrictions::load(dirs).ok().flatten().map(|o| o.digest),
-        features: execspec::features::ALL.iter().map(|f| f.to_string()).collect(),
+        features: features(dirs, isolation.first().copied()),
         accelerators: Some(crate::accelerators::report(&names)),
         tiers: tiers::tiers(&isolation, tier_of(backend), report.as_ref()),
         virtualization: Some(tiers::virtualization()),
@@ -93,6 +93,15 @@ pub fn capabilities(dirs: &BrokerDirs, backend: &dyn launcher::SandboxBackend) -
         governance_digest: None,
         fleet_revocations: None,
     }
+}
+
+/// Every feature, but for `inbound/v1` where no request could use it
+/// (ADR-095): a scheduler must not send such work here.
+fn features(dirs: &BrokerDirs, tier: Option<Isolation>) -> Vec<String> {
+    let restricted = !matches!(crate::restrictions::load(dirs), Ok(None));
+    let inbound = host_policy(dirs).is_ok_and(|(_, p)| crate::inbound::admit(&p, tier, restricted).is_ok());
+    let here = |f: &&&str| **f != execspec::features::INBOUND || inbound;
+    execspec::features::ALL.iter().filter(here).map(|f| f.to_string()).collect()
 }
 
 /// The contract tier a backend provides (ADR-062); `native` never.
@@ -291,6 +300,7 @@ pub fn admit_while(
     // Isolation floors are persistent: never a tier below them (ADR-058).
     crate::restrictions::check_tier(overlay.iter().chain(task.iter()), req.isolation.as_str())
         .map_err(|e| Refusal::new(FailureReason::IsolationUnavailable, e))?;
+    crate::inbound::admit_request(&full_policy, req, tier, overlay.is_some() || task.is_some())?;
     let task_digest = task.map(|o| o.digest);
     let restrictions = overlay.map(|o| o.digest);
     if let Some(want) = &req.restrictions_digest {

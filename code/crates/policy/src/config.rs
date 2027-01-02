@@ -287,6 +287,16 @@ pub struct TrifectaSection {
     pub deny_public_sinks_after_untrusted_input: bool,
 }
 
+/// Connections from outside to a `broker exec` workload (ADR-095).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct InboundSection {
+    /// A request may name one port it is reached at. What the workload
+    /// answers leaves the sandbox past every `[[egress]]` rule. Default off.
+    #[serde(default)]
+    pub allow: bool,
+}
+
 /// User- or org-scope policy file (`broker.toml`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -320,6 +330,9 @@ pub struct PolicyFile {
     /// User scope only: whose workspaces this host runs (ADR-085).
     #[serde(default)]
     pub tenant: BTreeMap<String, crate::tenants::Tenant>,
+    /// User/org scope only: whether a workload may be reached (ADR-095).
+    #[serde(default)]
+    pub inbound: InboundSection,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]

@@ -56,6 +56,11 @@ pub enum Command {
         /// Also write a `broker.receipt/v1` here (ADR-064; unsigned).
         #[arg(long, conflicts_with = "plan")]
         receipt: Option<std::path::PathBuf>,
+        /// For a request with `inbound`: the listening Unix socket, as an
+        /// inherited descriptor, whose connections reach the workload's port
+        /// (ADR-095).
+        #[arg(long, value_name = "N", conflicts_with = "plan")]
+        inbound_fd: Option<i32>,
     },
     /// Check a `broker.receipt/v1` against this host's audit log (ADR-064).
     Receipt {
@@ -335,7 +340,9 @@ fn main() {
     let code = match cli.command {
         Command::Run { profile, command } => cmd::run::run(profile, command),
         Command::Learn { profile, command } => cmd::run::learn(profile, command),
-        Command::Exec { request, result, plan: false, receipt } => cmd::exec::exec(request, result, receipt),
+        Command::Exec { request, result, plan: false, receipt, inbound_fd } => {
+            cmd::exec::exec(request, result, receipt, inbound_fd)
+        }
         Command::Exec { request, result, plan: true, .. } => cmd::exec::plan(request, result),
         Command::Receipt { action } => cmd::receipt::run(action),
         Command::Witness { action } => cmd::witness::run(action),

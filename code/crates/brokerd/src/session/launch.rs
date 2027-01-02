@@ -19,7 +19,7 @@ impl Daemon {
         session_dir: &Path,
         session_tmp: &Path,
         platform_tmp: Option<PathBuf>,
-        stdio: [OwnedFd; 3],
+        io: crate::inbound::Handed,
         grants: Vec<String>,
         warnings: Vec<String>,
         shadow: Option<(String, Result<EgressPolicy, String>)>,
@@ -168,7 +168,7 @@ impl Daemon {
             env.insert(k.clone(), v.clone());
         }
 
-        let tty = tty_path(&stdio);
+        let tty = tty_path(&io.stdio);
         // A microVM runs its own image's file of that name, which the guest
         // names once it is up; the host's is another one (ADR-075).
         let copy = params.execution.as_ref().and_then(crate::exec::copy_in);
@@ -182,13 +182,14 @@ impl Daemon {
             fs: fs.clone(),
             egress: egress_ep.clone(),
             ca_bundle: Some(l7.bundle.bundle_file.clone()),
-            stdio,
+            stdio: io.stdio,
             tty_path: tty,
             session_dir: session_dir.to_path_buf(),
             shim: self.shim.clone(),
             rlimits: params.execution.as_ref().map(crate::exec::rlimits).unwrap_or_default(),
             aggregate: params.execution.as_ref().map(crate::exec::aggregate).unwrap_or_default(),
             copy,
+            inbound: io.inbound,
         };
 
         // Start the data plane before the agent, so its first request has a
@@ -290,6 +291,7 @@ impl Daemon {
                     "attempt_id": r.attempt_id, "policy_digest": r.policy_digest, "isolation": r.isolation,
                     "network": r.network, "mcp_servers": r.mcp_servers, "credentials": r.credentials,
                     "limits": r.limits, "not_after": r.not_after, "challenge": r.challenge, "fence": r.fence,
+                    "inbound": r.inbound,
                     "inputs": r.inputs.len(), "outputs": r.outputs.len(),
                 }),
             );
@@ -302,6 +304,12 @@ impl Daemon {
             });
         }
 
+        // Anyone who connects can say something to it, and gets an answer.
+        if params.execution.as_ref().is_some_and(|r| r.inbound.is_some()) {
+            for l in [policy::github::Label::UntrustedInput, policy::github::Label::ExternalEffect] {
+                ctx.raise_label(&audit::RequestId::new(), &audit::Dest::default(), l, "inbound".into());
+            }
+        }
         let policy = ctx.policy.clone();
         let clients = Clients::serve(listener, ctx);
         let backend = self.backend.clone();

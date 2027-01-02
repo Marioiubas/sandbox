@@ -41,19 +41,40 @@ fn role() {
             // SAFETY: plain prctl(2).
             unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) };
             let (port, pid_file) = arg.split_once(' ').unwrap();
+            // A way in as well: it must not hide from the bridge that the
+            // shim is gone, nor stay itself.
+            let to = Path::new(pid_file).with_extension("sock");
+            let way_in = std::os::unix::net::UnixListener::bind(&to).unwrap();
+            // SAFETY: a number this process does not use.
+            unsafe { libc::dup2(way_in.as_raw_fd(), crate::shim::INBOUND_FD) };
+            drop(way_in);
             super::inner::bridge::start(port.parse().unwrap(), Path::new("/nonexistent")).unwrap();
+            super::inner::inbound::start(port.parse().unwrap()).unwrap();
             let me = format!(" {} ", std::process::id());
-            let bridge = std::fs::read_dir("/proc").unwrap().flatten().find_map(|e| {
+            let helpers = std::fs::read_dir("/proc").unwrap().flatten().filter_map(|e| {
                 let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
                 let parent = stat.rsplit(')').next()?.get(2..)?;
                 parent.starts_with(&me).then(|| e.file_name().into_string().unwrap())
             });
-            std::fs::write(pid_file, bridge.expect("the bridge")).unwrap();
+            std::fs::write(pid_file, helpers.collect::<Vec<_>>().join(" ")).unwrap();
             if role == "shim-agent" {
-                super::inner::bridge::agent_starts();
+                super::inner::helper::agent_starts();
             }
             // SAFETY: ends at once, as a killed or panicking shim would.
             unsafe { libc::_exit(0) };
+        }
+        // No room for a thread: the helper cannot do its work.
+        "no-room" => {
+            let pages = std::fs::read_to_string("/proc/self/statm").unwrap();
+            let size: u64 = pages.split(' ').next().unwrap().parse::<u64>().unwrap() * 4096;
+            let l = libc::rlimit { rlim_cur: size + (512 << 10), rlim_max: size + (512 << 10) };
+            // SAFETY: one rlimit struct, for this process.
+            assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_AS, &l) }, 0);
+            let r = super::inner::helper::start("helper", 2, || ());
+            // SAFETY: ends at once.
+            unsafe {
+                libc::_exit(if r.is_err_and(|e| e.to_string().contains("before it was ready")) { 42 } else { 1 })
+            };
         }
         r => panic!("{r}"),
     }
@@ -145,24 +166,61 @@ fn the_sweep_ends_an_init_that_a_killed_bubblewrap_never_woke() {
 }
 
 #[test]
-fn the_bridge_ends_with_a_shim_that_started_no_agent() {
+fn the_helpers_end_with_a_shim_that_started_no_agent() {
     let dir = tempfile::tempdir().unwrap();
     let port = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let listens = |p: u16| TcpStream::connect(("127.0.0.1", p)).is_ok();
+    let accepts = |s: &Path| std::os::unix::net::UnixStream::connect(s).is_ok();
     let shim = |role: &str| {
         let (p, f) = (port(), dir.path().join(role));
         assert!(run_as(role, &format!("{p} {}", f.display())).wait().unwrap().success());
-        (p, std::fs::read_to_string(f).unwrap().parse::<i32>().unwrap())
+        let pids: Vec<i32> = std::fs::read_to_string(&f).unwrap().split(' ').map(|p| p.parse().unwrap()).collect();
+        assert_eq!(pids.len(), 2, "the bridge and the way in");
+        (p, f.with_extension("sock"), pids)
     };
-    let (p, bridge) = shim("shim-gone");
-    let gone = within(Duration::from_secs(5), || !listens(p));
-    end(bridge);
-    assert!(gone, "the bridge outlived the shim");
+    let (p, way_in, pids) = shim("shim-gone");
+    let gone = within(Duration::from_secs(5), || !listens(p) && !accepts(&way_in));
+    pids.iter().for_each(|p| end(*p));
+    assert!(gone, "a helper outlived the shim");
 
-    // Control: with an agent it stays, although the shim's process is gone.
-    let (p, bridge) = shim("shim-agent");
+    // Control: with an agent they stay, although the shim's process is gone.
+    let (p, way_in, pids) = shim("shim-agent");
     std::thread::sleep(Duration::from_millis(500));
-    let stays = listens(p);
-    end(bridge);
-    assert!(stays, "the bridge left the agent without its proxy");
+    let stays = [listens(p), accepts(&way_in)];
+    pids.iter().for_each(|p| end(*p));
+    assert_eq!(stays, [true, true], "a helper left the agent without its proxy or its way in");
+}
+
+/// The launch is refused (I2), not started without it.
+#[test]
+fn a_helper_that_cannot_run_is_an_error_of_the_start() {
+    assert_eq!(run_as("no-room", "").wait().unwrap().code(), Some(42));
+}
+
+/// Helpers count towards the session's limit on processes. However many
+/// callers there are, the way in takes no more of it.
+#[test]
+fn callers_cost_the_session_no_processes() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let f = dir.path().join("pids");
+    assert!(run_as("shim-agent", &format!("{port} {}", f.display())).wait().unwrap().success());
+    let pids: Vec<i32> = std::fs::read_to_string(&f).unwrap().split(' ').map(|p| p.parse().unwrap()).collect();
+    // The bridge answers at the port, and closes: its callers stay.
+    let callers: Vec<_> = (0..60)
+        .map(|_| {
+            let mut c = std::os::unix::net::UnixStream::connect(f.with_extension("sock")).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut b = [0];
+            c.read_exact(&mut b).unwrap();
+            (c, b[0])
+        })
+        .collect();
+    let tasks = |p: &i32| std::fs::read_dir(format!("/proc/{p}/task")).map_or(0, |d| d.count());
+    // The watch on the shim has ended by now.
+    let few = within(Duration::from_secs(5), || pids.iter().all(|p| tasks(p) == 1));
+    let now: Vec<usize> = pids.iter().map(tasks).collect();
+    pids.iter().for_each(|p| end(*p));
+    assert!(callers.iter().all(|(_, b)| *b == super::inner::inbound::TAKEN));
+    assert!(few, "{now:?} threads for {} callers", callers.len());
 }

@@ -18,7 +18,7 @@ What `broker` enforces, on which platform, and what it does not claim. Each row 
 
 | Guarantee | macOS | Linux | Checked by |
 |---|---|---|---|
-| The broker's proxy is the only way out; DNS is resolved by the broker | yes | yes | `m0_categories`, `invariants` |
+| The broker's proxy is the only way out; DNS is resolved by the broker | yes | yes, but for the answers of a workload that may be reached (`[inbound]`, off by default) | `m0_categories`, `invariants`, `m26_inbound` |
 | No secret in the session, only per-session sentinels (I1) | yes | yes | `m1_secrets`, `invariants` |
 | Foreign credentials are rejected (I7) | yes | yes | `m1_secrets` |
 | Policy, config and hooks cannot be written from inside (I5) | yes | yes | `invariants` |

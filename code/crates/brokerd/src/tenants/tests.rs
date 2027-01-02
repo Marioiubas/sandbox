@@ -73,6 +73,13 @@ fn a_request_stays_within_its_tenant() {
         r.mcp_servers.extend(mcp.map(String::from));
         assert!(why(admit(&p, &r, &f.p("a/ws1"))).contains("may not use"), "{net:?} {cred:?} {mcp:?}");
     }
+    // A way in, only where this tenant has one (ADR-095).
+    let mut r = req("a-1");
+    r.inbound = Some(execspec::inbound::Inbound { port: 8080 });
+    assert!(why(admit(&p, &r, &f.p("a/ws1"))).contains("reached from outside"));
+    let mut p = p;
+    p.tenant.get_mut("a").unwrap().inbound = true;
+    admit(&p, &r, &f.p("a/ws1")).unwrap();
 }
 
 #[test]

@@ -55,6 +55,7 @@ fn request(c: &Capability) -> ExecutionRequest {
         fence: None,
         lease_expires_at: None,
         workspace_copy: None,
+        inbound: None,
     }
 }
 
@@ -108,7 +109,7 @@ fn a_child_never_holds_more_than_its_parent() {
 fn requests_are_admitted_only_within_the_capability() {
     let c = root();
     assert_eq!(c.covers(&request(&c), NOW), Ok(()));
-    let cases: [Case; 9] = [
+    let cases: [Case; 10] = [
         ("network", |r| r.network.push("pypi".into()), FailureReason::CapabilityExceeded),
         ("credential", |r| r.credentials.push("aws".into()), FailureReason::CapabilityExceeded),
         ("mcp", |r| r.mcp_servers.push("shell".into()), FailureReason::CapabilityExceeded),
@@ -116,6 +117,7 @@ fn requests_are_admitted_only_within_the_capability() {
         ("ceiling", |r| r.limits.wall_secs = Some(601), FailureReason::CapabilityExceeded),
         ("unset ceiling", |r| r.limits.session_memory_bytes = None, FailureReason::CapabilityExceeded),
         ("outlives", |r| r.not_after = NOW + 3601, FailureReason::CapabilityExceeded),
+        ("a way in", |r| r.inbound = Some(crate::inbound::Inbound { port: 8080 }), FailureReason::CapabilityExceeded),
         ("gpus", |r| r.limits.gpus = 1, FailureReason::CapabilityExceeded),
         ("policy", |r| r.policy_digest = format!("sha256:{}", "0".repeat(64)), FailureReason::CapabilityInvalid),
     ];

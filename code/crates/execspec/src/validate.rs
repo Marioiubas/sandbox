@@ -203,6 +203,9 @@ pub fn validate(r: &ExecutionRequest, now: i64) -> Result<(), Invalid> {
     if let Some(c) = &r.workspace_copy {
         crate::workspace_copy::validate(c)?;
     }
+    if let Some(i) = &r.inbound {
+        i.check()?;
+    }
     if r.cancellation.grace_secs > 300 {
         return Err(Invalid::new("cancellation.grace_secs is at most 300"));
     }

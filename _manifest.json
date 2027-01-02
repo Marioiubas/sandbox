@@ -409,7 +409,8 @@
       "Risk Register",
       "GitHub API Adapter",
       "Trifecta Session Labels",
-      "Progent"
+      "Progent",
+      "ADR-095 One Way In to a Workload"
     ],
     "source_hints": "R 'What the threat model explicitly does not cover' (Proposal; Zujkowski quote; CaMeL out-of-scope); R intro last sentence; R risk row 'Misuse within granted scope'. N02 Q2 CaMeL and Progent stated limitations (preference manipulation, text-only outputs). N05 section 5.5 risk row (don't claim to stop injection).",
     "aliases": [
@@ -2244,7 +2245,8 @@
       "Two-Tier Isolation Design",
       "M0 Contained Run",
       "Apple Virtualization Framework",
-      "ADR-043 Seccomp Denials Recorded via User Notification"
+      "ADR-043 Seccomp Denials Recorded via User Notification",
+      "ADR-095 One Way In to a Workload"
     ],
     "source_hints": "R component diagram (Launcher: SandboxBackend {macos-seatbelt | linux-native | container | vm}), SandboxBackend trait and SandboxSpec, request-life step 2, macOS and Linux platform rows, repository layout launcher/backends. N05 section 3.2 launcher backends and FS guard (Cedar File resources compile to Seatbelt and Landlock; default deny-read and deny-write lists).",
     "aliases": [
@@ -2721,7 +2723,8 @@
       "Credential Broker as Label Authority",
       "M3 CI Identity and MCP",
       "Provenance-Aware Cedar",
-      "Supabase MCP Token Leak"
+      "Supabase MCP Token Leak",
+      "ADR-095 One Way In to a Workload"
     ],
     "source_hints": "R trifecta Proposal bullets (sensitive_read on private repo or high-risk credential; untrusted_input on anyone-writable content; external_effect on any write-class action), Willison critique, label-creep paragraph, Invariant sequence sentence, audit row 'Invariant guardrails' (Apache-2.0, -> operator, ML detectors) and M3 scope (trifecta context). N02 Q3 inference (per-session trifecta monitor) and Q4 (Invariant rule language, prompt_injection() thresholds). N04b Q3 inference (label each grant A/B/C).",
     "aliases": [
@@ -3572,7 +3575,8 @@
       "GCP Credential Access Boundaries",
       "ADR-013 Seatbelt for macOS MVP with VZ Hedge",
       "ADR-090 One Commit for a Release Candidate",
-      "ADR-094 The Broker's Profile Claims Only the Broker"
+      "ADR-094 The Broker's Profile Claims Only the Broker",
+      "ADR-095 One Way In to a Workload"
     ],
     "source_hints": "R risk table (copy all rows) and ECH watch item; Anthropic 'custom proxy repeatedly introduced vulnerabilities'. N05 section 5.5 (parser differential ~5.5 months exposed; buyer budget row: land via OSS, expand via compliance evidence) and gaps (vendor hook APIs unknown). SB (only 24% of CISOs have a separate AI-security budget line).",
     "aliases": [
@@ -3633,7 +3637,8 @@
       "Local Credential Proxies",
       "MCP Gateways",
       "seccomp-bpf",
-      "ADR-009 Broker-Only DNS Resolution"
+      "ADR-009 Broker-Only DNS Resolution",
+      "ADR-095 One Way In to a Workload"
     ],
     "source_hints": "R decisions row 'Egress enforcement' (env vars are bypassable; topology fails closed) and topology section. N01 Q5; N03 Q4.",
     "aliases": [
@@ -3880,7 +3885,7 @@
     "title": "MOC Decisions",
     "type": "moc",
     "section": "decisions",
-    "summary": "The architecture decision records (ADR-001 to ADR-094) with the alternatives each rejected, and how to add a new one.",
+    "summary": "The architecture decision records (ADR-001 to ADR-095) with the alternatives each rejected, and how to add a new one.",
     "links_to": [
       "ADR-001 Value Lives in the Broker",
       "ADR-002 OS Process Sandbox by Default with VM Hard Tier",
@@ -3915,7 +3920,8 @@
       "ADR-091 Modules Keep to Their Layers",
       "ADR-092 What the Debugging Review Found",
       "ADR-093 What the Second Debugging Round Found",
-      "ADR-094 The Broker's Profile Claims Only the Broker"
+      "ADR-094 The Broker's Profile Claims Only the Broker",
+      "ADR-095 One Way In to a Workload"
     ],
     "source_hints": "Written in the skeleton step from the R decisions table.",
     "aliases": []
@@ -4860,7 +4866,8 @@
       "I9 Hash-Chained Audit Outside the Sandbox",
       "ADR-049 Teardown Finds Session Processes by Seatbelt Profile",
       "Threat Model Non-Goals",
-      "MOC Decisions"
+      "MOC Decisions",
+      "ADR-095 One Way In to a Workload"
     ],
     "source_hints": "Written during the IntelligenceOS integration (2026-12-14) from the owner's integration brief and context.md, the ComputeMesh 1.2.1 worker source, and the tests built with it.",
     "aliases": [
@@ -6115,5 +6122,35 @@
     "sources": [
       "https://github.com/torvalds/linux/blob/v7.0/security/apparmor/domain.c"
     ]
+  },
+  {
+    "file": "95-decisions/ADR-095 One Way In to a Workload.md",
+    "title": "ADR-095 One Way In to a Workload",
+    "type": "decision",
+    "section": "decisions",
+    "summary": "A `broker exec` request may name one port its workload is reached at. The scheduler hands over a listening Unix socket; a process of the sandbox passes its connections to that port on the sandbox's own loopback. Linux, broker tier only, and off unless `[inbound] allow = true` in `broker.toml`. The workload can open no connection it could not open before, but what it answers leaves past the egress rules. So a request under a restriction overlay, data-policy decisions or a delegated capability has no way in.",
+    "links_to": [
+      "ADR-003 Topology-Enforced Egress",
+      "ADR-050 Execution Contract for Schedulers",
+      "ADR-058 Restrictive Policy Composition",
+      "ADR-085 Tenants on One Host",
+      "I2 Fail-Closed Launch",
+      "I4 Repo Policy Only Narrows",
+      "I8 No Flag Disables Isolation",
+      "I9 Hash-Chained Audit Outside the Sandbox",
+      "Sandbox Launcher",
+      "Trifecta Session Labels",
+      "Threat Model Non-Goals",
+      "Risk Register",
+      "MOC Decisions"
+    ],
+    "source_hints": [],
+    "aliases": [
+      "ADR-095",
+      "inbound",
+      "inbound/v1",
+      "--inbound-fd"
+    ],
+    "sources": []
   }
 ]

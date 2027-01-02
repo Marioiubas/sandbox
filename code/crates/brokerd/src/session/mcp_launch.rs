@@ -153,7 +153,7 @@ impl Daemon {
                 &u.dir,
                 &u.name,
                 assembled,
-                [in_r.into(), out_w.into(), err],
+                [in_r.into(), out_w.into(), err].into(),
                 terms,
             )
             .await

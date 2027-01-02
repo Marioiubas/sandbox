@@ -106,9 +106,14 @@ inside the sandbox. They never change the sandbox, the proxy or the audit.
   through the system trust service, which is unreachable in the sandbox, and
   ignore `SSL_CERT_FILE`. They fail closed; run them on Linux.
 - **Local servers**: the agent cannot open listening sockets that other
-  processes connect to, and on Linux with Landlock ABI 4 or newer it can only
-  connect to the bridge port, so test suites that start local servers may
-  fail inside the sandbox.
+  processes connect to (but see "A workload that may be reached"), and on
+  Linux with Landlock ABI 4 or newer it can only connect to the bridge port,
+  so test suites that start local servers may fail inside the sandbox.
+- **A workload that may be reached** (Linux, `broker exec` only, off unless
+  `[inbound] allow = true`): what it answers goes to whoever connects, past
+  every `[[egress]]` rule. The broker neither judges nor records it; the
+  record names only the port. Turn it on only for workloads whose data every
+  caller may have (ADR-095).
 - **Processes that leave the agent's process group** are killed at teardown.
   On Linux the PID namespace ends them. On macOS the broker finds them by
   their session's Seatbelt profile, which a process cannot leave (after
